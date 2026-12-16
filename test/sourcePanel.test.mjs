@@ -99,6 +99,93 @@ test('重复 close 只提交一次', () => {
   assert.deepEqual(calls.leave, [true], '关闭只该结算一次');
 });
 
+/**
+ * `promote()`：把「查找临时露出」升格成真正的编辑态。
+ *
+ * 用户报的：「搜索内容到了 mermaid 编辑区，修改，没修改完，但因为没匹配了，直接关了
+ * mermaid 编辑器，都找不到刚才在那修的」。查找露出源码是纯 CSS
+ * （`:has(.mle-find-hit)`），一改字就不匹配、源码被收回。升格之后露出与否不再取决于
+ * 查找结果。
+ *
+ * 关键：升格**不能**被当成「刚打开」——那会让 mermaid 把光标搬到源码末尾，用户点的
+ * 位置就丢了。所以 `onEnter` 会收到 `reason='promote'`。
+ */
+test('promote：从「未编辑」升格，onEnter 收到 reason=promote', () => {
+  const el = document.createElement('div');
+  const reasons = [];
+  const p = createSourcePanel({
+    root: el,
+    kind: 'mermaid',
+    view: { fake: 'view2' },
+    getPos: () => 3,
+    nodeSize: () => 10,
+    onEnter: (wasEditing, reason) => reasons.push([wasEditing, reason]),
+  });
+  created.push(p);
+
+  assert.equal(p.isEditing(), false);
+  p.promote();
+  assert.equal(p.isEditing(), true, '升格之后必须是真的编辑态');
+  assert.ok(el.classList.contains('is-editing'));
+  assert.ok(!el.classList.contains('is-preview'), '预览类必须摘掉，否则源码仍是 display:none');
+  assert.deepEqual(reasons, [[false, 'promote']]);
+  assert.equal(editingSourceCount('mermaid'), 1, '升格也要进登记表，Esc 才能关掉它');
+});
+
+test('promote 在已经编辑时是空操作（幂等，可以每次按键都调）', () => {
+  const el = document.createElement('div');
+  const reasons = [];
+  const p = createSourcePanel({
+    root: el,
+    kind: 'mermaid',
+    view: { fake: 'view3' },
+    getPos: () => 3,
+    nodeSize: () => 10,
+    onEnter: (wasEditing, reason) => reasons.push([wasEditing, reason]),
+  });
+  created.push(p);
+  p.promote();
+  p.promote();
+  p.promote();
+  assert.equal(p.isEditing(), true);
+  // 第 2、3 次报 wasEditing=true，调用方据此跳过搬光标。
+  assert.deepEqual(reasons, [[false, 'promote'], [true, 'promote'], [true, 'promote']]);
+});
+
+test('open 之后再 promote 仍是编辑态，登记表里也只有一条', () => {
+  const el = document.createElement('div');
+  const p = createSourcePanel({
+    root: el,
+    kind: 'mermaid',
+    view: { fake: 'view4' },
+    getPos: () => 3,
+    nodeSize: () => 10,
+  });
+  created.push(p);
+  p.open();
+  p.promote();
+  assert.equal(p.isEditing(), true);
+  assert.equal(editingSourceCount('mermaid'), 1);
+});
+
+test('promote 之后 Esc 能关掉（升格过的面板仍然可收回）', () => {
+  const el = document.createElement('div');
+  const reasons = [];
+  const p = createSourcePanel({
+    root: el,
+    kind: 'mermaid',
+    view: { fake: 'view5' },
+    getPos: () => 3,
+    nodeSize: () => 10,
+    onLeave: wasEditing => reasons.push(wasEditing),
+  });
+  created.push(p);
+  p.promote();
+  p.close();
+  assert.equal(p.isEditing(), false);
+  assert.deepEqual(reasons, [true], '关闭时仍要报「关之前正在编辑」，调用方才不会丢改动');
+});
+
 test('未打开就 close：不通知、不进登记表（幂等）', () => {
   const { panel, calls } = makePanel();
   panel.close();

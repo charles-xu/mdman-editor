@@ -112,6 +112,30 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     this.changeEmitter.fire(undefined);
   }
 
+  /** 面板当前指向的文档是不是 `document`。 */
+  isShowing(document: vscode.TextDocument): boolean {
+    return this.document !== undefined && this.document.uri.toString() === document.uri.toString();
+  }
+
+  /**
+   * 清空面板，不再指向任何文档。
+   *
+   * 与 `refresh()` 的区别：`refresh(undefined)` 会**保留**当前文档（那是滚动时
+   * 「没有新文档就别动」的意思），文档关闭后不能用它——面板会继续显示一个已经
+   * 不存在的文件的大纲，点进去也跳不动。
+   *
+   * 单独一个方法而不是给 `refresh` 加开关：两者语义相反，开关会让调用点看不出
+   * 意图，而这里正是需要一眼分清的地方。
+   */
+  clear(): void {
+    if (!this.document) return;
+    this.document = undefined;
+    this.treeCache = undefined;
+    this.items.clear();
+    this.parents.clear();
+    this.changeEmitter.fire(undefined);
+  }
+
   getTreeItem(element: HeadingItem): vscode.TreeItem {
     return element;
   }

@@ -138,15 +138,43 @@ function makeCdp(ws) {
   };
 
   const close = () => ws.close();
-  return { send, evaluate, waitFor, close };
+
+  /**
+   * 在 `(x, y)` 真点一下。`modifiers` 位掩码：Alt=1 / Ctrl=2 / Meta=4 / Shift=8。
+   *
+   * 必须是 CDP 的真实输入：合成 `dispatchEvent(new MouseEvent(...))` 到不了
+   * contenteditable 的原生选区逻辑，量出来的是假阴性（见本文件头部的约定 3）。
+   */
+  const click = async (point, { modifiers = 0, clickCount = 1 } = {}) => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount, modifiers });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount, modifiers });
+  };
+
+  /** 从 `from` 拖到 `to` 松开——用来造出「选中一段文字」这种真实选区。 */
+  const drag = async (from, to) => {
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left', buttons: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+  };
+
+  /** 真按一个键。`key`/`code`/`windowsVirtualKeyCode` 都要给，Chromium 才认。 */
+  const press = async (key, { modifiers = 0, code = key, windowsVirtualKeyCode } = {}) => {
+    for (const type of ['keyDown', 'keyUp']) {
+      await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode, modifiers });
+    }
+  };
+
+  return { send, evaluate, waitFor, close, click, drag, press };
 }
 
 /**
  * 编辑器 webview 的外壳页面（照抄 `src/extension/html.ts` 的结构，去掉 CSP）。
  *
- * 只给 content 就够：选项用生产默认值。要改选项或塞回调，传 `html` 自己拼。
+ * 只给 content 就够：选项用生产默认值。要**追加** CSS 变量（例如探针需要注入
+ * 真实的主题色——回退值常常恰好不会暴露缺陷），传 `themeCss`；要塞回调或改结构，
+ * 传 `html` 自己拼。
  */
-export function webviewPage({ content, tmp }) {
+export function webviewPage({ content, tmp, themeCss = '' }) {
   const options = {
     blankLines: 'preserve',
     imageFolder: 'assets',
@@ -163,7 +191,7 @@ export function webviewPage({ content, tmp }) {
   void tmp;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="stylesheet" href="${pathToFileURL(path.join(DIST, 'webview.css')).href}">
-<style>body{margin:0;overflow:hidden;width:100%;height:100%}</style></head><body>
+<style>body{margin:0;overflow:hidden;width:100%;height:100%}${themeCss}</style></head><body>
 <div id="live-editor"></div>
 <script>
 window.acquireVsCodeApi = function () {

@@ -310,9 +310,13 @@ export const Mermaid = Node.create<MermaidOptions>({
         view: props.editor.view,
         getPos: () => props.getPos(),
         nodeSize: () => currentNode.nodeSize,
-        onEnter: wasEditing => {
+        onEnter: (wasEditing, reason) => {
           // 展开时把行号对齐到**当前**源码（可能刚被外部改过）。
           refreshLineNumbers();
+          // 查找临时露出源码（CSS `:has()`）**不是**编辑态。用户一旦在里面打字
+          // 或点进去，会以 `promote` 调进来——此时绝不能碰光标：用户点/敲在哪个
+          // 位置就是哪个位置，再搬一次就变成了「跳走」。
+          if (reason === 'promote') return;
           // 只在**状态真的变了**的时候动光标。渲染失败的分支每敲一个字都会调
           // `open()`（见下面 catch 里那句「出错时自动展开源码」），而用户改源码
           // 的绝大多数中间状态都是语法非法的 —— 一律把光标搬到源码末尾，用户看到
@@ -501,6 +505,30 @@ export const Mermaid = Node.create<MermaidOptions>({
       preview.addEventListener('mousedown', onPreviewMouseDown);
       preview.addEventListener('dblclick', onDblClick);
       source.addEventListener('dblclick', onDblClick);
+
+      /**
+       * 用户一碰源码区，就把「查找临时露出」提升成真正的编辑态。
+       *
+       * 用户 2026-12-15 报的：「搜索内容到了 mermaid 编辑区，修改，没修改完，但因为
+       * 没匹配了，直接关了 mermaid 编辑器，都找不到刚才在那修的。」
+       *
+       * 根因是露出源码那条规则纯靠 CSS：`.is-preview:has(.mle-find-hit)`。改掉
+       * 命中的词 → 装饰清空 → `:has()` 失效 → 源码区 `display: none`。DOM 还在，
+       * 但用户眼睛丢了，光标也被踢出去（实测：只输进去一个字母）。
+       *
+       * 修法不是在 CSS 里加「还聚焦着就显示」——那会让面板的显隐依赖焦点，
+       * 点一下别处就消失。而是让**第一次交互**就把状态升格：加了 `is-editing`
+       * 之后，露出与否不再取决于查找结果，`Esc` / 「完成」才收。
+       *
+       * 用 `capture` 是为了赶在 ProseMirror 处理按键之前——否则那一次按键可能
+       * 已经在面板被隐藏后落地了。`mousedown` 同理（点的那一下不是打字）。
+       */
+      const promoteOnInteraction = (): void => {
+        panel.promote();
+      };
+      source.addEventListener('keydown', promoteOnInteraction, true);
+      source.addEventListener('mousedown', promoteOnInteraction, true);
+      source.addEventListener('focusin', promoteOnInteraction, true);
       // mousedown 不能抢走编辑器的选区。
       done.addEventListener('mousedown', event => event.preventDefault());
       done.addEventListener('click', onDone);
@@ -561,6 +589,9 @@ export const Mermaid = Node.create<MermaidOptions>({
           preview.removeEventListener('mousedown', onPreviewMouseDown);
           preview.removeEventListener('dblclick', onDblClick);
           source.removeEventListener('dblclick', onDblClick);
+          source.removeEventListener('keydown', promoteOnInteraction, true);
+          source.removeEventListener('mousedown', promoteOnInteraction, true);
+          source.removeEventListener('focusin', promoteOnInteraction, true);
           done.removeEventListener('click', onDone);
         },
       };

@@ -223,6 +223,27 @@ function activateInner(
     vscode.workspace.onDidChangeTextDocument(event => {
       if (activeMarkdownDocument() === event.document) scheduleOutline(event.document);
     }),
+    /**
+     * 文档关闭后，大纲不能继续显示它的内容。
+     *
+     * 用户 2026-12-16 报的：「当文档关闭时，大纲窗口和内容都还在。」
+     *
+     * 根因是 `refresh(undefined)` 的语义：它保留当前文档（滚动时「没有新文档就
+     * 别动」需要这个行为）。所以「没有活动文档」那一次刷新什么也没做，面板停在
+     * 已经关闭的那个文件上，点标题也跳不动。
+     *
+     * 只在关掉的**就是**面板当前指向的文档时才清空：`OutlineProvider` 是单例，
+     * 开着 A 和 B 时关掉 B，A 的大纲必须留着。
+     */
+    vscode.workspace.onDidCloseTextDocument(document => {
+      if (outline.isShowing(document)) {
+        outline.clear();
+        currentOutlineLine = -1;
+      }
+      // 关掉的是别的文档时，仍然让下一次刷新按「当前活动文档」重新定位——
+      // 被关的那份如果正好是活动标签，大纲就该跟着换掉或清空。
+      scheduleOutline();
+    }),
     vscode.commands.registerCommand('mdLive.openWith', async (uri?: vscode.Uri) => {
       const target = uri ?? vscode.window.activeTextEditor?.document.uri;
       if (!target) return;

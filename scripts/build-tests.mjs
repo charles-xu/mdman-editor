@@ -6,6 +6,7 @@
  * runner starts files in parallel, so the build has to live outside them.
  */
 import * as esbuild from 'esbuild';
+import path from 'node:path';
 
 const shared = {
   bundle: true,
@@ -33,6 +34,16 @@ const builds = [
   { ...shared, entryPoints: ['src/extension/docxCore.ts'], outfile: 'dist/test/docxCore.js' },
   { ...shared, entryPoints: ['src/extension/templateLocations.ts'], outfile: 'dist/test/templateLocations.js' },
   { ...shared, entryPoints: ['src/extension/openExternal.ts'], outfile: 'dist/test/openExternal.js' },
+  // outline.ts 依赖 vscode 的 TreeItem/EventEmitter。**不能**标成 external：
+  // 那会让 ESM 在运行时去找真实包（测试进程里没有）。alias 到一个桩文件，
+  // import 在打包期就被解析掉。
+  {
+    ...shared,
+    external: ['jsdom'],
+    alias: { vscode: path.resolve('test/fixtures/vscode-stub.mjs') },
+    entryPoints: ['src/extension/outline.ts'],
+    outfile: 'dist/test/outline.js',
+  },
   { ...shared, entryPoints: ['src/webview/extensions/footnotes.ts'], outfile: 'dist/test/footnotes.js' },
   { ...shared, entryPoints: ['src/extension/numbering.ts'], outfile: 'dist/test/numbering.js' },
   { ...shared, entryPoints: ['src/webview/toolbar.ts'], outfile: 'dist/test/toolbar.js' },

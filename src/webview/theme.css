@@ -320,12 +320,24 @@ body {
   font-weight: 600;
 }
 
-.mle-content .selectedCell:after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--vscode-editor-selectionBackground, rgba(0, 120, 212, 0.3));
-  pointer-events: none;
+/*
+ * 整格/整块选中单元格（prosemirror-tables 的 `CellSelection`）。
+ *
+ * 高亮必须画在单元格自己的背景上，**不能**用 `:after` 覆盖层：
+ * 主题变量 `--vscode-editor-selectionBackground` 是**不透明**的（深色主题
+ * #264F78、浅色 #ADD6FF），旧写法 `inset:0` 的伪元素铺在文字上方，选中后
+ * 整格变成一块实色、字全被盖住——用户报的「选中看不清楚内容」就是它。
+ * 换成 `background-color` 之后，文字永远在背景之上，颜色再深也读得出来；
+ * 再用 `color-mix` 把主题色降成半透明，免得深色主题下整格太抢眼。
+ *
+ * 复合值里用 `background-color` 而不是 `background`：表头格子由
+ * `.mle-content th` 的 `background` 简写给了底色，简写会重置 background-color，
+ * 两边若都用简写就会互相覆盖，只能靠源码顺序。
+ */
+.mle-content .selectedCell {
+  /* 不支持 color-mix 时的退路（Chromium 111 以下；本仓别处已用 color-mix）。 */
+  background-color: rgba(0, 120, 212, 0.28);
+  background-color: color-mix(in srgb, var(--vscode-editor-selectionBackground, #264f78) 45%, transparent);
 }
 
 /* Mermaid -------------------------------------------------------------- */

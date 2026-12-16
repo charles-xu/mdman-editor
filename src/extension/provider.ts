@@ -132,6 +132,12 @@ interface ViewState {
 const docKey = (uri: vscode.Uri): string => uri.toString();
 
 /**
+ * `lastAppliedSource` 的哨兵值：这次写入来自「关闭窗格时还原缓冲区」，
+ * 不属于任何视图。真实视图的 generation 形如 `gen-xxxxxxxx-xxxx`，不会与它相撞。
+ */
+const RESTORE_ECHO_SOURCE = 'restore-revert-buffer';
+
+/**
  * How long after we move the source pane we keep ignoring its scroll events.
  *
  * Long enough to outlast VS Code's smooth-scroll animation and the burst of
@@ -701,16 +707,32 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     event: vscode.TextDocumentChangeEvent,
     views: Set<ViewState>
   ): Promise<void> {
-    // Only a clean buffer on a document with a second pane is worth a disk
-    // read - and that read is the same one `restoreRevertedBuffer` needs.
+    /**
+     * 先判断这是不是「关窗格选不保存」造成的回滚，**再**决定要不要刷新基线。
+     *
+     * 原来的顺序反了：第 717 行无条件用 `event.document.getText()` 覆盖
+     * `lastGoodText`，而回滚后那个文本正是磁盘上的旧内容。于是：
+     *   1. 回滚 → `lastGoodText` 被写成磁盘内容；
+     *   2. `restoreRevertedBuffer` 拿「已知 = 磁盘」去比对，判定「没有东西要还原」，
+     *      直接返回；
+     *   3. 用户的修改**静默丢失**，富文本区还收到一次 sync（用户看到的「刷新了一下」）。
+     *
+     * 所以先认回滚，认出来就直接还原缓冲区并推回原内容，不做任何同步。
+     */
+    const key = docKey(event.document.uri);
     if (!event.document.isDirty && this.paneCountFor(event.document) >= 2) {
-      await this.restoreRevertedBuffer(event.document, views);
-      // Restored: the buffer is dirty again and the renderer already holds this
-      // text, so there is nothing to fan out.
-      if (event.document.isDirty) return;
+      const known = this.lastGoodText.get(key);
+      const current = event.document.getText();
+      if (known !== undefined && !sameText(known, current)) {
+        const onDisk = await this.diskText(event.document);
+        // 当前缓冲区正好等于磁盘 = 这是回滚，不是用户自己撤销到保存点。
+        if (onDisk !== undefined && sameText(onDisk, current)) {
+          await this.restoreRevertedBuffer(event.document, views);
+          if (event.document.isDirty) return;
+        }
+      }
     }
 
-    const key = docKey(event.document.uri);
     const text = event.document.getText();
     // Every content change on a document we show is the newest known state,
     // whoever made it (this pane, the raw pane, an agent).
@@ -799,6 +821,20 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       known
     );
     try {
+      /**
+       * 先写 echo guard，再 applyEdit。
+       *
+       * `applyEdit` 会同步发出 content change 事件。没有 guard 时，`handleContentChange`
+       * 会把这次还原当成「外部修改」再推一遍 sync 给 webview——而 webview 里本来就是
+       * 这段内容（我们要还原的正是它持有的版本）。那次多余的 sync 就是用户看到的
+       * 「内容刷新了一下」，也是 mermaid 有时闪一下语法的来源。
+       *
+       * guard 的语义与 `writeThrough` 里一致：`lastApplied` 记「这份文本是我们自己写进去
+       * 的」，来源标成一个不会等于任何真实视图 generation 的值，于是所有视图都走
+       * 「echo 跳过」分支。真实 generation 的格式是 `gen-…`，这个标记不会撞上。
+       */
+      this.lastApplied.set(key, known);
+      this.lastAppliedSource.set(key, RESTORE_ECHO_SOURCE);
       await vscode.workspace.applyEdit(edit);
       this.logger?.appendLine(
         '[close] 关闭一个窗格时共享缓冲区被回滚，已恢复另一个窗格的内容（仍未保存）'

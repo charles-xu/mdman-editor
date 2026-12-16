@@ -22,6 +22,16 @@ import type { EditorView } from '@tiptap/pm/view';
 
 export type SourceEditKind = 'mermaid' | 'math';
 
+/**
+ * Why a panel is being opened.
+ *
+ * `promote` exists because search can reveal the mermaid source WITHOUT opening
+ * the editor (a pure CSS `:has()` rule). The moment the user interacts with that
+ * revealed source it must become a real edit session, or the panel collapses
+ * under their caret as soon as the text no longer matches the query.
+ */
+export type PanelOpenReason = 'open' | 'promote';
+
 export interface SourceEditEntry {
   kind: SourceEditKind;
   /**
@@ -127,12 +137,15 @@ export interface SourcePanelOptions {
   getPos: () => number | undefined;
   nodeSize: () => number;
   /**
-   * Runs AFTER the classes flip and the entry is registered. `wasEditing` says
-   * whether a panel was already open, so a caller can skip work (moving the
-   * caret, re-seeding a field) that must not repeat on a second open - the
-   * render-failure path calls `open()` on every keystroke that fails to parse.
+   * Runs AFTER the classes flip and the entry is registered.
+   *
+   * `reason` distinguishes a fresh open from a **promotion**: the mermaid panel
+   * is temporarily revealed by search hits (a CSS `:has()` rule), and once the
+   * user starts typing in it that reveal must become real editing state —
+   * otherwise the panel vanishes the moment the edit stops matching the query.
+   * A promotion must NOT move the caret: the user clicked where they wanted it.
    */
-  onEnter?: (wasEditing: boolean) => void;
+  onEnter?: (wasEditing: boolean, reason: PanelOpenReason) => void;
   /**
    * Runs after the entry leaves the registry. `wasEditing` is the state from
    * BEFORE the flip, which is what `commit`-style cleanup needs: a guard that
@@ -147,6 +160,12 @@ export interface SourcePanel {
   readonly entry: SourceEditEntry;
   isEditing(): boolean;
   open(): void;
+  /**
+   * Turn a CSS-only reveal (search hits) into a real edit session without
+   * touching the caret. Idempotent: calling it while already editing does
+   * nothing, so it is safe to fire on every keystroke/focus.
+   */
+  promote(): void;
   close(): void;
   /**
    * Drop the entry WITHOUT running `onLeave`: for a NodeView being destroyed,
@@ -183,12 +202,12 @@ export function createSourcePanel(options: SourcePanelOptions): SourcePanel {
     close: () => set(false),
   };
 
-  const set = (next: boolean): void => {
+  const set = (next: boolean, reason: PanelOpenReason = 'open'): void => {
     const wasEditing = editing;
     if (next === wasEditing) {
       // Idempotent: a second `open()` is not a second open. Still let the caller
       // react (mermaid re-syncs its line numbers from the node here).
-      if (next) options.onEnter?.(true);
+      if (next) options.onEnter?.(true, reason);
       return;
     }
     editing = next;
@@ -196,7 +215,7 @@ export function createSourcePanel(options: SourcePanelOptions): SourcePanel {
     options.root.classList.toggle('is-preview', !next);
     if (next) registerSourceEdit(entry);
     else unregisterSourceEdit(entry);
-    if (next) options.onEnter?.(wasEditing);
+    if (next) options.onEnter?.(wasEditing, reason);
     else options.onLeave?.(wasEditing);
   };
 
@@ -204,6 +223,7 @@ export function createSourcePanel(options: SourcePanelOptions): SourcePanel {
     entry,
     isEditing: () => editing,
     open: () => set(true),
+    promote: () => set(true, 'promote'),
     close: () => set(false),
     destroy: () => {
       if (!editing) return;

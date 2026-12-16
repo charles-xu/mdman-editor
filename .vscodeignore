@@ -19,6 +19,10 @@ build/**
 *.plain.tmp
 .DS_Store
 **/.mdlive/**
+# 构建/探针实验的临时输出。Git Bash 会把 `/tmp/...` 映射到仓库盘符，于是在仓库根
+# 落下过一个 41MB 的 tmp/，整包从 5.6MB 涨到 17MB。临时产物请直接写相对路径。
+/tmp/**
+/tmp
 # 一次性审计/探针脚本（audit3.cjs 曾进包）。临时脚本请写到 scripts/ 下，那里已整体忽略。
 /*.cjs
 /*.ps1

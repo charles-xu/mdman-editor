@@ -122,6 +122,8 @@ const vscodeStub = {
         key === 'globalTemplateFolder' ? SMOKE_TEMPLATES : key === 'templateFolder' ? '.mdlive/templates' : fallback,
     }),
     onDidChangeTextDocument: () => ({ dispose() {} }),
+    // 文档关闭时清空大纲（2026-12-16）。缺这个桩，activate() 会抛 TypeError。
+    onDidCloseTextDocument: () => ({ dispose() {} }),
     onDidSaveTextDocument: () => ({ dispose() {} }),
     onDidChangeConfiguration: () => ({ dispose() {} }),
     workspaceFolders: [],

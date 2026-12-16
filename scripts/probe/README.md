@@ -35,6 +35,8 @@
 | [`reveal-center.mjs`](reveal-center.mjs) | `node scripts/probe/reveal-center.mjs` | 点大纲里的章节后，标题中线落在视口中线 ±24px（靠上 / 中间 / 靠下三处都测）；内容缩放 200% 时同样成立 |
 | [`search-panel.mjs`](search-panel.mjs) | `node scripts/probe/search-panel.mjs` | `Ctrl+F` 打开面板并聚焦、输入后计数 `1/3` + 三处高亮 + 跳到第一个命中、`Enter` 走下一处、`Ctrl+H` 展开替换行、替换真的改到文档且**一次 Ctrl+Z 全退回**、`Esc` 关闭且焦点回编辑器、关掉后高亮清零；源码面板里 `Tab` 插入**两个空格**（不是制表符）且**不**跳到「完成」按钮、`Shift+Tab` 往返无损、`Enter` 插入换行且**不**把节点切成两块、公式框里同样；渲染失败时**不**把光标搬到源码末尾；mermaid 接受 2/4 空格与制表符缩进（旧文档照样渲染） |
 | [`find-in-mermaid.mjs`](find-in-mermaid.mjs) | `node scripts/probe/find-in-mermaid.mjs` | 搜 mermaid 源码里的词计数命中、源码区被临时露出、高亮元素有可见高度、图上有命中边框；露出时行号仍在源码左侧（源码区是两栏网格，不是 `block`）、清空后源码收回且装饰清零 |
+| [`paste-table-header.mjs`](paste-table-header.mjs) | `node scripts/probe/paste-table-header.mjs` | 光标在现有表格内粘贴表格时，每个表格必须**恰好一个表头行且在首行**，且粘贴的表格真的多出来（防「一个表格两个表头、第二个表头在表格内部」）；覆盖 15 种剪贴板形状 |
+| [`search-edit-keeps-panel.mjs`](search-edit-keeps-panel.mjs) | `node scripts/probe/search-edit-keeps-panel.mjs` | 查找命中把 mermaid 源码露出来后，在源码里改掉命中的词：源码区**仍然可见**、光标仍在源码里、刚改的内容还在；按 Esc 之后才收回 |
 | [`mermaid-line-numbers.mjs`](mermaid-line-numbers.mjs) | `node scripts/probe/mermaid-line-numbers.mjs` | 展开源码后行号个数 = 源码行数且从 1 连续；**每个行号数字的竖直位置与它那一行源码一致（偏差 ≤ 1px）**；工具条横跨面板并独占两栏上方（分栏不会把它挤成一栏）；行号不参与文本选择；回车增行后行号跟着加一个 |
 
 `viewport-sync.mjs` 补的是宿主 smoke 测不到的那一段：桩里的 `postMessage` 是被直接
@@ -69,6 +71,8 @@ npm run probe:math       # 公式源码面板
 npm run probe:search     # 查找替换面板 + 源码区 Tab / 光标
 npm run probe:find       # 查找命中落在 mermaid 源码里时露出源码
 npm run probe:mermaid-lines  # mermaid 源码面板的行号与对齐
+npm run probe:search-edit   # 在查找露出的源码里改字，面板不能自己收起
+npm run probe:paste-table    # 光标在表格内粘贴表格，不能变双表头
 ```
 
 八个探针都需要先 `npm run build`（它们读 `dist/`）。

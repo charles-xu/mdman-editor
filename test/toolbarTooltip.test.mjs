@@ -8,7 +8,6 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
@@ -23,42 +22,9 @@ for (const [k, v] of Object.entries(g)) {
 }
 
 const { createToolbar } = await import('../dist/test/toolbar.js');
-const rawCss = readFileSync(new URL('../src/webview/theme.css', import.meta.url), 'utf8');
-
-/**
- * 注释先剥掉再找规则。
- *
- * 仓库里的注释习惯是**引用选择器**解释「为什么这么写」（例如
- * 「为什么不是给 `.mle-toolbar` 加 justify-content: center」），
- * 于是 `indexOf('.mle-tb-row')` 会先命中注释里那次提及，随后取到的「声明体」
- * 是一段注释文本——测试报「缺少规则」，而规则其实好好地在下面。
- * 剥注释才能让这些文档性注释不影响断言。
- */
-const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, '');
-
-/**
- * 取出包含 `selector` 的那条规则的声明体。
- * 选择器列表（`a::after,\nb::after { ... }`）与单选择器都要能取到，
- * 所以不能用「selector 紧跟 {」这种脆正则——规则常常以逗号开头续行。
- *
- * 要对**每个**出现位置都试：`.mle-tb-toggle` 会先命中
- * `.mle-tb-toggle[data-tooltip]`（那是另一个选择器，紧跟的不是 `{`），
- * 只看第一处就会返回 null，报「缺少规则」而规则明明在下一段。
- */
-function ruleBody(selector) {
-  let from = 0;
-  for (;;) {
-    const at = css.indexOf(selector, from);
-    if (at < 0) return null;
-    const open = css.indexOf('{', at);
-    const close = css.indexOf('}', open);
-    if (open < 0 || close < 0) return null;
-    // 确认 `{` 与选择器之间只有空白或逗号续行的其它选择器（不是跨到了下一条规则）
-    const between = css.slice(at + selector.length, open);
-    if (/^[\s,]/.test(between) || between.trim() === '') return css.slice(open, close);
-    from = at + selector.length;
-  }
-}
+const { ruleBody: ruleBodyIn, themeCss } = await import('./fixtures/cssRule.mjs');
+const css = themeCss();
+const ruleBody = selector => ruleBodyIn(css, selector);
 
 function build(buttons) {
   return createToolbar([{ name: '格式', buttons }], () => {});
