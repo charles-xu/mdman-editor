@@ -27,13 +27,13 @@ export function readSettings(
   extensionUri?: vscode.Uri,
   globalStorageUri?: vscode.Uri
 ): DocxSettings {
-  const cfg = vscode.workspace.getConfiguration('mdLive.docx');
+  const cfg = vscode.workspace.getConfiguration('mdman.docx');
   const anchor = documentUri ?? vscode.window.activeTextEditor?.document.uri;
   const base = anchor ? vscode.workspace.getWorkspaceFolder(anchor) : undefined;
   // 两套模板库：
   //   - 全局库（globalStorage 下）= 所有项目共享，新建模板默认落这里；
-  //   - 项目库（工作区里的 .mdlive/templates）= 跟仓库进 git，供团队共用。
-  // 旧设置 mdLive.docx.templateFolder 仍是「项目库」的目录名，保持兼容。
+  //   - 项目库（工作区里的 .mdman/templates）= 跟仓库进 git，供团队共用。
+  // 旧设置 mdman.docx.templateFolder 仍是「项目库」的目录名，保持兼容。
   const projectFolder = cfg.get<string>('templateFolder', DEFAULT_TEMPLATE_FOLDER);
   const globalFolder = cfg.get<string>('globalTemplateFolder', '');
   return {

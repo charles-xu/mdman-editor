@@ -61,7 +61,7 @@ export interface DocxSettings {
 }
 
 /**
- * Choices the user makes per export. Everything else (`mdLive.docx.*` settings)
+ * Choices the user makes per export. Everything else (`mdman.docx.*` settings)
  * is a default that the dialog shows and lets them override in place.
  */
 export interface ExportChoices {
@@ -76,4 +76,4 @@ export interface Remembered {
   numbering: NumberingMode;
 }
 
-export const REMEMBER_KEY = 'mdLive.docx.lastChoices';
+export const REMEMBER_KEY = 'mdman.docx.lastChoices';

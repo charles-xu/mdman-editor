@@ -9,7 +9,7 @@
  * Where the docx scripts live: the extension ships the full pipeline inside
  * `resources/docx-pipeline/` (see resources/docx-pipeline/README),
  * so export works out-of-the-box and needs no external install. A user-configured
- * `mdLive.docx.skillPath` overrides that (escape hatch for a custom checkout).
+ * `mdman.docx.skillPath` overrides that (escape hatch for a custom checkout).
  * The old `.pi/agent` skill locations are kept as last-resort fallbacks so an
  * existing workspace keeps working even after the extension update.
  */
@@ -45,7 +45,7 @@ export function skillCandidates(
     if (p && !out.includes(p)) out.push(p);
   };
   push(configured || undefined);
-  push(process.env.MDLIVE_DOCX_SKILL || undefined);
+  push(process.env.MDMAN_DOCX_SKILL || undefined);
   // In-package pipeline: `resources/docx-pipeline` ships inside the VSIX.
   // 固定用正斜杠拼：docxCore.test 按正斜杠字面量断言候选路径，且 Node 在
   // Windows 上对正斜杠路径的 existsSync/spawn 完全兼容——保持一致最稳。

@@ -25,7 +25,7 @@ build/**
 *.tmp
 *.plain.tmp
 .DS_Store
-**/.mdlive/**
+**/.mdman/**
 # 构建/探针实验的临时输出。Git Bash 会把 `/tmp/...` 映射到仓库盘符，于是在仓库根
 # 落下过一个 41MB 的 tmp/，整包从 5.6MB 涨到 17MB。临时产物请直接写相对路径。
 /tmp/**
@@ -42,7 +42,7 @@ build/**
 # 否则词典会重复分发两份（bundle 内一份 + resources/ 文件一份，约 2.8MB）。
 resources/spell/en-words.txt
 resources/spell/words.min.json
-# 图片落盘的默认目录（mdLive.imageFolder）。早期探针曾在这里留下两张截图，
+# 图片落盘的默认目录（mdman.imageFolder）。早期探针曾在这里留下两张截图，
 # 已随仓库清理删除；这条规则留着，免得将来调试时又往里丢东西进包。
 assets/**
 

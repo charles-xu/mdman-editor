@@ -13,7 +13,7 @@
  */
 import * as vscode from 'vscode';
 
-const EXTENSION_ID = 'CharXu.md-live-editor';
+const EXTENSION_ID = 'CharXu.mdman';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function waitFor(predicate, timeoutMs, label) {
@@ -36,12 +36,12 @@ const readDisk = async uri => new TextDecoder().decode(await vscode.workspace.fs
 const has = (text, needle) => text.includes(needle);
 
 async function setup(api, name, { withRawPane }) {
-  const uri = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDLIVE_TMP), `${name}.md`);
+  const uri = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDMAN_TMP), `${name}.md`);
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode('# 标题\n\n原文\n'));
-  await vscode.commands.executeCommand('vscode.openWith', uri, 'mdLive.editor');
+  await vscode.commands.executeCommand('vscode.openWith', uri, 'mdman.editor');
   await waitFor(() => api.diagnosticsFor(uri)?.ready, 20000, `${name} rich ready`);
   if (withRawPane) {
-    await vscode.commands.executeCommand('mdLive.openSource');
+    await vscode.commands.executeCommand('mdman.openSource');
     await delay(800);
   }
   const document = vscode.workspace.textDocuments.find(d => d.uri.toString() === uri.toString());
@@ -66,7 +66,7 @@ export async function run() {
   {
     const { uri, document } = await setup(api, 'two-panes', { withRawPane: true });
     const before = panesOf(uri).length;
-    const rich = panesOf(uri).find(p => p.viewType === 'mdLive.editor');
+    const rich = panesOf(uri).find(p => p.viewType === 'mdman.editor');
     await vscode.window.tabGroups.close(rich.tab, true);
     await delay(2000);
     const disk = await readDisk(uri);
@@ -81,7 +81,7 @@ export async function run() {
   // ---- 2. two panes, close one, then the last --------------------------
   {
     const { uri, document } = await setup(api, 'close-both', { withRawPane: true });
-    const rich = panesOf(uri).find(p => p.viewType === 'mdLive.editor');
+    const rich = panesOf(uri).find(p => p.viewType === 'mdman.editor');
     await vscode.window.tabGroups.close(rich.tab, true);
     await delay(2000);
     const remaining = panesOf(uri);
@@ -101,7 +101,7 @@ export async function run() {
   {
     const { uri, document } = await setup(api, 'single-pane', { withRawPane: false });
     check('3 单窗格时是脏的', document.isDirty);
-    const rich = panesOf(uri).find(p => p.viewType === 'mdLive.editor');
+    const rich = panesOf(uri).find(p => p.viewType === 'mdman.editor');
     await vscode.window.tabGroups.close(rich.tab, true);
     await delay(2000);
     check('3 只有一个窗格时关闭仍会提示（缓冲区回到已保存内容）', !has(document.getText(), '新内容'));

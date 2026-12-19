@@ -4,11 +4,11 @@
  *
  * There are two libraries on purpose:
  *
- *   - **global** (`<globalStorage>/.mdlive/templates`) - shared by every project
+ *   - **global** (`<globalStorage>/.mdman/templates`) - shared by every project
  *     on this machine. This is the DEFAULT for new templates: a company header/
  *     footer is the same document furniture in every repo, and re-extracting it
  *     per workspace is the duplication users report.
- *   - **project** (`<workspace>/.mdlive/templates` by default) - travels with
+ *   - **project** (`<workspace>/.mdman/templates` by default) - travels with
  *     the repo, so a team can keep its house style under version control.
  *
  * The dialog shows both libraries. A name present in both resolves to the
@@ -27,14 +27,14 @@ import * as os from 'node:os';
 export type TemplateScope = 'global' | 'project';
 
 /** Relative to globalStorage (and to the workspace root, for the project one). */
-export const DEFAULT_TEMPLATE_FOLDER = '.mdlive/templates';
+export const DEFAULT_TEMPLATE_FOLDER = '.mdman/templates';
 
 /**
  * Where the global library lives. Never the OS temp directory: Windows clears
  * TEMP, and that used to take templates (and their header/footer sidecars) with
  * it. globalStorage is VS Code's persistent per-extension directory.
  *
- * `configured` is the optional `mdLive.docx.globalTemplateFolder`: an absolute
+ * `configured` is the optional `mdman.docx.globalTemplateFolder`: an absolute
  * path is used verbatim, a relative one is nested under globalStorage. Empty
  * means the default location.
  */
@@ -46,7 +46,7 @@ export function globalTemplateFolder(
   if (path.isAbsolute(folder)) return folder;
   if (globalStorage) return path.join(globalStorage, folder);
   // No globalStorage (tests, or an ancient VS Code): home is persistent, unlike
-  // TEMP. Note `.mdlive` may already be the first segment of `folder`.
+  // TEMP. Note `.mdman` may already be the first segment of `folder`.
   return path.join(os.homedir(), folder);
 }
 

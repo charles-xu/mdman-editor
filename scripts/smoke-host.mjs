@@ -34,12 +34,12 @@ const globalStore = new Map();
  *
  * `getWorkspaceFolder` is stubbed to undefined, so the default project
  * templateFolder would resolve to nowhere - and it used to land in
- * `os.tmpdir()/.mdlive/templates`, which real end-to-end runs leave files in.
+ * `os.tmpdir()/.mdman/templates`, which real end-to-end runs leave files in.
  * That made this smoke depend on whatever a previous session happened to
  * create. Pin the GLOBAL library (where new templates go by default) to a
  * directory this file owns.
  */
-const SMOKE_TEMPLATES = path.join(os.tmpdir(), 'mdlive-smoke-templates');
+const SMOKE_TEMPLATES = path.join(os.tmpdir(), 'mdman-smoke-templates');
 
 const Uri = {
   joinPath: (base, ...parts) => ({ ...base, path: `${base.path}/${parts.join('/')}`, toString: () => `file://${base.path}` }),
@@ -119,7 +119,7 @@ const vscodeStub = {
   workspace: {
     getConfiguration: () => ({
       get: (key, fallback) =>
-        key === 'globalTemplateFolder' ? SMOKE_TEMPLATES : key === 'templateFolder' ? '.mdlive/templates' : fallback,
+        key === 'globalTemplateFolder' ? SMOKE_TEMPLATES : key === 'templateFolder' ? '.mdman/templates' : fallback,
     }),
     onDidChangeTextDocument: () => ({ dispose() {} }),
     // 文档关闭时清空大纲（2026-12-16）。缺这个桩，activate() 会抛 TypeError。
@@ -232,25 +232,25 @@ const api = extension.activate({
 });
 
 assert.equal(registered.length, 1, 'exactly one custom editor must be registered');
-assert.equal(registered[0].viewType, 'mdLive.editor');
+assert.equal(registered[0].viewType, 'mdman.editor');
 assert.equal(typeof registered[0].provider.resolveCustomTextEditor, 'function');
 assert.deepEqual(commands.sort(), [
-  'mdLive.diagnostics',
-  'mdLive.docx.createTemplate',
-  'mdLive.docx.export',
-  'mdLive.docx.exportAgain',
-  'mdLive.docx.manageTemplates',
-  'mdLive.openSource',
-  'mdLive.openWith',
-  'mdLive.quickFixSpelling',
-  'mdLive.revealHeading',
+  'mdman.diagnostics',
+  'mdman.docx.createTemplate',
+  'mdman.docx.export',
+  'mdman.docx.exportAgain',
+  'mdman.docx.manageTemplates',
+  'mdman.openSource',
+  'mdman.openWith',
+  'mdman.quickFixSpelling',
+  'mdman.revealHeading',
 ]);
 // DOCX 导出依赖技能脚本，四个命令必须注册，否则用户根本找不到入口。
-for (const need of ['mdLive.docx.export', 'mdLive.docx.exportAgain', 'mdLive.docx.createTemplate', 'mdLive.docx.manageTemplates']) {
+for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates']) {
   assert.ok(commands.includes(need), `缺命令 ${need}`);
 }
 assert.equal(trees.length, 1, 'the outline tree view must be registered');
-assert.equal(trees[0].id, 'mdLive.outline');
+assert.equal(trees[0].id, 'mdman.outline');
 assert.equal(typeof trees[0].options.treeDataProvider.getTreeItem, 'function');
 // `reveal` needs `getParent` to walk up to the root; without it VS Code shows
 // the element without a path and the highlight silently does nothing.
@@ -643,7 +643,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   // 真实 VS Code 里这一步会 resolve 自定义编辑器；桩件必须同形，否则
   // ensureLiveView 只能等超时。
   handlers.set('vscode.openWith', async (uri, viewType) => {
-    if (viewType !== 'mdLive.editor') return;
+    if (viewType !== 'mdman.editor') return;
     registered[0].provider.resolveCustomTextEditor(mdDoc, mdPanel, { isCancellationRequested: false });
     await mdPanel._handler({ type: 'ready', protocolVersion: 1, viewGeneration: 'gen-md' });
   });
@@ -651,7 +651,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   const warnings = [];
   const quickPicks = [];
   vscodeStub.window.tabGroups = {
-    all: [{ tabs: [{ isActive: true, input: { uri: mdUri, viewType: 'mdLive.editor' } }], viewColumn: 1 }],
+    all: [{ tabs: [{ isActive: true, input: { uri: mdUri, viewType: 'mdman.editor' } }], viewColumn: 1 }],
     onDidChangeTabs: () => ({ dispose() {} }),
   };
   vscodeStub.window.activeTextEditor = undefined;
@@ -662,8 +662,8 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
     return Promise.resolve(undefined);
   };
 
-  assert.ok(commands.includes('mdLive.docx.export'), '导出命令必须已注册');
-  await vscodeStub.commands.__run('mdLive.docx.export');
+  assert.ok(commands.includes('mdman.docx.export'), '导出命令必须已注册');
+  await vscodeStub.commands.__run('mdman.docx.export');
 
   assert.equal(
     warnings.filter(text => text.includes('不是一个已打开的文档')).length,
@@ -693,7 +693,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   // 上一个块把 tabGroups/textDocuments 改成了另一个文档；这里要回到 panel 的文档。
   vscodeStub.workspace.textDocuments = [document];
   vscodeStub.window.tabGroups = {
-    all: [{ tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'mdLive.editor' } }], viewColumn: 1 }],
+    all: [{ tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'mdman.editor' } }], viewColumn: 1 }],
     onDidChangeTabs: () => ({ dispose() {} }),
   };
   vscodeStub.window.activeTextEditor = undefined;
@@ -707,7 +707,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   await panel._handler({ type: 'host.request', request: 'diagnostics' });
   await panel._handler({ type: 'host.request', request: 'toggleSourceMode' });
   const names = executed.map(([id]) => id);
-  for (const need of ['mdLive.docx.export', 'mdLive.docx.exportAgain', 'mdLive.diagnostics']) {
+  for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.diagnostics']) {
     assert.ok(names.includes(need), `host.request ${need} 没被分发：${JSON.stringify(names)}`);
   }
   assert.ok(opened.length > 0, 'toggleSourceMode 必须并排打开源码');
@@ -719,7 +719,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
    * 必须真执行命令，确认消息落到了活动视图。
    */
   posted = [];
-  await vscodeStub.commands.__run('mdLive.quickFixSpelling');
+  await vscodeStub.commands.__run('mdman.quickFixSpelling');
   assert.ok(
     posted.some(message => message.type === 'quickFixSpelling'),
     `Ctrl+. 命令必须广播给活动视图，实际推送：${JSON.stringify(posted.map(m => m.type))}`
@@ -755,14 +755,14 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   // 没有“上次”时绝不静默抓第一个模板：静默换一套样式比不用模板更难发现。
   assert.equal(open.state.lastTemplate, null, `不该替用户选模板：${open.state.lastTemplate}`);
   // 但上次真用过，就要沿用。
-  globalStore.set('mdLive.docx.lastChoices', { templateName: '样板', numbering: 'auto' });
+  globalStore.set('mdman.docx.lastChoices', { templateName: '样板', numbering: 'auto' });
   posted = [];
   await panel._handler({ type: 'host.request', request: 'docx.exportDialog' });
   const reopened = posted.find(message => message.type === 'export.dialog.open');
   assert.equal(reopened?.state.lastTemplate, 'global:样板', '上次的模板没被沿用');
   assert.equal(reopened?.state.numbering, 'auto');
   // 上次的模板被删了：回到空，而不是换成字母序第一个。
-  globalStore.set('mdLive.docx.lastChoices', { templateName: '已经不在了', numbering: 'auto' });
+  globalStore.set('mdman.docx.lastChoices', { templateName: '已经不在了', numbering: 'auto' });
   posted = [];
   await panel._handler({ type: 'host.request', request: 'docx.exportDialog' });
   const ghost = posted.find(message => message.type === 'export.dialog.open');

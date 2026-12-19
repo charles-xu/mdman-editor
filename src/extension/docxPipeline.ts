@@ -67,7 +67,7 @@ export async function exportBlocker(settings: DocxSettings): Promise<ExportBlock
       title: '内置 docx 管线缺失',
       detail:
         '导出脚本应该随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展，或用下方设置指到自定义的脚本目录。',
-      setting: 'mdLive.docx.skillPath',
+      setting: 'mdman.docx.skillPath',
     };
   }
   if (!(await pandocAvailable())) {
@@ -137,7 +137,7 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
     await flushAndSave(document, flush);
   } catch (error) {
     const message = `导出前保存失败 — ${error instanceof Error ? error.message : String(error)}`;
-    void vscode.window.showErrorMessage(`Markdown Live: ${message}`);
+    void vscode.window.showErrorMessage(`MDMan: ${message}`);
     return outcome({ failure: message });
   }
 
@@ -152,7 +152,7 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
       exportSource = scratch;
     } catch (error) {
       const message = `无法写入编号副本 — ${error instanceof Error ? error.message : String(error)}`;
-      void vscode.window.showErrorMessage(`Markdown Live: ${message}`);
+      void vscode.window.showErrorMessage(`MDMan: ${message}`);
       return outcome({ failure: message });
     }
   }

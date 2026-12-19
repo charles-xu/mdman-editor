@@ -12,9 +12,9 @@ import * as path from 'node:path';
 import { runTests } from '@vscode/test-electron';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
-const tmpDir = path.join(os.tmpdir(), `mdlive-pc-docs-${process.pid}`);
-const userDataDir = path.join(os.tmpdir(), `mdlive-pc-userdata-${process.pid}`);
-const extensionsDir = path.join(os.tmpdir(), `mdlive-pc-ext-${process.pid}`);
+const tmpDir = path.join(os.tmpdir(), `mdman-pc-docs-${process.pid}`);
+const userDataDir = path.join(os.tmpdir(), `mdman-pc-userdata-${process.pid}`);
+const extensionsDir = path.join(os.tmpdir(), `mdman-pc-ext-${process.pid}`);
 fs.mkdirSync(tmpDir, { recursive: true });
 console.log('fixture dir:', tmpDir);
 
@@ -26,7 +26,7 @@ const watchdog = setTimeout(() => {
 }, 180_000);
 
 const code = await runTests({
-  vscodeExecutablePath: process.env.MDLIVE_CODE,
+  vscodeExecutablePath: process.env.MDMAN_CODE,
   extensionDevelopmentPath: root,
   extensionTestsPath: path.join(root, 'test', 'integration', 'paneCloseEntry.mjs'),
   launchArgs: [
@@ -37,7 +37,7 @@ const code = await runTests({
     '--extensions-dir', extensionsDir,
     tmpDir,
   ],
-  extensionTestsEnv: { MDLIVE_TMP: tmpDir, MDLIVE_IT: '1' },
+  extensionTestsEnv: { MDMAN_TMP: tmpDir, MDMAN_IT: '1' },
 });
 
 console.log('exit code:', code);

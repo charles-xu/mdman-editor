@@ -137,7 +137,7 @@ function isCodeLike(token: string): boolean {
 /**
  * Per-first-letter Sets, built lazily on first use (matters for tests).
  *
- * `extra` is the user's own word list (setting `mdLive.spell.words`). It is
+ * `extra` is the user's own word list (setting `mdman.spell.words`). It is
  * merged into the same lookup so a project-specific term (PostgreSQL, OAuth,
  * kubectl) is a first-class dictionary entry: no per-word "ignore" clicking, and
  * suggestions can also propose it.
@@ -199,7 +199,7 @@ function inDict(word: string): boolean {
  * GraphQL, iPhone. It does NOT cover names whose stem is itself a name -
  * PostgreSQL (`postgre`), WiFi (`wi`/`fi`), Kubernetes, OAuth (`auth`) - and no
  * heuristic can, because there is nothing to look up. Those belong in
- * `mdLive.spell.words`, which is what that setting is for.
+ * `mdman.spell.words`, which is what that setting is for.
  *
  * Only runs when an interior capital exists, so ordinary words are unaffected.
  */
@@ -305,7 +305,7 @@ export interface SpellState {
   ignored: Record<string, true>;
   /**
    * Words the user forced to be flagged even though the dictionary knows them
-   * (setting `mdLive.spell.flag`). For jargon that must never ship.
+   * (setting `mdman.spell.flag`). For jargon that must never ship.
    */
   flagged?: Record<string, true>;
   /**

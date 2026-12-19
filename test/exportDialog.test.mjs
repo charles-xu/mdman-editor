@@ -590,7 +590,7 @@ const SKILL_BLOCK = {
   kind: 'skill',
   title: '缺少 docx-markdown 技能脚本',
   detail: '导出靠它做页眉页脚与样式注入。\n安装该技能，或把下面的设置指到它的目录。',
-  setting: 'mdLive.docx.skillPath',
+  setting: 'mdman.docx.skillPath',
 };
 
 test('缺 pandoc 时不渲染表单，只给安装提示', () => {
@@ -633,7 +633,7 @@ test('缺技能脚本：给「打开设置」而不是安装命令', () => {
   assert.ok(settings, '没有打开设置按钮');
   settings.click();
   assert.deepEqual(b.seen, [['openSettings']]);
-  assert.match(document.body.textContent, /mdLive\.docx\.skillPath/);
+  assert.match(document.body.textContent, /mdman\.docx\.skillPath/);
 });
 
 test('宿主可以在对话框开着时切成缺依赖态', () => {

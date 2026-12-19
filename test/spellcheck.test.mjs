@@ -77,7 +77,7 @@ test('驼峰拆词不会放过真正的错词', () => {
   }
 });
 
-test('自定义词表（mdLive.spell.words）放行专名，且影响 suggest', () => {
+test('自定义词表（mdman.spell.words）放行专名，且影响 suggest', () => {
   setUserWords(['PostgreSQL', 'kubectl', 'OAuth']);
   assert.equal(misspelled('PostgreSQL'), false, '自定义词应放行');
   assert.equal(misspelled('kubectl'), false, '自定义词应放行');

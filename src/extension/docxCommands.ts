@@ -142,7 +142,7 @@ async function createTemplate(settings: DocxSettings): Promise<TemplateInfo | nu
   if (!name) return null;
   const made = await createTemplateFromSource(settings, sourceDocx, name, scopePick.scope);
   if (!made.template) {
-    void vscode.window.showErrorMessage(`Markdown Live: ${made.error}`);
+    void vscode.window.showErrorMessage(`MDMan: ${made.error}`);
     return null;
   }
   void vscode.window.showInformationMessage(
@@ -221,7 +221,7 @@ async function openOutputFile(target: vscode.Uri): Promise<void> {
   }
   await vscode.commands.executeCommand('revealFileInOS', target);
   void vscode.window.showWarningMessage(
-    `Markdown Live: 无法调用系统默认程序打开 ${target.fsPath}，已在文件管理器中定位。\n` +
+    `MDMan: 无法调用系统默认程序打开 ${target.fsPath}，已在文件管理器中定位。\n` +
       '如果装了 Word / WPS，请在系统设置里把 .docx 关联给它。'
   );
 }
@@ -240,7 +240,7 @@ async function announce(outcome: ExportOutcome): Promise<void> {
 
   if (problems.length > 0) {
     const choice = await vscode.window.showWarningMessage(
-      `Markdown Live: 已导出到 ${location},但有 ${problems.length} 项需要确认。`,
+      `MDMan: 已导出到 ${location},但有 ${problems.length} 项需要确认。`,
       '查看明细',
       '打开文件',
       '显示位置'
@@ -258,7 +258,7 @@ async function announce(outcome: ExportOutcome): Promise<void> {
   }
 
   const choice = await vscode.window.showInformationMessage(
-    `Markdown Live: 已导出 → ${location}${lines.length ? `\n${lines.join(' · ')}` : ''}`,
+    `MDMan: 已导出 → ${location}${lines.length ? `\n${lines.join(' · ')}` : ''}`,
     '打开文件',
     '显示位置',
     '复制路径'
@@ -375,8 +375,8 @@ export function registerDocxCommands(
       if (!opened || !channel.postToLiveView(document.uri, { type: 'export.dialog.open', state })) {
         void vscode.window.showErrorMessage(
           blocked
-            ? `Markdown Live: 无法导出 Word — ${blocked.title}。${blocked.detail}`
-            : 'Markdown Live: 无法在这个文件上打开富文本编辑器，因此弹不出导出对话框。请确认它已被 Markdown Live 编辑器打开。'
+            ? `MDMan: 无法导出 Word — ${blocked.title}。${blocked.detail}`
+            : 'MDMan: 无法在这个文件上打开富文本编辑器，因此弹不出导出对话框。请确认它已被 MDMan 编辑器打开。'
         );
         return;
       }
@@ -416,7 +416,7 @@ export function registerDocxCommands(
       return;
     }
     if (!live) {
-      void vscode.window.showWarningMessage('Markdown Live: 导出对话框已失效，请重新右键导出。');
+      void vscode.window.showWarningMessage('MDMan: 导出对话框已失效，请重新右键导出。');
       return;
     }
     const { settings } = live;
@@ -433,7 +433,7 @@ export function registerDocxCommands(
     }
 
     if (message.action === 'openSettings') {
-      await vscode.commands.executeCommand('workbench.action.openSettings', 'mdLive.docx');
+      await vscode.commands.executeCommand('workbench.action.openSettings', 'mdman.docx');
       return;
     }
 
@@ -585,9 +585,9 @@ export function registerDocxCommands(
       // （retainContextWhenHidden:false）——导出中切走标签、或顺手关掉
       // 对话框，原因就再没人看到。失败必须像成功一样走通知，否则就是
       // “导出失败且看不到问题所在”。
-      void vscode.window.showErrorMessage(`Markdown Live: 导出失败 — ${outcome.failure ?? '未知原因'}`);
+      void vscode.window.showErrorMessage(`MDMan: 导出失败 — ${outcome.failure ?? '未知原因'}`);
     } else {
-      void vscode.window.showInformationMessage('Markdown Live: 导出已中止。');
+      void vscode.window.showInformationMessage('MDMan: 导出已中止。');
     }
   }
 
@@ -602,7 +602,7 @@ export function registerDocxCommands(
     const scriptsDir = scriptsDirFor(settings);
     if (!scriptsDir) {
       const blocked = await exportBlocker(settings);
-      void vscode.window.showErrorMessage(`Markdown Live: 无法导出 Word — ${blocked?.title ?? '依赖缺失'}`);
+      void vscode.window.showErrorMessage(`MDMan: 无法导出 Word — ${blocked?.title ?? '依赖缺失'}`);
       return;
     }
     const last = remembered();
@@ -630,7 +630,7 @@ export function registerDocxCommands(
       flush,
     });
     // 没有对话框要收，这里可以直接等通知。
-    if (outcome.failure) void vscode.window.showErrorMessage(`Markdown Live: ${outcome.failure}`);
+    if (outcome.failure) void vscode.window.showErrorMessage(`MDMan: ${outcome.failure}`);
     else if (outcome.ok) await announce(outcome);
   }
 
@@ -639,7 +639,7 @@ export function registerDocxCommands(
     if (!document) {
       // 这条提示必须说清为什么找不到 —— 之前只说"请先打开文档",而用户明明开着。
       void vscode.window.showWarningMessage(
-        'Markdown Live: 当前活动标签不是一个已打开的文档,无法确定要导出哪一个。请在某个 Markdown 文件里再执行。'
+        'MDMan: 当前活动标签不是一个已打开的文档,无法确定要导出哪一个。请在某个 Markdown 文件里再执行。'
       );
       return;
     }
@@ -654,15 +654,15 @@ export function registerDocxCommands(
   }
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('mdLive.docx.export', (target?: vscode.Uri | vscode.TextDocument) =>
+    vscode.commands.registerCommand('mdman.docx.export', (target?: vscode.Uri | vscode.TextDocument) =>
       runExport(target, false)
     ),
     // 没有可复用设置的情况由 runAgain 自己处理，不在这里重复一遍判断。
-    vscode.commands.registerCommand('mdLive.docx.exportAgain', (target?: vscode.Uri | vscode.TextDocument) =>
+    vscode.commands.registerCommand('mdman.docx.exportAgain', (target?: vscode.Uri | vscode.TextDocument) =>
       runExport(target, true)
     ),
-    vscode.commands.registerCommand('mdLive.docx.createTemplate', () => createTemplate(readSettings(undefined, context.extensionUri, context.globalStorageUri))),
-    vscode.commands.registerCommand('mdLive.docx.manageTemplates', async () => {
+    vscode.commands.registerCommand('mdman.docx.createTemplate', () => createTemplate(readSettings(undefined, context.extensionUri, context.globalStorageUri))),
+    vscode.commands.registerCommand('mdman.docx.manageTemplates', async () => {
       const settings = readSettings(undefined, context.extensionUri, context.globalStorageUri);
       const libraries = readTemplateLibraries(settings);
       type Managed = vscode.QuickPickItem & { action: 'inspect' | 'create' | 'delete' | 'default'; key?: string };
@@ -711,7 +711,7 @@ export function registerDocxCommands(
         if (!target) return;
         // 写裸名字：与 `Remembered.templateName` 及对话框的记忆兼容。
         await vscode.workspace
-          .getConfiguration('mdLive.docx')
+          .getConfiguration('mdman.docx')
           .update('defaultTemplate', target.label, vscode.ConfigurationTarget.Workspace);
         void vscode.window.showInformationMessage(`「${target.label}」已设为默认模板。`);
         return;
