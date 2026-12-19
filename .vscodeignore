@@ -6,12 +6,19 @@ tsconfig.json
 esbuild.mjs
 .gitignore
 .vscode/**
+.github/**
+.githooks/**
 **/*.map
 dist/sync.js
+dist/meta.json
 dist/test/**
 dist/probe*
 *.vsix
 build/**
+
+# 工作区记忆/笔记（.workbuddy-ai/memory/*.md 里有开发过程记录）。vsce 只认黑名单，
+# 不列就会进包；0.9.6 是打包时把它临时挪出项目才干净的，别依赖这个动作。
+.workbuddy-ai/**
 
 # 调试/测试残留，绝不该进发布包（t.log 曾被打进 0.3.1）
 *.log

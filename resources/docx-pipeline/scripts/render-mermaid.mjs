@@ -111,7 +111,7 @@ const LIB_CANDIDATES = [
 const LIB = LIB_CANDIDATES.find((p) => fs.existsSync(p));
 if (!LIB) {
   console.error(`❌ 本机没有 mermaid 运行库。已找过：${NL}   ` + LIB_CANDIDATES.join(NL + '   '));
-  console.error(`   取一次：node "${path.join(HERE, 'fetch-mermaid.mjs')}"（只下公开库，不上传文档内容）`);
+  console.error('   包内 vendor 是构建产物：在扩展目录运行 npm run build 重新生成（或设 MERMAID_LIB 指向已有文件）');
   process.exit(3);
 }
 
@@ -576,11 +576,20 @@ if (blocks.length) {
 await closeChromium();
 rmTemp(tmp);
 
+// 包内 vendor 旁边有构建时生成的 VERSION（第一行 `mermaid x.y.z`）；外部指定的库没有就只报文件名。
+function mermaidLibLabel(lib) {
+  try {
+    const first = fs.readFileSync(path.join(path.dirname(lib), 'VERSION'), 'utf8').split(/\r?\n/)[0].trim();
+    if (first) return `${path.basename(lib)}（${first}）`;
+  } catch { /* 没有 VERSION 文件 */ }
+  return path.basename(lib);
+}
+
 const failed = results.filter((r) => r.error);
 console.log(JSON.stringify({
   src: SRC_ABS,
   browser: path.basename(browser),
-  mermaid: path.basename(LIB) + '（版本见 vendor/VERSION）',
+  mermaid: mermaidLibLabel(LIB),
   outDir: OUT_DIR,
   scale: SCALE,
   theme: THEME || (flagOn(opt, 'no-baseline') ? 'none' : 'baseline: ' + MERMAID_INIT.theme + ' + look:' + MERMAID_INIT.look + ' + layout:' + (MERMAID_INIT.flowchart && MERMAID_INIT.flowchart.layout)),

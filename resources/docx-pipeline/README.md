@@ -18,16 +18,15 @@ Markdown → Word 的脚本与资产，随扩展打包，**无需任何外部安
 | `scripts/extract-style.mjs` | 从用户 DOCX 抽取 style 档案 |
 | `scripts/make-reference.mjs` | 生成默认 reference.docx |
 | `scripts/validate-docx.mjs` | OPC 结构自检 |
-| `scripts/fetch-mermaid.mjs` | 一次性拉取 mermaid 库（只在重建 vendor/ 时用） |
 | `scripts/lib/` | 共享库：zip / page-furniture / docx-style / style-override / args |
 | `templates/reference.docx` | 无模板时的默认 Word 模板 |
-| `vendor/mermaid.min.js` | mermaid 12.1.0 运行库（render-mermaid 需要） |
+| `vendor/mermaid.min.js` | mermaid 运行库（**构建产物**：`esbuild.mjs` 构建时从 `node_modules/mermaid` 生成，不入库；版本跟随 `package.json` 的 `mermaid` 依赖） |
 
 ## 来源与更新
 
 这套脚本源自 `pi-docx-markdown` 技能的 `docx-markdown` skill（同一作者维护），本目录是它的**固化副本**：保证扩展在无 `.pi/agent` 环境也能开箱导出，并允许在插件侧修 bug（例如缩进 mermaid 围栏）。
 
-更新方式：从 skill 同步脚本时，把 `scripts/`、`templates/`、`vendor/` 三个子目录整块替换，并**对照本 README 检查是否有新成员**。改过脚本后必须跑：
+更新方式：从 skill 同步脚本时，把 `scripts/`、`templates/` 两个子目录整块替换，并**对照本 README 检查是否有新成员**。`vendor/` 不再从 skill 同步——它由扩展构建时从 `node_modules/mermaid` 生成（见下方差异说明）。改过脚本后必须跑：
 
 ```
 npm run test:integration   # 真实 VS Code 里验证导出能用
@@ -40,5 +39,6 @@ npm run test:integration   # 真实 VS Code 里验证导出能用
 - `render-mermaid.mjs` 与 `md2docx.mjs` 的 mermaid 围栏检测接受 `^[ \t]{0,3}````（带前导空格的缩进围栏），并在渲染前剥掉围栏自身的缩进——修复了曾有文档的 mermaid 图整个变成代码文本的问题。
 - `md2docx.mjs` 的 **独立图片段落居中**：图片段落由 pandoc 产成 `<w:pStyle w:val="BodyText">`，模板的 BodyText 若带缩进或左对齐，图片会被推向右侧甚至超出页边（只显示一部分）。导出时把「只含图、不含文字」的段落改为去样式引用 + 显式缩进归零 + 居中（`<w:jc w:val="center"/>`）。表格内的图片段落不受影响（用占位符保护 `<w:tbl>` 区域）。
 - **新增 `lib/style-override.mjs`**：把用户显式设过的字体 / 字号写进导出成品（设置覆盖模板那一档）。作用在**成品**而不是档案——档案是「这份文档本来长什么样」的记录，把临时偏好写进去会污染下次抽取。**关键约束**：OOXML 里 `<w:sz w:val="24"/>`（元素）是字号，而 `w:sz="4"`（属性）是表格边框粗细——一条通吃的正则会连边框一起改粗改细，且 Word 不报任何错。所以正则只认元素形态。
-- **新增 `lib/args.mjs`**：7 个脚本共用的命令行登记表。此前各脚本各写一套解析，口径互不相同，共同后果是**不报错而静默跑默认值**（`--reference ref.docx` 里的值落成位置参数被丢掉，导出照样成功，只是用错了模板）。
+- **新增 `lib/args.mjs`**：6 个脚本共用的命令行登记表。此前各脚本各写一套解析，口径互不相同，共同后果是**不报错而静默跑默认值**（`--reference ref.docx` 里的值落成位置参数被丢掉，导出照样成功，只是用错了模板）。
+- **mermaid 运行库改为构建产物**：上游 skill 用 `fetch-mermaid.mjs` 手工下载 `mermaid.min.js` 入库，版本号写死在脚本里，与扩展 `package.json` 的 `mermaid` 依赖是两份独立来源（曾出现 webview 12.2.0、导出 12.1.0）。本仓库删掉取库脚本与入库的 vendor，由 `esbuild.mjs` 每次构建时从 `node_modules/mermaid/dist/mermaid.min.js` 生成 `vendor/{mermaid.min.js,VERSION}`（已 gitignore，随包发布）。升级 mermaid 只需改 `package.json`。
 - 重新同步上游时会覆盖这些修改，需留意。

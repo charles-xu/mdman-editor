@@ -29,6 +29,13 @@ const SCRIPTS = path.resolve(
   'scripts'
 );
 
+// 这些用例走 md2docx 真实导出，需要本机有 pandoc（CI 的 windows-latest 镜像不预装，
+// 工作流里会装；本地没装则跳过，与其他 docx 测试保持同一口径）。
+const hasPandoc = (() => {
+  try { execFileSync('pandoc', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+})();
+const noPandoc = hasPandoc ? false : '未安装 pandoc，跳过真实导出测试';
+
 /** Minimal PNG so pandoc has a real image to embed. */
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyCAYAAACqNX6+AAAAJUlEQVR42u3BAQ0AAADCoPdPbQ43oAAAAAAAAAAAAAAAAAAAAOBmQAAB6iM7IwAAAABJRU5ErkJggg==',
@@ -91,7 +98,7 @@ function assertCentered(paras, label) {
   }
 }
 
-test('独立图片段落：居中 + 零缩进', () => {
+test('独立图片段落：居中 + 零缩进', { skip: noPandoc }, () => {
   const { dir, out } = exportDoc(['# 标题', '', '正文。', '', '![独立图](fig.png)', '', '后面一段。', ''].join('\n'));
   try {
     assertCentered(imageParagraphs(out), '普通独立图');
@@ -104,7 +111,7 @@ test('独立图片段落：居中 + 零缩进', () => {
  * The exact shape found in the real document: an indented list item followed by
  * a fence/ image line with NO blank line between them.
  */
-test('紧跟在列表项后、中间没有空行的图片：仍然要独立居中', () => {
+test('紧跟在列表项后、中间没有空行的图片：仍然要独立居中', { skip: noPandoc }, () => {
   const md = [
     '# 标题',
     '',
@@ -124,7 +131,7 @@ test('紧跟在列表项后、中间没有空行的图片：仍然要独立居�
   }
 });
 
-test('mermaid 围栏紧跟列表项（无空行）渲染成的图同样居中', () => {
+test('mermaid 围栏紧跟列表项（无空行）渲染成的图同样居中', { skip: noPandoc }, () => {
   // 用 --no-mermaid 跳过 Chrome：这里只验证「围栏替换出来的图片行」被摆成独立段落，
   // 渲染本身由 render-mermaid 自己的测试与质量门负责。
   const md = ['# 标题', '', '- 顶层项', '  - 嵌套项', '    - 很深的项', '', '![围栏位置的图](fig.png)', '', '之后。', ''].join('\n');
@@ -136,7 +143,7 @@ test('mermaid 围栏紧跟列表项（无空行）渲染成的图同样居中', 
   }
 });
 
-test('行内图（与文字同一行）不被动，也不该被居中', () => {
+test('行内图（与文字同一行）不被动，也不该被居中', { skip: noPandoc }, () => {
   const md = ['# 标题', '', '这句话里有一张小图 ![行内](fig.png) 后面还有文字。', ''].join('\n');
   const { dir, out } = exportDoc(md);
   try {

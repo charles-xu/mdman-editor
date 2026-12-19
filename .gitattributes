@@ -1,0 +1,3 @@
+# 提交钩子由 sh 执行；Windows 的 core.autocrlf=true 会把脚本检出成 CRLF，
+# shebang 和命令末尾带 \r 会让钩子失败，这里固定 LF。
+.githooks/* text eol=lf

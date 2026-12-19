@@ -1,5 +1,6 @@
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
+import path from 'node:path';
 
 const watch = process.argv.includes('--watch');
 const minify = process.argv.includes('--minify');
@@ -19,14 +20,72 @@ if (!watch) {
   fs.rmSync('dist', { recursive: true, force: true });
 }
 
+/**
+ * DOCX 导出管线（resources/docx-pipeline/scripts/render-mermaid.mjs）在无头 Chrome 里
+ * 用 <script src> 注入 mermaid，需要一份挂全局的 IIFE 产物；webview 侧则由 esbuild
+ * 直接从 node_modules/mermaid 打包。两边都从同一个 npm 包派生：这里把包里的
+ * mermaid.min.js 复制成构建产物 resources/docx-pipeline/vendor/（已 gitignore），
+ * 每次构建重新生成。版本只由 node_modules 里装的那个包决定，不存在两份副本分叉的可能。
+ * 包内 vendor 随 resources/ 一起进 vsix，运行时由 render-mermaid 按包内路径优先查找。
+ */
+function emitMermaidVendor() {
+  const pkgDir = path.join('node_modules', 'mermaid');
+  const version = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version;
+  const src = path.join(pkgDir, 'dist', 'mermaid.min.js');
+  if (!fs.existsSync(src)) throw new Error(`mermaid@${version} 缺少 dist/mermaid.min.js`);
+  const code = fs.readFileSync(src);
+  // render-mermaid 靠 <script src> 取全局 mermaid；上游若改成纯 ESM、不再挂全局，这里就拦住。
+  if (!code.includes('globalThis["mermaid"]')) {
+    throw new Error('mermaid.min.js 不再暴露全局 mermaid，render-mermaid 的注入方式需要跟着改');
+  }
+  const vendorDir = path.join('resources', 'docx-pipeline', 'vendor');
+  fs.mkdirSync(vendorDir, { recursive: true });
+  fs.writeFileSync(path.join(vendorDir, 'mermaid.min.js'), code);
+  fs.writeFileSync(
+    path.join(vendorDir, 'VERSION'),
+    [
+      `mermaid ${version}`,
+      'file: package/dist/mermaid.min.js',
+      `source: https://registry.npmjs.org/mermaid/-/mermaid-${version}.tgz`,
+      '',
+    ].join('\n'),
+  );
+  console.log(`mermaid vendor → ${version}（构建产物，供 DOCX 导出）`);
+}
+emitMermaidVendor();
+
 const base = {
   bundle: true,
   outdir: 'dist',
   sourcemap: !minify,
   minify,
   logLevel: 'info',
-  // Fonts referenced by katex.min.css must stay next to the emitted CSS.
-  loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' },
+  // 字体只剩 woff2：KaTeX 的 CSS 里每套字体写了 woff2/woff/ttf 三份 src，woff/ttf 是给
+  // IE 和老 Safari 的退路；webview 只跑在 Chromium 上，woff2 从 Chrome 36 就支持。
+  // 三种都收会让 dist 多出 40 个文件、约 0.87MB（见 katexWoff2Only 插件）。
+  loader: { '.woff2': 'file' },
+};
+
+/**
+ * 裁掉 katex.min.css 里 woff/ttf 的 @font-face src，只留 woff2。
+ * 用 onLoad 改 CSS 源文本，esbuild 随后只会看到 woff2 的 url() 并只复制那 20 个文件；
+ * 若上游改了 @font-face 写法导致规则没匹配上，直接报错而不是悄悄退回三格式。
+ */
+const katexWoff2Only = {
+  name: 'katex-woff2-only',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]katex[\\/]dist[\\/]katex\.min\.css$/ }, async (args) => {
+      const css = await fs.promises.readFile(args.path, 'utf8');
+      const stripped = css.replace(
+        /,\s*url\(fonts\/[^)]+\.woff\)\s*format\("woff"\),\s*url\(fonts\/[^)]+\.ttf\)\s*format\("truetype"\)/g,
+        '',
+      );
+      if (/\.(woff|ttf)\)/.test(stripped)) {
+        throw new Error('katex.min.css 的 @font-face 结构与预期不符，katexWoff2Only 规则需要更新');
+      }
+      return { contents: stripped, loader: 'css', resolveDir: path.dirname(args.path) };
+    });
+  },
 };
 
 /** Extension host: Node 20, CommonJS, `vscode` stays external. */
@@ -68,6 +127,9 @@ const webviewBuild = {
   platform: 'browser',
   format: 'esm',
   target: 'chrome132',
+  plugins: [katexWoff2Only],
+  // 供 scripts/check-dist.mjs 检查有没有同一依赖的两个版本同时打进包里。
+  metafile: true,
 };
 
 /** Pure sync layer, also emitted so `node --test` can exercise it directly. */
@@ -88,5 +150,13 @@ if (watch) {
   await Promise.all(contexts.map(context => context.watch()));
   console.log('watching…');
 } else {
-  await Promise.all(builds.map(config => esbuild.build(config)));
+  const results = await Promise.all(builds.map(config => esbuild.build(config)));
+  // 只给 webview 写 metafile（重依赖都在它那边）；它不进 vsix，见 .vscodeignore。
+  const webviewResult = results[builds.indexOf(webviewBuild)];
+  if (webviewResult.metafile) {
+    const meta = typeof webviewResult.metafile === 'string'
+      ? webviewResult.metafile
+      : JSON.stringify(webviewResult.metafile);
+    fs.writeFileSync('dist/meta.json', meta);
+  }
 }

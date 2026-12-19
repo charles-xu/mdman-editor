@@ -1,0 +1,5 @@
+#!/bin/sh
+# 提交前预检：用例跑通 + 隐私检查 + 冗余检查 + 代码卫生，任何一项失败都阻止提交。
+# 启用方式：npm run hooks:install（等价于 git config core.hooksPath .githooks）
+# 不要用 git commit --no-verify 绕过。
+exec npm run preflight

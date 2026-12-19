@@ -1,0 +1,30 @@
+name: CI
+
+# 只做 PR 校验。push 到 master / 打标签的构建与打包在 release.yml 里（避免同一提交跑两遍）。
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      # fetch-depth: 0 —— 默认的 1 会按 SHA 拉取（+<sha>:refs/...），刚 push 完有同步竞态，
+      # 曾报过 couldn't find remote ref；全量拉取走 refs/heads/* 就没有这个问题。
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # 不启用 setup-node 的 npm cache：package-lock.json 有意不入库（防私有 registry
+      # 地址泄漏），cache 依赖 lockfile 会直接报错。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm install
+      # windows-latest 镜像不预装 pandoc，DOCX 端到端测试（docxImageLayout / docxQuote /
+      # profileValidation / cliArgs / smoke）需要它；不装会跳过或失败。
+      - name: 安装 pandoc（DOCX 导出测试）
+        run: choco install pandoc -y --no-progress
+      # build:release 里含 mermaid vendor 生成与 check-dist（体积 / 文件数预算、重复依赖守卫）
+      - run: npm run build:release
+      - run: npm run check:privacy
+      - run: npm test

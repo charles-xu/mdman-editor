@@ -4,6 +4,11 @@ dist/
 *.vsix
 .vscode-test/
 
+# DOCX 导出用的 mermaid 运行库是构建产物：esbuild.mjs 每次构建时从 node_modules/mermaid
+# 生成，版本只由 package.json 的 mermaid 依赖决定（随 vsix 发布，但不入库）。
+resources/docx-pipeline/vendor/mermaid.min.js
+resources/docx-pipeline/vendor/VERSION
+
 # package-lock.json 不入库（有意，不是遗漏）。
 #
 # lockfile 会在每个依赖的 resolved 字段里写死取包用的 registry 地址。团队环境
@@ -12,6 +17,9 @@ dist/
 #
 # package.json 里依赖均为精确版本，lockfile 对本项目没有复现价值。
 package-lock.json
+
+# 工作区记忆/笔记：只属于本机，绝不入库（打包侧由 .vscodeignore 同步排除）。
+.workbuddy-ai/
 
 # 一次性调试残留
 build/

@@ -86,7 +86,11 @@ function docxEntry(file, wanted) {
 
 const DOC = ['# 封面标题', '', '正文第一段，用来占位。', '', '## 1 背景', '', '正文。', '', '### 1.1 细节', '', '正文。', ''].join('\n');
 
-test('端到端：只有 2/3 级标题的档案能真导出，且它写的标题样式落进成品', () => {
+const hasPandoc = (() => {
+  try { execFileSync('pandoc', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
+})();
+
+test('端到端：只有 2/3 级标题的档案能真导出，且它写的标题样式落进成品', { skip: hasPandoc ? false : '未安装 pandoc，跳过真实导出测试' }, () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mdle-headings-'));
   try {
     const md = path.join(dir, 'doc.mdtxt');

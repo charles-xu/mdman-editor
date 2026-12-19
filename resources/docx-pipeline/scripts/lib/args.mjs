@@ -1,4 +1,4 @@
-// scripts/lib/args.mjs —— 命令行解析（管线里 7 个脚本共用一份）
+// scripts/lib/args.mjs —— 命令行解析（管线里 6 个脚本共用一份）
 //
 // 起因：每个脚本各写了一段 argv 循环，口径互不相同 —— md2docx 只认
 // `--reference=ref.docx`，而它自己的用法注释写的是 `--reference ref.docx`；
@@ -57,10 +57,6 @@ export const CLI = {
   'validate-docx.mjs': {
     value: [],
     flag: ['json'],
-  },
-  'fetch-mermaid.mjs': {
-    value: ['version', 'registry'],
-    flag: [],
   },
 };
 
