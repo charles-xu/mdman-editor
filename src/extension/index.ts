@@ -12,7 +12,7 @@ import { registerDocxCommands } from './docxCommands';
 
 /** Shared log channel so renderer/host errors land in the Output panel. */
 export function createLogChannel(): vscode.OutputChannel {
-  return vscode.window.createOutputChannel('Markdown Live');
+  return vscode.window.createOutputChannel('MDMan');
 }
 
 export function activate(context: vscode.ExtensionContext): {
@@ -27,7 +27,7 @@ export function activate(context: vscode.ExtensionContext): {
   ) => Promise<Array<{ label: string; after: string; selected: string; prevented: boolean[]; missing: string[]; present: string[] }>>;
 } {
   // 共享「输出」通道：激活失败、webview 渲染错误、未捕获异常全部落在这里，
-  // 用户在 视图 ⇄ 输出 ⇄ Markdown Live 里能直接看到，而不是只在被错过的 toast 里。
+  // 用户在 视图 ⇄ 输出 ⇄ MDMan 里能直接看到，而不是只在被错过的 toast 里。
   const log = createLogChannel();
   context.subscriptions.push(log);
 
@@ -50,7 +50,7 @@ export function activate(context: vscode.ExtensionContext): {
   } catch (error) {
     logError('activate', error);
     void vscode.window.showErrorMessage(
-      `Markdown Live 激活失败：${error instanceof Error ? error.message : String(error)}`
+      `MDMan 激活失败：${error instanceof Error ? error.message : String(error)}`
     );
     throw error;
   }
@@ -138,7 +138,7 @@ function activateInner(
     )
   );
 
-  const treeView = vscode.window.createTreeView('mdLive.outline', { treeDataProvider: outline });
+  const treeView = vscode.window.createTreeView('mdman.outline', { treeDataProvider: outline });
   context.subscriptions.push(treeView);
   // The outline becoming visible is what turns viewport reporting on (and
   // hiding it turns it off again), so the provider has to be told.
@@ -244,7 +244,7 @@ function activateInner(
       // 被关的那份如果正好是活动标签，大纲就该跟着换掉或清空。
       scheduleOutline();
     }),
-    vscode.commands.registerCommand('mdLive.openWith', async (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand('mdman.openWith', async (uri?: vscode.Uri) => {
       const target = uri ?? vscode.window.activeTextEditor?.document.uri;
       if (!target) return;
       await vscode.commands.executeCommand(
@@ -253,7 +253,7 @@ function activateInner(
         MarkdownLiveEditorProvider.viewType
       );
     }),
-    vscode.commands.registerCommand('mdLive.openSource', async () => {
+    vscode.commands.registerCommand('mdman.openSource', async () => {
       // Running from the command palette means the rich view has focus; leave
       // the reveal line to it, since only the renderer knows the viewport.
       const document = activeMarkdownDocument() ?? vscode.window.activeTextEditor?.document;
@@ -272,7 +272,7 @@ function activateInner(
       }
     }),
     vscode.commands.registerCommand(
-      'mdLive.revealHeading',
+      'mdman.revealHeading',
       async (heading: { text: string; level: number; line: number }) => {
         const document = activeMarkdownDocument();
         if (!document) return;
@@ -286,25 +286,25 @@ function activateInner(
         });
       }
     ),
-    vscode.commands.registerCommand('mdLive.diagnostics', async () => {
+    vscode.commands.registerCommand('mdman.diagnostics', async () => {
       const uri = activeTabUri();
       if (!uri) return;
       const info = provider.diagnosticsFor(uri);
       if (!info) {
-        void vscode.window.showInformationMessage('Markdown Live: 此文档当前没有活动的富文本视图。');
+        void vscode.window.showInformationMessage('MDMan: 此文档当前没有活动的富文本视图。');
         return;
       }
       void vscode.window.showInformationMessage(
-        `Markdown Live：就绪=${info.ready} 抑制写回=${info.suppressed} 改写块=${info.rewrittenBlocks} 渲染错误=${info.errors.length}`
+        `MDMan：就绪=${info.ready} 抑制写回=${info.suppressed} 改写块=${info.rewrittenBlocks} 渲染错误=${info.errors.length}`
       );
       // 顺带把诊断详情写进输出通道，方便回溯。
       log.appendLine(`[diagnostics] uri=${uri.fsPath} ready=${info.ready} errors=${info.errors.length}`);
     }),
     // Ctrl+. 拼写快捷修复：VS Code 在编辑器焦点下把 Ctrl+. 默认路由给
     // editor.action.quickFix，键盘事件不会送到 webview。所以把 Ctrl+. 在
-    // mdLive 编辑器中认领成这个命令（见 package.json keybindings），命令
+    // mdman 编辑器中认领成这个命令（见 package.json keybindings），命令
     // 广播给活动视图，渲染层执行与 webview keydown 完全相同的修复逻辑。
-    vscode.commands.registerCommand('mdLive.quickFixSpelling', async () => {
+    vscode.commands.registerCommand('mdman.quickFixSpelling', async () => {
       const uri = activeTabUri();
       if (!uri) return;
       const delivered = provider.quickFixSpelling(uri);

@@ -60,13 +60,13 @@ class HeadingItem extends vscode.TreeItem {
     this.node = node;
     // Stable across refreshes so the selection survives a rebuild. Without it
     // VS Code treats every rebuilt item as a different element.
-    this.id = `mdLive.heading.${node.heading.line}`;
+    this.id = `mdman.heading.${node.heading.line}`;
     // Tooltip同样用显示文本：提示里出现 `1\. 范围` 与树上不一致，等于把刚修掉
     // 的那个别扭又搬到了悬停里。
     this.tooltip = `${'#'.repeat(node.heading.level)} ${unescapeHeadingText(node.heading.text)}`;
-    this.contextValue = 'mdLiveHeading';
+    this.contextValue = 'mdmanHeading';
     this.command = {
-      command: 'mdLive.revealHeading',
+      command: 'mdman.revealHeading',
       title: '跳转到标题',
       // 参数仍然是**原始行**：宿主按行号定位，渲染层的 `normalizeForAnchor`
       // 会把转义与转义后的字符一并抹平，两条路都能对上。
@@ -99,7 +99,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
    *
    * Re-firing the change event when nothing changed is not free: VS Code
    * re-reads the tree and the selection is rebuilt with it. The outline is now
-   * refreshed on every scroll frame (see `mdLive.viewportLine`), so the
+   * refreshed on every scroll frame (see `mdman.viewportLine`), so the
    * unchanged case must be a silent no-op or the highlight would flicker for
    * the whole time the user scrolls.
    */

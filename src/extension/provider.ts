@@ -217,7 +217,7 @@ export interface ViewportHooks {
 }
 
 export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
-  static readonly viewType = 'mdLive.editor';
+  static readonly viewType = 'mdman.editor';
 
   private readonly views = new Map<string, Set<ViewState>>();
   private readonly coordinators = new Map<string, EditCoordinator>();
@@ -307,7 +307,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       vscode.workspace.onDidChangeTextDocument(event => this.onDocumentChanged(event)),
       vscode.workspace.onDidSaveTextDocument(document => this.onDocumentSaved(document)),
       vscode.workspace.onDidChangeConfiguration(event => {
-        if (!event.affectsConfiguration('mdLive')) return;
+        if (!event.affectsConfiguration('mdman')) return;
         for (const [key, set] of this.views.entries()) {
           const document = vscode.workspace.textDocuments.find(doc => docKey(doc.uri) === key);
           for (const view of set) {
@@ -337,12 +337,12 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     // opens regardless of extension, and anything else is refused with a reason
     // instead of half-rendering.
     const allowedLanguages = vscode.workspace
-      .getConfiguration('mdLive')
+      .getConfiguration('mdman')
       .get<string[]>('markdownLanguages', ['markdown']);
     if (!allowedLanguages.includes(document.languageId)) {
       const message =
-        `Markdown Live: “${path.basename(document.uri.fsPath)}” 的语言模式是 ${document.languageId}，不是 Markdown。` +
-        ` 若确实想用它编辑这类文件，把 ${document.languageId} 加进设置 mdLive.markdownLanguages。`;
+        `MDMan: “${path.basename(document.uri.fsPath)}” 的语言模式是 ${document.languageId}，不是 Markdown。` +
+        ` 若确实想用它编辑这类文件，把 ${document.languageId} 加进设置 mdman.markdownLanguages。`;
       refuseInTextEditor(panel, document.uri, message);
       return;
     }
@@ -353,7 +353,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     // and raw-HTML round-tripping all assume a real local file.
     if (!SUPPORTED_SCHEMES.has(document.uri.scheme)) {
       const message =
-        `Markdown Live 不支持 ${document.uri.scheme}: 文档（仅支持本地文件）。` +
+        `MDMan 不支持 ${document.uri.scheme}: 文档（仅支持本地文件）。` +
         '远程 / 虚拟工作区是明确的不支持项：图片落盘、导出与 HTML 块都依赖真实文件系统。';
       this.unsupported.set(key, panel);
       panel.onDidDispose(() => this.unsupported.delete(key));
@@ -456,9 +456,9 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         // 落进「输出」面板：错误只在 toast 里一闪而过，用户关掉就没了。
         this.logger?.appendLine(line);
         if (message.level === 'error') {
-          // 引导用户去「输出 ⇄ Markdown Live」看完整错误，方便反馈。
+          // 引导用户去「输出 ⇄ MDMan」看完整错误，方便反馈。
           const showLog = '查看错误日志';
-          void vscode.window.showErrorMessage(`Markdown Live: ${message.message}`, showLog).then(choice => {
+          void vscode.window.showErrorMessage(`MDMan: ${message.message}`, showLog).then(choice => {
             if (choice === showLog) this.logger?.show(true);
           });
         }
@@ -840,7 +840,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         '[close] 关闭一个窗格时共享缓冲区被回滚，已恢复另一个窗格的内容（仍未保存）'
       );
       void vscode.window.showInformationMessage(
-        'Markdown Live: 关闭窗格时的「不保存」被撤销——另一个窗格还在编辑这份文档，内容已恢复且仍未保存。'
+        'MDMan: 关闭窗格时的「不保存」被撤销——另一个窗格还在编辑这份文档，内容已恢复且仍未保存。'
       );
     } catch {
       // Nothing more to do; the remaining pane shows the reverted text and the
@@ -935,7 +935,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     // links this editor understands; anything else is left to the user.
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^file:/i.test(href)) {
       void vscode.window.showWarningMessage(
-        `Markdown Live: 不打开该协议链接（${href.slice(0, 40)}${href.length > 40 ? '…' : ''}）`
+        `MDMan: 不打开该协议链接（${href.slice(0, 40)}${href.length > 40 ? '…' : ''}）`
       );
       return;
     }
@@ -947,7 +947,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     try {
       await vscode.commands.executeCommand('vscode.open', target);
     } catch {
-      void vscode.window.showWarningMessage(`Markdown Live: cannot open ${href}`);
+      void vscode.window.showWarningMessage(`MDMan: cannot open ${href}`);
     }
   }
 
@@ -988,7 +988,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
           });
         } catch (error) {
           void vscode.window.showErrorMessage(
-            `Markdown Live: 无法插入图片 (${error instanceof Error ? error.message : String(error)})`
+            `MDMan: 无法插入图片 (${error instanceof Error ? error.message : String(error)})`
           );
         }
         return;
@@ -997,19 +997,19 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         await this.openSource(document, message.line ?? view.sourceLine, view);
         return;
       case 'focusOutline':
-        await vscode.commands.executeCommand('mdLive.outline.focus');
+        await vscode.commands.executeCommand('mdman.outline.focus');
         return;
       case 'toggleSidebar':
         await vscode.commands.executeCommand('workbench.action.toggleSidebarVisibility');
         return;
       case 'docx.exportDialog':
-        await vscode.commands.executeCommand('mdLive.docx.export', document.uri);
+        await vscode.commands.executeCommand('mdman.docx.export', document.uri);
         return;
       case 'docx.exportAgain':
-        await vscode.commands.executeCommand('mdLive.docx.exportAgain', document.uri);
+        await vscode.commands.executeCommand('mdman.docx.exportAgain', document.uri);
         return;
       case 'diagnostics':
-        await vscode.commands.executeCommand('mdLive.diagnostics');
+        await vscode.commands.executeCommand('mdman.diagnostics');
         return;
       default:
         return;
@@ -1157,7 +1157,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   /**
-   * Command-palette entry (`Markdown Live: Open Raw Source Beside`). If a live
+   * Command-palette entry (`MDMan: Open Raw Source Beside`). If a live
    * rich view exists it owns where to open; otherwise there is nothing to align
    * with and the plain-text pane opens at the top, which is correct.
    */
@@ -1486,7 +1486,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   ): Promise<T> {
     const views = this.views.get(docKey(uri));
     const view = views ? [...views][0] : undefined;
-    if (!view || !view.ready) throw new Error('no ready Markdown Live view for this document');
+    if (!view || !view.ready) throw new Error('no ready MDMan view for this document');
     spec.clear(view);
     const requestId = createId(spec.prefix);
     const done = new Promise<T>(resolve => {
@@ -1623,7 +1623,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   private options(): EditorOptions & { minimalEditThreshold: number } {
-    const cfg = vscode.workspace.getConfiguration('mdLive');
+    const cfg = vscode.workspace.getConfiguration('mdman');
     return {
       blankLines: cfg.get<EditorOptions['blankLines']>('blankLines', 'preserve'),
       imageFolder: cfg.get<string>('imageFolder', 'assets'),

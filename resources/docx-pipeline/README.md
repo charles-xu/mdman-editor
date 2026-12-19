@@ -4,9 +4,9 @@ Markdown → Word 的脚本与资产，随扩展打包，**无需任何外部安
 
 ## 它是什么
 
-`md-live-editor` 的「导出为 Word…」完全由这个目录驱动：把 `.md`/`.mdtxt` 交给 `md2docx.mjs`，由它完成 mermaid → PNG、pandoc 转 OOXML、模板页眉页脚注入、目录域、结构自检。
+`MDMan` 的「导出为 Word…」完全由这个目录驱动：把 `.md`/`.mdtxt` 交给 `md2docx.mjs`，由它完成 mermaid → PNG、pandoc 转 OOXML、模板页眉页脚注入、目录域、结构自检。
 
-扩展在运行时通过 `findSkillScripts` 解析脚本位置：**优先用这个包内目录**；用户配置 `mdLive.docx.skillPath` 或环境变量 `MDLIVE_DOCX_SKILL` 可覆盖；`~/.pi/agent` 下的旧 skill 路径仅作回退（老工作区升级后仍可用）。
+扩展在运行时通过 `findSkillScripts` 解析脚本位置：**优先用这个包内目录**；用户配置 `mdman.docx.skillPath` 或环境变量 `MDMAN_DOCX_SKILL` 可覆盖；`~/.pi/agent` 下的旧 skill 路径仅作回退（老工作区升级后仍可用）。
 
 ## 组成
 

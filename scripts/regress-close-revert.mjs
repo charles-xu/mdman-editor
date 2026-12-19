@@ -202,8 +202,8 @@ const context = {
 
 await extension.activate(context);
 
-const provider = registered.find(item => item.viewType === 'mdLive.editor')?.provider;
-assert.ok(provider, '激活后必须注册 mdLive.editor 的 provider');
+const provider = registered.find(item => item.viewType === 'mdman.editor')?.provider;
+assert.ok(provider, '激活后必须注册 mdman.editor 的 provider');
 
 // ---------------------------------------------------------------- 搭一个面板
 /** 可变的文档桩：`getText()` 反映当前缓冲区。 */
@@ -272,7 +272,7 @@ version += 1;
 // 两个窗格还开着（富文本 + 源码区）。
 vscodeStub.window.tabGroups = {
   all: [
-    { tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'mdLive.editor' } }], viewColumn: 1 },
+    { tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'mdman.editor' } }], viewColumn: 1 },
     { tabs: [{ isActive: false, input: { uri: document.uri } }], viewColumn: 2 },
   ],
   onDidChangeTabs: () => ({ dispose() {} }),

@@ -45,12 +45,12 @@ export interface EditorOptions {
   /** 段落之间的悬空距离，em（0 = 用默认 0.7）。 */
   paragraphSpacing: number;
   /**
-   * User word list (`mdLive.spell.words`): words treated as correctly spelled.
+   * User word list (`mdman.spell.words`): words treated as correctly spelled.
    * Project terms, product names, jargon. Merged into the dictionary lookup.
    */
   spellWords?: string[];
   /**
-   * Words forced to be flagged (`mdLive.spell.flag`) even though the dictionary
+   * Words forced to be flagged (`mdman.spell.flag`) even though the dictionary
    * knows them. For jargon that should never ship.
    */
   spellFlag?: string[];
@@ -464,8 +464,8 @@ export interface ExportDialogResultMessage {
  * 为什么要宿主广播：自定义编辑器 webview 里，VS Code 的 keybinding 系统在
  * 编辑器焦点下把 Ctrl+. 默认路由给 Quick Fix（editor.action.quickFix），
  * 键盘事件根本不会送达 webview 的 keydown——实测英文/中文输入法都一样。
- * 所以在 package.json 里把 Ctrl+. 在 mdLive 编辑器中认领成扩展命令
- * （mdLive.quickFixSpelling），VS Code 收到键后调用命令，命令再广播这条
+ * 所以在 package.json 里把 Ctrl+. 在 mdman 编辑器中认领成扩展命令
+ * （mdman.quickFixSpelling），VS Code 收到键后调用命令，命令再广播这条
  * 消息给活动视图，渲染层收到后执行和 keydown Ctrl+. 完全相同的修复逻辑。
  */
 export interface QuickFixSpellingMessage {

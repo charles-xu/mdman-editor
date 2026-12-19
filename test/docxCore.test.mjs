@@ -54,7 +54,7 @@ test('模板名拒绝路径穿越', () => {
   }
 });
 
-const folder = '/ws/.mdlive/templates';
+const folder = '/ws/.mdman/templates';
 const makeFs = (files, dirs = []) => ({
   // 目录必须精确匹配：用 startsWith 的话，把模板目录本身放进 dirs 后
   // 任何 `<目录>/<名字>.page` 都会被误判为存在，sidecar 检测就测不出东西了。
@@ -318,7 +318,7 @@ test('模板库落点：全局在 globalStorage，项目在工作区，都不用
   );
   assert.ok(!/tmpdir\(/.test(src), '模板库落点不许再出现 tmpdir()');
 
-  const rel = '.mdlive/templates';
+  const rel = '.mdman/templates';
   // 全局：相对路径挂在 globalStorage 下；没有 globalStorage 时退到 home。
   assert.equal(globalTemplateFolder('/g', rel), pathMod.join('/g', rel));
   assert.equal(globalTemplateFolder('/g', ''), pathMod.join('/g', rel), '空配置 = 默认相对目录');

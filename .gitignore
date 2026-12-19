@@ -28,13 +28,13 @@ scripts/tmp/
 *.tmp
 *.plain.tmp
 .DS_Store
-**/.mdlive/**
+**/.mdman/**
 
 # 项目根的一次性调试产物（导出试跑、imgpara/assets 探针等），与 .vscodeignore 同口径。
 # 注意这只管**根目录**：resources/docx-pipeline/README.md 是要入库的正常文档。
 /*.docx
 /*-probe.*
 /*probe.*
-# 图片落盘的默认目录（mdLive.imageFolder）。它装的是**用户文档的图**，不是本仓库的
+# 图片落盘的默认目录（mdman.imageFolder）。它装的是**用户文档的图**，不是本仓库的
 # 素材：早期探针在这里留过两张截图并误入库，已删除。这条规则防止再次混进来。
 assets/

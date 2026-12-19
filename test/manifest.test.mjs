@@ -16,8 +16,8 @@ test('声明不支持虚拟工作区与不受信任工作区', () => {
 });
 
 test('自定义编辑器只对本地与未命名文档开放', () => {
-  const editor = p.contributes.customEditors.find(e => e.viewType === 'mdLive.editor');
-  assert.ok(editor, 'mdLive.editor 必须注册');
+  const editor = p.contributes.customEditors.find(e => e.viewType === 'mdman.editor');
+  assert.ok(editor, 'mdman.editor 必须注册');
   const schemes = new Set(editor.selector.map(rule => rule.scheme));
   assert.deepEqual([...schemes].sort(), ['file', 'untitled']);
   // 明确排除远程/虚拟 scheme
@@ -52,22 +52,22 @@ test('拼写修复快捷键：keybinding 必须在 contributes 里，且主键�
   assert.equal(p.keybindings, undefined, 'keybindings 不能放在 manifest 顶层（VS Code 会静默忽略）');
   assert.ok(Array.isArray(p.contributes.keybindings), 'contributes.keybindings 必须存在');
 
-  const bindings = p.contributes.keybindings.filter(k => k.command === 'mdLive.quickFixSpelling');
+  const bindings = p.contributes.keybindings.filter(k => k.command === 'mdman.quickFixSpelling');
   assert.ok(bindings.length > 0, '拼写修复必须被扩展认领，否则 VS Code 或输入法先吃掉这个键');
 
   const keys = bindings.map(b => b.key);
   assert.ok(keys.includes('alt+.'), `alt+. 必须是主键位（中文 Windows 的 Ctrl+. 被输入法占用），实际 ${JSON.stringify(keys)}`);
 
   assert.ok(
-    p.contributes.commands.some(c => c.command === 'mdLive.quickFixSpelling'),
-    'mdLive.quickFixSpelling 必须在 contributes.commands 里声明，否则命令面板与按键都解析不到'
+    p.contributes.commands.some(c => c.command === 'mdman.quickFixSpelling'),
+    'mdman.quickFixSpelling 必须在 contributes.commands 里声明，否则命令面板与按键都解析不到'
   );
   // 只在富文本视图里抢键，不能影响普通文本编辑器里的 Ctrl+.（编辑器 quick fix）。
   for (const binding of bindings) {
     assert.match(
       binding.when,
-      /activeCustomEditorId\s*==\s*'mdLive\.editor'/,
-      `${binding.key} 的 when 必须限定在 mdLive.editor`
+      /activeCustomEditorId\s*==\s*'mdman\.editor'/,
+      `${binding.key} 的 when 必须限定在 mdman.editor`
     );
   }
 });
@@ -82,23 +82,23 @@ test('标题栏不放导出图标（用户明确要求）；导出仍可从右�
     undefined,
     'editor/title 菜单里不应再出现导出图标'
   );
-  const exportCommand = p.contributes.commands.find(c => c.command === 'mdLive.docx.export');
+  const exportCommand = p.contributes.commands.find(c => c.command === 'mdman.docx.export');
   assert.ok(exportCommand, '导出命令本身必须还在');
   assert.equal(exportCommand.icon, undefined, '没有 editor/title 入口时不应留 icon（那会是一份死引用）');
   // 右键入口不能被这次改动误删
   const menuKeys = Object.keys(p.contributes.menus);
   const hasExport = menuKeys.filter(key =>
-    p.contributes.menus[key].some(item => item.command === 'mdLive.docx.export')
+    p.contributes.menus[key].some(item => item.command === 'mdman.docx.export')
   );
   assert.ok(hasExport.length > 0, `导出命令必须仍挂在某个右键菜单里，实际 ${JSON.stringify(menuKeys)}`);
 });
 
 /**
- * 这条曾经是错的，而且错得很安静：`viewsContainers` 被写成 `{ mdLive: {id…} }`，
+ * 这条曾经是错的，而且错得很安静：`viewsContainers` 被写成 `{ mdman: {id…} }`，
  * 即"键是容器名、值是描述对象"。VS Code 的真实形状是反过来的——外层的键只能是
  * 位置（activitybar / panel / secondarySidebar），值是容器描述数组。运行时报两条：
  *   1. views containers must be an array        （值不是数组，isValidViewsContainer 直接否掉）
- *   2. View container 'mdLive' does not exist and all views registered to it will be added to 'Explorer'
+ *   2. View container 'mdman' does not exist and all views registered to it will be added to 'Explorer'
  *      （容器没注册成功，注册 views 时回退到 getDefaultViewContainer()，也就是 Explorer）
  * 后果不是报错，是"大纲悄悄跑到资源管理器侧栏里、活动栏永远没有图标"——功能都还在，
  * 所以肉眼很难发现。这里把形状、必填字段、以及 views 与容器的对接一起钉住。
@@ -122,7 +122,7 @@ test('viewsContainers 用位置键 + 数组值；每个 views 的容器都必须
       registered.add(item.id);
     }
   }
-  assert.ok(registered.has('mdLive'), 'mdLive 容器必须注册，否则它下面的视图会被丢进 Explorer');
+  assert.ok(registered.has('mdman'), 'mdman 容器必须注册，否则它下面的视图会被丢进 Explorer');
 
   // views 的键就是容器 id。对不上时 VS Code 不报错，只是默默改挂到 Explorer（那正是上面那条 warn）。
   const BUILTIN = new Set(['explorer', 'debug', 'scm', 'remote']);
@@ -132,5 +132,5 @@ test('viewsContainers 用位置键 + 数组值；每个 views 的容器都必须
       `views['${key}'] 找不到对应容器，视图会被加进 Explorer`
     );
   }
-  assert.ok(p.contributes.views.mdLive.length > 0, 'mdLive 容器下必须有视图，否则活动栏图标是空的');
+  assert.ok(p.contributes.views.mdman.length > 0, 'mdman 容器下必须有视图，否则活动栏图标是空的');
 });

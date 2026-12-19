@@ -1,4 +1,4 @@
-# Markdown Live Editor · 变更日志
+# MDMan Editor · 变更日志
 
 Typora 式的**即时渲染** Markdown 编辑体验，跑在 VS Code 里，但比 Typora 多做一件关键的事：
 
@@ -27,7 +27,7 @@ npm test               # 593 个测试 + 宿主 smoke，约 45 秒
 code --extensionDevelopmentPath="$PWD" --disable-workspace-trust README.md
 ```
 
-右键任意 `.md` → **Open With… → Markdown Live Editor**（`priority: "option"`，**不抢默认编辑器**）。
+右键任意 `.md` → **Open With… → MDMan Editor**（`priority: "option"`，**不抢默认编辑器**）。
 
 ---
 
@@ -112,12 +112,12 @@ DocumentSyncController        ── edit ──▶  EditCoordinator（每文档
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `mdLive.imageFolder` | `assets` | 图片落盘目录，相对 md 文件；`${projectRoot}/assets` 锚到工作区根 |
-| `mdLive.blankLines` | `preserve` | `preserve`=不重排空行；`normalize`=保存时压成单空行 |
-| `mdLive.minimalEditThreshold` | `32768` | 达到此长度改用最小单区间替换 |
-| `mdLive.mermaid.theme` / `.look` | `redux-color` / `neo` | 与本机已验证的 mermaid 基线一致 |
+| `mdman.imageFolder` | `assets` | 图片落盘目录，相对 md 文件；`${projectRoot}/assets` 锚到工作区根 |
+| `mdman.blankLines` | `preserve` | `preserve`=不重排空行；`normalize`=保存时压成单空行 |
+| `mdman.minimalEditThreshold` | `32768` | 达到此长度改用最小单区间替换 |
+| `mdman.mermaid.theme` / `.look` | `redux-color` / `neo` | 与本机已验证的 mermaid 基线一致 |
 
-完整设置表（含 `mdLive.docx.*`、拼写、缩放、段距等）见 [README.md](README.md) §6。
+完整设置表（含 `mdman.docx.*`、拼写、缩放、段距等）见 [README.md](README.md) §6。
 
 ---
 
@@ -179,7 +179,7 @@ applyEdit 内部就发变更事件，守卫漏判 → 整篇 `setContent` 重建
 
 `shortcuts.ts` 把 Typora 键位表实现成显式映射，落在 `editorProps.handleKeyDown`（ProseMirror
 的 `someProp` 先查它再遍历插件，所以有第一优先拒绝权）。**与 Typora 一致 15/15**
-（仅 `Ctrl+B/I/U` 时是 3/15）。新增设置 `mdLive.typoraShortcuts`。
+（仅 `Ctrl+B/I/U` 时是 3/15）。新增设置 `mdman.typoraShortcuts`。
 
 三个实现要点：Shift 会改变标点字符本身（`Ctrl+Shift+[` 送来的是 `{`），所以按物理键匹配；
 `Ctrl+Shift+P`、`Ctrl+P`、`Ctrl+W` 等 11 个 chord 列进放行名单，webview 是按键孤岛，必须显式让路；
@@ -322,7 +322,7 @@ pandoc 给独立图片段落套 `BodyText`，模板若左对齐或带首行缩�
 去掉上界。顺带修：连字符复合词按段查（`well-known` → `well` + `known`）、驼峰专名按内部
 大写拆词、撇号同时支持 ASCII `'` 与印刷体 `’`。
 
-新增 `mdLive.spell.words` / `.flag`：**设置影响所有文件**，右键「忽略」只影响当前文件。
+新增 `mdman.spell.words` / `.flag`：**设置影响所有文件**，右键「忽略」只影响当前文件。
 
 ### 导出三问（2026-11-28）
 
@@ -844,7 +844,7 @@ mermaid 12 两种都接受，所以这是纯粹的「文件里该长什么样」
 宽度只存**一处**（`sourceIndent.ts` 的 `indentWidthFor`，两个面板、Tab 的两个方向都问它）：
 一次 Tab+Shift+Tab 往返必须回到原处，那正是「两份手写实现分叉」的形状。反缩进优先吃掉
 **一个制表符**（无论宽度是几，一个制表符就是一个层级），旧文档里的 `\t` 缩进因此照样删得掉。
-（宽度一开始是个设置项 `mdLive.mermaid.indentSize`，下一节把它换成了「看这张图自己用什么」。）
+（宽度一开始是个设置项 `mdman.mermaid.indentSize`，下一节把它换成了「看这张图自己用什么」。）
 
 顺手修掉同一条路径上的另一个 bug：**源码中间按回车，源码一个字没变、图却报错了**。
 ProseMirror 的默认 Enter 会把当前文本块**切开**，mermaid 节点被切成两块、第二块掉到围栏
@@ -937,7 +937,7 @@ false 且不报错，所以两个缩进键同样是空操作；而 `sinkListItem
 **② 宽度不再是个设置，改成看这张图自己用什么。** 用户的原话：「mermaid 里面第一行其实是
 这个图的类型，一般是顶格，第二行自动缩进，所以其实可以看出来当前 mermaid 的缩进多少空格…
 如果不能识别的情况下，默认 2 个空格，这样少敲空格次数。这样是不是比刚才的固定默认值更好。」
-是更好，所以 `mdLive.mermaid.indentSize`、`configureIndentSize` 与渲染层选项里的
+是更好，所以 `mdman.mermaid.indentSize`、`configureIndentSize` 与渲染层选项里的
 `mermaidIndentSize` 全部删掉（`sourceIndent.ts` 的模块状态也随之消失）—— 一个能盖住文件
 实际写法的设置项，除了「设置说 2、行为是 4」这类对不上之外什么也没换来。
 
@@ -1035,7 +1035,7 @@ CHANGELOG 顶上那句「只保留为什么这么做和结论，逐条实现细�
 那一行 re-export。`deactivate` 保留：那是 VS Code 的模块契约，删掉是错的。
 
 **② provider 三个自检方法合成一个 `runSelfTest<T>`**：三份 11 行骨架逐字相同（连
-`no ready Markdown Live view for this document` 这条错误文案都一样），只剩 prefix /
+`no ready MDMan view for this document` 这条错误文案都一样），只剩 prefix /
 消息构造 / waiters / 读哪个字段 / 超时不同 —— 这些正好是参数。泛型让 `resolve` 不必再
 `as never`。
 
@@ -1159,11 +1159,11 @@ Ctrl+S 与关闭窗格都少一次往返回合。
 
 用户提的：「新建模板默认放全局，也可以在项目里建；导出时两套都列出来。」
 
-**① 两套库，各答一个问题。** 全局库（扩展 globalStorage 下的 `.mdlive/templates`）回答
+**① 两套库，各答一个问题。** 全局库（扩展 globalStorage 下的 `.mdman/templates`）回答
 「这台机器上所有项目共用什么」—— 公司页眉页脚在每个仓库里都是同一套，从前每开一个工作区
-都要重抽一次，这正是用户报的重复劳动。项目库（工作区里的 `.mdlive/templates`）回答「这个
+都要重抽一次，这正是用户报的重复劳动。项目库（工作区里的 `.mdman/templates`）回答「这个
 仓库自带什么风格」—— 它跟文档一起进 git，团队改一次全员生效。目录规则抽进新文件
-`src/extension/templateLocations.ts` 并导出给单测；旧设置 `mdLive.docx.templateFolder` 保留为
+`src/extension/templateLocations.ts` 并导出给单测；旧设置 `mdman.docx.templateFolder` 保留为
 **项目库**目录名，老工作区的模板原样还能用。
 
 **② 同名时项目库优先，而且要**说出来**。** 合并清单只列一份，取项目库那份：仓库里提交的
@@ -1195,20 +1195,20 @@ Ctrl+S 与关闭窗格都少一次往返回合。
 检查快捷键是否有真的意义和实现，没用的删除。」逐条查完，结论是**三个设置值根本没有
 实现，两个快捷键是静默空操作**。
 
-**① `mdLive.typoraShortcuts` 删掉。** 它的说明写着「关掉则回到 TipTap 默认与 VS Code
+**① `mdman.typoraShortcuts` 删掉。** 它的说明写着「关掉则回到 TipTap 默认与 VS Code
 键位」，实测不成立：关掉之后只剩编辑器自带的 Ctrl+B / I / U / E（其中 Ctrl+E 还是
 TipTap 自己的行内代码），Ctrl+1~6、Ctrl+Shift+Q、Ctrl+/ 等**全部变成空操作** ——
 webview 是按键孤岛，自定义绑定停用后这些键不会「落到 VS Code」，而是谁都不管。
 既然本扩展只有一套键位、关掉只有一个「全都没有」的结果，这个开关就是纯负债：删掉选项、
 连同 `EditorOptions.typoraShortcuts`、`editor.ts` 里的短路分支、探针里的占位字段一起删。
 
-**② `mdLive.mermaid.look` 的枚举里两个值不存在。** mermaid 12 的 `LOOKS` 集合是
+**② `mdman.mermaid.look` 的枚举里两个值不存在。** mermaid 12 的 `LOOKS` 集合是
 `classic` / `handDrawn` / `neo`，而枚举里写的是 `classic` / `neo` / `neobrutalism` /
 `redux` —— 后两个 mermaid 不认识，`readAppearance` 会把它判成不可用并**静默回落到默认**。
 选了它们看起来就是「设置没生效」。已按 mermaid 的真实取值改正，补上真正存在的
 `handDrawn`（rough.js 手绘），并把类型里的 `neobrutalism` / `redux` 一并去掉。
 
-**③ `mdLive.docx.numbering` 的 `ask` 删掉。** 说明写「ask=每次导出前问」，但全仓没有
+**③ `mdman.docx.numbering` 的 `ask` 删掉。** 说明写「ask=每次导出前问」，但全仓没有
 任何一处读这个值去弹询问 —— 对话框里的「章节自动编码」复选框本来就每次都问。实现只有
 `settings.numbering === 'off' ? 'off' : 'auto'`，所以 `ask` 与 `auto` 完全等价。
 枚举收成 `auto` / `off`，默认值从 `ask` 改成 `auto`（行为不变），说明改写为「对话框里

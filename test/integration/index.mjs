@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { SAMPLE, SAMPLE_TOC } from './fixtureContent.mjs';
 import { BISECT } from '../fixtures/diagrams.mjs';
 
-const EXTENSION_ID = 'CharXu.md-live-editor';
+const EXTENSION_ID = 'CharXu.mdman';
 
 function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -34,13 +34,13 @@ export async function run() {
 
   // Written from inside the host: the only place the encryption driver is
   // guaranteed to be transparent.
-  const fixture = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDLIVE_TMP), 'sample.md');
+  const fixture = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDMAN_TMP), 'sample.md');
   await vscode.workspace.fs.writeFile(fixture, new TextEncoder().encode(SAMPLE));
 
   const document = await vscode.workspace.openTextDocument(fixture);
   assert.equal(document.getText(), SAMPLE, 'the host must read the fixture back verbatim');
 
-  await vscode.commands.executeCommand('vscode.openWith', fixture, 'mdLive.editor');
+  await vscode.commands.executeCommand('vscode.openWith', fixture, 'mdman.editor');
   await waitFor(() => api.diagnosticsFor(fixture)?.ready, 20000, 'webview ready');
 
   const info = api.diagnosticsFor(fixture);
@@ -50,8 +50,8 @@ export async function run() {
   // The tab must really be our custom editor.
   const tab = vscode.window.tabGroups.all
     .flatMap(group => group.tabs)
-    .find(candidate => candidate.input?.viewType === 'mdLive.editor');
-  assert.ok(tab, 'the document must open in the Markdown Live custom editor');
+    .find(candidate => candidate.input?.viewType === 'mdman.editor');
+  assert.ok(tab, 'the document must open in the MDMan custom editor');
 
   // Editing the TextDocument from the outside must not be rewritten by us.
   const edit = new vscode.WorkspaceEdit();
@@ -97,9 +97,9 @@ export async function run() {
   console.log('[integration] diagnostics:', JSON.stringify(after));
 
   // --- M3: [toc] and tables through the real renderer ---------------------
-  const tocUri = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDLIVE_TMP), 'toc.md');
+  const tocUri = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDMAN_TMP), 'toc.md');
   await vscode.workspace.fs.writeFile(tocUri, new TextEncoder().encode(SAMPLE_TOC));
-  await vscode.commands.executeCommand('vscode.openWith', tocUri, 'mdLive.editor');
+  await vscode.commands.executeCommand('vscode.openWith', tocUri, 'mdman.editor');
   await waitFor(() => api.diagnosticsFor(tocUri)?.ready, 20000, 'toc webview ready');
 
   const tocInfo = api.diagnosticsFor(tocUri);
@@ -393,7 +393,7 @@ export async function run() {
   // 我们自己的大纲面板：数据源是 TextDocument。它呸现不带 `#`（树视图里带井号是噪声），
   // 所以跟内置符号树比对时要先剥掉前缀。
   const ourOutline = api.outlineHeadings(tocUri);
-  console.log('[integration] mdLive.outline 面板数据:', JSON.stringify(ourOutline));
+  console.log('[integration] mdman.outline 面板数据:', JSON.stringify(ourOutline));
   assert.deepEqual(
     ourOutline.map(item => item.text),
     ['手册', '第一章', '第二章'],
@@ -406,7 +406,7 @@ export async function run() {
   assert.deepEqual(
     builtinTitles,
     ourOutline.map(item => item.text),
-    `内置大纲与 mdLive.outline 不一致：内置=${JSON.stringify(builtinTitles)} 我们=${JSON.stringify(
+    `内置大纲与 mdman.outline 不一致：内置=${JSON.stringify(builtinTitles)} 我们=${JSON.stringify(
       ourOutline.map(item => item.text)
     )}`
   );
@@ -439,12 +439,12 @@ export async function run() {
   console.log('[integration] 自定义编辑器下 activeTextEditor 存在 =', !!activeTextEditor);
 
   // 脚注：marked 不认脚注，得靠我们自己的 def 认领 + 文本归一化。
-  const footnoteDoc = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDLIVE_TMP), 'fn.md');
+  const footnoteDoc = vscode.Uri.joinPath(vscode.Uri.file(process.env.MDMAN_TMP), 'fn.md');
   await vscode.workspace.fs.writeFile(
     footnoteDoc,
     new TextEncoder().encode('# 配置管理\n\n配置必须轮换[^1]，算法遵循标准[^gb]。\n\n[^1]: 周期不超过一年。\n[^gb]: ISO 9001-2015。\n')
   );
-  await vscode.commands.executeCommand('vscode.openWith', footnoteDoc, 'mdLive.editor');
+  await vscode.commands.executeCommand('vscode.openWith', footnoteDoc, 'mdman.editor');
   await waitFor(() => api.diagnosticsFor(footnoteDoc)?.ready, 20000, 'footnote webview ready');
   const fnInfo = api.diagnosticsFor(footnoteDoc);
   assert.deepEqual(fnInfo.errors, [], `脚注文档渲染报错: ${fnInfo.errors.join(' | ')}`);

@@ -210,7 +210,7 @@ body {
   font-size: 1.25em;
 }
 
-/* 段距由 `mdLive.paragraphSpacing` 经 --mle-para-gap 注入（applyTypography），
+/* 段距由 `mdman.paragraphSpacing` 经 --mle-para-gap 注入（applyTypography），
    没设时取默认 0.7em。列表内松段落、引用内段落也走这条规则，所以一份设置全同步。 */
 .mle-content p {
   margin: var(--mle-para-gap, 0.7em) 0;

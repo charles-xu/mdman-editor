@@ -1,4 +1,4 @@
-# Markdown Live Editor
+# MDMan Editor
 
 WYSIWYG（所见即所得）Markdown 编辑，跑在 VS Code 里。
 
@@ -27,11 +27,11 @@ WYSIWYG（所见即所得）Markdown 编辑，跑在 VS Code 里。
 
 ## 1. 打开与启用
 
-Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Code 文本编辑器打开，要进入富文本需显式选择。
+MDMan Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Code 文本编辑器打开，要进入富文本需显式选择。
 
-- 快捷方式 ①：资源管理器里右键 `.md` → **Open With…** → **Markdown Live Editor**
-- 快捷方式 ②：命令面板（`Ctrl+Shift+P`）→ `Markdown Live: Open With Live Editor`
-- 命令面板 → `Markdown Live: Open Raw Source Beside`：在编辑器右侧打开同一文件的纯文本源码（Typora「源码模式」的等效），**打开在你当前读到的那一块**
+- 快捷方式 ①：资源管理器里右键 `.md` → **Open With…** → **MDMan Editor**
+- 快捷方式 ②：命令面板（`Ctrl+Shift+P`）→ `MDMan: Open With Live Editor`
+- 命令面板 → `MDMan: Open Raw Source Beside`：在编辑器右侧打开同一文件的纯文本源码（Typora「源码模式」的等效），**打开在你当前读到的那一块**
 
 支持任意扩展名——只要该文件的**语言模式是 Markdown**（`.md`、`.markdown`、`.mdtxt`、`.mdown`、`.mkd`、`.rmd`、`.mdx` 以及手动设为 Markdown 的其他后缀）都能用富文本打开。不是 Markdown 语言的文件（如 `.py`）会被明确拒绝，不会半工作。
 
@@ -165,7 +165,7 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 - 已经是 100% 时它显示灰色——没有可复位的东西，点了也不会有反应，所以直接禁用比点了没动静更好。
 - 档位**按文件记住**：切标签页回来、关掉重开都还在。想回到默认就点一下百分比。
 
-> 缩放的是**视图**，不改文件、不改字号设置。想永久改字号、行距、段距请用 `mdLive.fontSize` / `mdLive.lineHeight` / `mdLive.paragraphSpacing`（见 §6）。
+> 缩放的是**视图**，不改文件、不改字号设置。想永久改字号、行距、段距请用 `mdman.fontSize` / `mdman.lineHeight` / `mdman.paragraphSpacing`（见 §6）。
 
 ### 拼写
 
@@ -188,14 +188,14 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 
 #### 自定义词表（推荐配置一次，长期省事）
 
-在 VS Code 设置里搜 `mdLive.spell`，有两项：
+在 VS Code 设置里搜 `mdman.spell`，有两项：
 
 | 设置 | 作用 | 典型用法 |
 |---|---|---|
-| `mdLive.spell.words` | **永远不标错**的词 | 项目术语、产品名、内部缩写：`kubectl`、`PostgreSQL`、`OAuth`、`WiFi` 等 |
-| `mdLive.spell.flag` | **强制标红**的词（即使词典认识） | 不该出现在对外文档里的说法 |
+| `mdman.spell.words` | **永远不标错**的词 | 项目术语、产品名、内部缩写：`kubectl`、`PostgreSQL`、`OAuth`、`WiFi` 等 |
+| `mdman.spell.flag` | **强制标红**的词（即使词典认识） | 不该出现在对外文档里的说法 |
 
-区别要分清：**`mdLive.spell.words` 影响所有文件**（「这个词在我们这里就是对的」），**右键 →「忽略此词」只影响当前这一个文件**（「这一篇里先放行」）。
+区别要分清：**`mdman.spell.words` 影响所有文件**（「这个词在我们这里就是对的」），**右键 →「忽略此词」只影响当前这一个文件**（「这一篇里先放行」）。
 
 以下这些**不需要**写进自定义词表，插件已经能正确处理：普通英文长词（`documentation`、`configuration` 等任意长度）、两字母词（`is`、`of`、`it`…）、连字符复合词（`well-known`、`read-only`，按段查词）、常见驼峰专名（`JavaScript`、`GitHub`、`PowerShell`、`iPhone`、`macOS`、`MySQL`）。
 
@@ -205,7 +205,7 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 
 ## 4. 大纲面板
 
-编辑器侧栏会出现 **Markdown Live** 区，里面是**大纲树**（真层级：一级标题下挂二级，可折叠）。点击任意标题跳转到正文对应位置。
+编辑器侧栏会出现 **MDMan** 区，里面是**大纲树**（真层级：一级标题下挂二级，可折叠）。点击任意标题跳转到正文对应位置。
 
 - 大纲实时跟随当前活动的最新的 Markdown 标签（包括外部改动、`Git checkout`、编辑器外编辑器改动）。
 - **当前章节会随滚动自动高亮**：编辑区滚到哪一章，大纲就把哪一章选中并滚动到可见。
@@ -244,10 +244,10 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 | 方式 | 行为 |
 |---|---|
 | 右键 `.md` → **导出为 DOCX…** | 完全交互：可选模板、章节编号、保存位置 |
-| 编辑器里右键 → **导出为 Word…** | 同上（在 Markdown Live 的即时渲染视图里） |
+| 编辑器里右键 → **导出为 Word…** | 同上（在 MDMan 的即时渲染视图里） |
 | 右键 → **用上次设置再导出 DOCX** | 直接用上次的模板与编号，只问一句保存到哪里 |
 
-> 标题栏（编辑器右上角）**不放**导出图标：它一点就进完整对话框，而导出几乎总要改模板或路径，图标反而是个「点错地方」的入口。命令面板里仍有 `Markdown Live: 导出为 Word…`。
+> 标题栏（编辑器右上角）**不放**导出图标：它一点就进完整对话框，而导出几乎总要改模板或路径，图标反而是个「点错地方」的入口。命令面板里仍有 `MDMan: 导出为 Word…`。
 
 ### 5.2 版式从哪来：设置 → 模板 → 出厂
 
@@ -255,7 +255,7 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 
 | 顺序 | 来源 | 什么时候用 |
 |---|---|---|
-| 1 | **`mdLive.docx.*` 设置** | **你显式设过**这一项 —— 就用你的，覆盖模板 |
+| 1 | **`mdman.docx.*` 设置** | **你显式设过**这一项 —— 就用你的，覆盖模板 |
 | 2 | **模板档案**（`.style.json`） | 你没设过 —— 用档案里记的值（「这份文档本来长什么样」） |
 | 3 | **出厂默认** | 前两层都没有（没选模板，或档案缺这一项）—— 用内置值 |
 
@@ -267,10 +267,10 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 
 | 设置 | 未设置 | 设了之后 |
 |---|---|---|
-| `mdLive.docx.page` | 空 | `a4` / `letter`，**并连带把页边距一起变成脚本默认值**（OOXML 里两者同属 `sectPr`，拆不开） |
-| `mdLive.docx.margins` | 空 | `normal` / `narrow` |
-| `mdLive.docx.tocDepth` | `0` | `1`–`6` |
-| `mdLive.docx.bodyFontEastAsia` 等四项 | 空 / `0` | 见 §5.4 |
+| `mdman.docx.page` | 空 | `a4` / `letter`，**并连带把页边距一起变成脚本默认值**（OOXML 里两者同属 `sectPr`，拆不开） |
+| `mdman.docx.margins` | 空 | `normal` / `narrow` |
+| `mdman.docx.tocDepth` | `0` | `1`–`6` |
+| `mdman.docx.bodyFontEastAsia` 等四项 | 空 / `0` | 见 §5.4 |
 
 不选模板时（对话框里的「不使用模板」）第 2 层不存在，落回出厂：A4 + normal 页边距。
 
@@ -294,10 +294,10 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 
 | 设置 | 默认 | 说明 |
 |---|---|---|
-| `mdLive.docx.bodyFontEastAsia` | 空 | 正文中文字体。空 = 用模板的 |
-| `mdLive.docx.bodyFontLatin` | 空 | 正文西文字体（英文与数字）。OOXML 里中西文是**分开生效**的，所以是两项 |
-| `mdLive.docx.headingFontEastAsia` | 空 | 标题中文字体（一至九级一起） |
-| `mdLive.docx.bodySizeHalfPt` | `0` | 正文字号，**半磅**：`21` = 五号、`24` = 小四、`32` = 三号。`0` = 用模板的 |
+| `mdman.docx.bodyFontEastAsia` | 空 | 正文中文字体。空 = 用模板的 |
+| `mdman.docx.bodyFontLatin` | 空 | 正文西文字体（英文与数字）。OOXML 里中西文是**分开生效**的，所以是两项 |
+| `mdman.docx.headingFontEastAsia` | 空 | 标题中文字体（一至九级一起） |
+| `mdman.docx.bodySizeHalfPt` | `0` | 正文字号，**半磅**：`21` = 五号、`24` = 小四、`32` = 三号。`0` = 用模板的 |
 
 - 只改**正文族**（正文、列表、表格、代码块、引用）与**标题字体**；标题字号、段距、缩进、对齐全都不动。
 - **表格边框粗细不受影响**（边框在 OOXML 里是 `w:sz` **属性**，字号是 `<w:sz>` **元素**，实现只改元素）。
@@ -308,11 +308,11 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 ### 5.5 模板库
 
 - 模板 = `<名称>.style.json`（版式档案：字体、样式、页边距）+ 可选 `<名称>.page` 目录（页眉/页脚/背景水印）。
-- **从 Word 建立模板**：右键任意 `.docx` → **Markdown Live: 新建 Word 模板（从 .docx 抽取）**，会把该文档的样式与页眉页脚抽成模板。新建时对话框会问**保存到全局还是项目**，默认全局。
-- **`Markdown Live: Word 模板库（设为默认 / 删除）`** 命令可以管理模板。
+- **从 Word 建立模板**：右键任意 `.docx` → **MDMan: 新建 Word 模板（从 .docx 抽取）**，会把该文档的样式与页眉页脚抽成模板。新建时对话框会问**保存到全局还是项目**，默认全局。
+- **`MDMan: Word 模板库（设为默认 / 删除）`** 命令可以管理模板。
 - **两套模板库**：
-  - **全局库**（默认）= 扩展 globalStorage 下的 `.mdlive/templates`，所有项目共用；设置 `mdLive.docx.globalTemplateFolder` 可改。
-  - **项目库**（默认）= 工作区里的 `.mdlive/templates`，随仓库提交给团队；设置 `mdLive.docx.templateFolder` 可改。
+  - **全局库**（默认）= 扩展 globalStorage 下的 `.mdman/templates`，所有项目共用；设置 `mdman.docx.globalTemplateFolder` 可改。
+  - **项目库**（默认）= 工作区里的 `.mdman/templates`，随仓库提交给团队；设置 `mdman.docx.templateFolder` 可改。
   - 两套库的模板一起列在导出对话框里。**同名时项目库优先**（仓库里那份跟着文档走），被遮住的全局同名模板会在对话框里注明。
 
 ### 5.6 Mermaid 图与编号
@@ -335,32 +335,32 @@ Markdown Live Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Cod
 
 ## 6. 设置
 
-在 VS Code 设置（`Ctrl+,`）搜索 `mdLive` 即可看到全部选项。
+在 VS Code 设置（`Ctrl+,`）搜索 `mdman` 即可看到全部选项。
 
 | 键 | 默认 | 说明 |
 |---|---|---|
-| `mdLive.imageFolder` | `assets` | 图片落盘目录，相对当前 md；`${projectRoot}/assets` 锚到工作区根 |
-| `mdLive.blankLines` | `preserve` | `preserve`=绝不重排你没编辑过的空行；`normalize`=保存时压成单一空行 |
-| `mdLive.mermaid.theme` | `redux-color` | Mermaid 主题。枚举即 mermaid 认识的主题名；写错会静默回落到默认 |
-| `mdLive.mermaid.look` | `neo` | Mermaid 节点外观：`classic` / `handDrawn` / `neo`（mermaid 只认这三个） |
-| `mdLive.minimalEditThreshold` | `32768` | 达到此字符数的大文件改用「最小单区间替换」写回，更快更稳 |
-| `mdLive.fontFamily` | 空 | 编辑区字体族；留空跟随 VS Code 的 editor.fontFamily |
-| `mdLive.fontSize` | `0` | 编辑区字号（px）；`0` 跟随 VS Code 的 editor.fontSize |
-| `mdLive.lineHeight` | `0` | 编辑区行距倍数；`0` 用默认 `1.7` |
-| `mdLive.paragraphSpacing` | `0` | 段落之间的间距（em，按字号算）；`0` 用默认 `0.7`。列表内、引用内的段落同样生效 |
-| `mdLive.markdownLanguages` | `["markdown"]` | 允许富文本打开的语言 ID |
-| `mdLive.docx.skillPath` | 空 | 自定义 docx 脚本目录（默认用扩展自带管线） |
-| `mdLive.docx.globalTemplateFolder` | 空 | **全局模板库**位置，所有项目共用，新建模板默认落这里。留空 = 扩展 globalStorage 下的 `.mdlive/templates`；绝对路径照用，相对路径挂在 globalStorage 下 |
-| `mdLive.docx.templateFolder` | `.mdlive/templates` | **项目模板库**位置，随仓库提交给团队。相对路径以工作区根为基准；**无工作区时项目库不存在**（不会拿全局库冒充） |
-| `mdLive.docx.defaultTemplate` | 空 | 默认模板**名字**（导出时仍可改）。两套库合并后名字唯一，同名时项目库优先 |
-| `mdLive.docx.toc` | `false` | 生成 Word 目录域（Word 打开时按提示更新）；默认关——Word 导航窗格已能跳转 |
-| `mdLive.docx.tocDepth` | `0` | 目录包含的标题层级（1–6）。**`0` = 没设过 → 用模板档案里的 `toc.depth`**（都没有则 3） |
-| `mdLive.docx.numbering` | `auto` | 导出对话框里「章节自动编码」的**默认勾选状态**：`auto` / `off`（旧的 `ask` 已删，它和 `auto` 行为一样） |
-| `mdLive.docx.bodyFontEastAsia` | 空 | 正文中文字体；**覆盖**模板（见 §5.4） |
-| `mdLive.docx.bodyFontLatin` | 空 | 正文西文字体；覆盖模板 |
-| `mdLive.docx.headingFontEastAsia` | 空 | 标题中文字体；覆盖模板 |
-| `mdLive.docx.bodySizeHalfPt` | `0` | 正文字号（半磅，`21`=五号、`24`=小四）；`0` = 用模板的 |
-| `mdLive.docx.page` / `margins` | 空 / 空 | 页面尺寸与页边距。**留空 = 跟随模板**，填了覆盖模板（见 §5.2）。`page` 有 `a4` / `letter`，`margins` 有 `normal` / `narrow` |
+| `mdman.imageFolder` | `assets` | 图片落盘目录，相对当前 md；`${projectRoot}/assets` 锚到工作区根 |
+| `mdman.blankLines` | `preserve` | `preserve`=绝不重排你没编辑过的空行；`normalize`=保存时压成单一空行 |
+| `mdman.mermaid.theme` | `redux-color` | Mermaid 主题。枚举即 mermaid 认识的主题名；写错会静默回落到默认 |
+| `mdman.mermaid.look` | `neo` | Mermaid 节点外观：`classic` / `handDrawn` / `neo`（mermaid 只认这三个） |
+| `mdman.minimalEditThreshold` | `32768` | 达到此字符数的大文件改用「最小单区间替换」写回，更快更稳 |
+| `mdman.fontFamily` | 空 | 编辑区字体族；留空跟随 VS Code 的 editor.fontFamily |
+| `mdman.fontSize` | `0` | 编辑区字号（px）；`0` 跟随 VS Code 的 editor.fontSize |
+| `mdman.lineHeight` | `0` | 编辑区行距倍数；`0` 用默认 `1.7` |
+| `mdman.paragraphSpacing` | `0` | 段落之间的间距（em，按字号算）；`0` 用默认 `0.7`。列表内、引用内的段落同样生效 |
+| `mdman.markdownLanguages` | `["markdown"]` | 允许富文本打开的语言 ID |
+| `mdman.docx.skillPath` | 空 | 自定义 docx 脚本目录（默认用扩展自带管线） |
+| `mdman.docx.globalTemplateFolder` | 空 | **全局模板库**位置，所有项目共用，新建模板默认落这里。留空 = 扩展 globalStorage 下的 `.mdman/templates`；绝对路径照用，相对路径挂在 globalStorage 下 |
+| `mdman.docx.templateFolder` | `.mdman/templates` | **项目模板库**位置，随仓库提交给团队。相对路径以工作区根为基准；**无工作区时项目库不存在**（不会拿全局库冒充） |
+| `mdman.docx.defaultTemplate` | 空 | 默认模板**名字**（导出时仍可改）。两套库合并后名字唯一，同名时项目库优先 |
+| `mdman.docx.toc` | `false` | 生成 Word 目录域（Word 打开时按提示更新）；默认关——Word 导航窗格已能跳转 |
+| `mdman.docx.tocDepth` | `0` | 目录包含的标题层级（1–6）。**`0` = 没设过 → 用模板档案里的 `toc.depth`**（都没有则 3） |
+| `mdman.docx.numbering` | `auto` | 导出对话框里「章节自动编码」的**默认勾选状态**：`auto` / `off`（旧的 `ask` 已删，它和 `auto` 行为一样） |
+| `mdman.docx.bodyFontEastAsia` | 空 | 正文中文字体；**覆盖**模板（见 §5.4） |
+| `mdman.docx.bodyFontLatin` | 空 | 正文西文字体；覆盖模板 |
+| `mdman.docx.headingFontEastAsia` | 空 | 标题中文字体；覆盖模板 |
+| `mdman.docx.bodySizeHalfPt` | `0` | 正文字号（半磅，`21`=五号、`24`=小四）；`0` = 用模板的 |
+| `mdman.docx.page` / `margins` | 空 / 空 | 页面尺寸与页边距。**留空 = 跟随模板**，填了覆盖模板（见 §5.2）。`page` 有 `a4` / `letter`，`margins` 有 `normal` / `narrow` |
 
 ---
 
@@ -382,9 +382,9 @@ MIT。与 Typora 无任何关联，不使用其名称、代码或主题。
 |---|---|
 | 表格怎么增删行列 / 对齐 | §2 编辑与渲染 |
 | 想用 Typora 的键位 | §3 快捷键 |
-| 字号、行距、段落太挤 | `mdLive.fontSize` / `mdLive.lineHeight` / `mdLive.paragraphSpacing`（§6） |
+| 字号、行距、段落太挤 | `mdman.fontSize` / `mdman.lineHeight` / `mdman.paragraphSpacing`（§6） |
 | 怎么导出 Word、带上页眉页脚 | §5 导出 Word |
 | 想让导出自动带章节号 | §5.3 / §6 |
 | 支持哪些 Markdown 语法 | 功能一览 / §2 |
 | 会不会联网 / 能不能在远程用 | §7 |
-| 图片存到哪 | §6 `mdLive.imageFolder` |
+| 图片存到哪 | §6 `mdman.imageFolder` |

@@ -4,7 +4,7 @@
 #   1. push 到 master → 构建 + 测试 + 打包，vsix 作为 Actions 产物上传（不创建 Release）
 #   2. 打标签：git tag v0.9.6 && git push origin v0.9.6
 #      → 校验标签与 package.json 版本一致 → 构建 + 测试 + 打包 → 创建 GitHub Release
-#        （自动生成更新说明，并把 md-live-editor-<版本>.vsix 作为附件）
+#        （自动生成更新说明，并把 <name>-<版本>.vsix 作为附件）
 #   3. 手动运行（Actions → Release → Run workflow）→ 只打包并上传 vsix 产物，不创建 Release
 #   4. 可选：在仓库 Secrets 里配置 VSCE_PAT，标签触发时会顺带发布到 VS Marketplace；
 #      没配置则跳过这一步，不影响 GitHub Release。
@@ -47,13 +47,16 @@ jobs:
       - run: npm test
 
       # 标签必须是 v<package.json 的 version>，避免发出去的包和标签对不上。
+      # 产物文件名跟 package.json 的 name 走，这里一并算出来，不在 workflow 里写死名字。
       - name: 读取版本并校验标签
         id: ver
         shell: bash
         run: |
+          NAME=$(node -p "require('./package.json').name")
           VER=$(node -p "require('./package.json').version")
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          echo "package.json 版本：$VER"
+          echo "vsix=${NAME}-${VER}.vsix" >> "$GITHUB_OUTPUT"
+          echo "package.json 版本：$VER（产物 ${NAME}-${VER}.vsix）"
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME#v}"
             if [ "$TAG" != "$VER" ]; then
@@ -67,8 +70,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: md-live-editor-${{ steps.ver.outputs.version }}
-          path: md-live-editor-${{ steps.ver.outputs.version }}.vsix
+          name: ${{ steps.ver.outputs.vsix }}
+          path: ${{ steps.ver.outputs.vsix }}
           if-no-files-found: error
 
       - name: 创建 GitHub Release
@@ -77,9 +80,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "md-live-editor-${{ steps.ver.outputs.version }}.vsix" \
+          gh release create "$GITHUB_REF_NAME" "${{ steps.ver.outputs.vsix }}" \
             --title "v${{ steps.ver.outputs.version }}" --generate-notes
 
       - name: 发布到 VS Marketplace（可选，需配置 VSCE_PAT）
         if: github.ref_type == 'tag' && env.VSCE_PAT != ''
-        run: node node_modules/@vscode/vsce/vsce publish --packagePath md-live-editor-${{ steps.ver.outputs.version }}.vsix
+        run: node node_modules/@vscode/vsce/vsce publish --packagePath ${{ steps.ver.outputs.vsix }}

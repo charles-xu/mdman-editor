@@ -76,7 +76,7 @@ const vscode = acquireVsCodeApi();
 const viewGeneration = `gen-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
 
 const root = document.getElementById('live-editor');
-if (!root) throw new Error('Markdown Live: missing #live-editor');
+if (!root) throw new Error('MDMan: missing #live-editor');
 
 // Forward renderer failures to the host before anything else can throw, so a
 // CSP violation or a missing bundle shows up in diagnostics instead of a
@@ -1619,7 +1619,7 @@ window.addEventListener('message', event => {
       setViewportWatch(message.watch);
       break;
     case 'quickFixSpelling':
-      // 宿主命令（mdLive.quickFixSpelling）广播的 Ctrl+.：webview 的 keydown
+      // 宿主命令（mdman.quickFixSpelling）广播的 Ctrl+.：webview 的 keydown
       // 收不到这个键（VS Code 认领），改走宿主→消息→这里，执行同一修复。
       runSpellingQuickFix();
       break;
@@ -1724,7 +1724,7 @@ window.addEventListener(
       }
     }
     // Ctrl+. / Alt+. = 拼写快捷修复。两条路径：
-    //  1) 宿主 keybinding（package.json）→ mdLive.quickFixSpelling 命令 → 广播消息；
+    //  1) 宿主 keybinding（package.json）→ mdman.quickFixSpelling 命令 → 广播消息；
     //  2) 键真能进 webview 时走这里（兜底 + 宿主桩件）。
     // 为什么主键位是 Alt+. 而不是 Ctrl+.：在中文 Windows 上 Ctrl+句号 是输入法
     // 「中英文标点切换」的系统级热键（HKCU\Control Panel\Input Method\Hot Keys
