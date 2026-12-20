@@ -22,6 +22,7 @@ const registered = [];
 const commands = [];
 const output = [];
 const trees = [];
+const statusItems = [];
 const handlers = new Map();
 const executed = [];
 /** Every `viewport.watch` the host posted, collected across `posted` resets. */
@@ -74,7 +75,28 @@ const vscodeStub = {
     },
     tabGroups: {
       all: [],
-      onDidChangeTabs: () => ({ dispose() {} }),
+      onDidChangeTabs: listener => {
+        (vscodeStub.window.__tabsListeners ??= []).push(listener);
+        return { dispose() {} };
+      },
+      onDidChangeTabGroups: () => ({ dispose() {} }),
+    },
+    onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+    createStatusBarItem: (alignment, priority) => {
+      const item = {
+        alignment,
+        priority,
+        text: '',
+        tooltip: '',
+        command: '',
+        name: '',
+        visible: false,
+        show() { this.visible = true; },
+        hide() { this.visible = false; },
+        dispose() { this.disposed = true; },
+      };
+      statusItems.push(item);
+      return item;
     },
     showWarningMessage: (message, ...items) => {
       output.push(['warning', message]);
@@ -244,6 +266,7 @@ assert.deepEqual(commands.sort(), [
   'mdman.openWith',
   'mdman.quickFixSpelling',
   'mdman.revealHeading',
+  'mdman.wordCountDetails',
 ]);
 // DOCX 导出依赖技能脚本，四个命令必须注册，否则用户根本找不到入口。
 for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates']) {
@@ -760,7 +783,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   await panel._handler({ type: 'host.request', request: 'docx.exportDialog' });
   const reopened = posted.find(message => message.type === 'export.dialog.open');
   assert.equal(reopened?.state.lastTemplate, 'global:样板', '上次的模板没被沿用');
-  assert.equal(reopened?.state.numbering, 'auto');
+  assert.equal('numbering' in reopened.state, false, '章节编号已改为跟随文档开关，对话框 state 不该再有 numbering');
   // 上次的模板被删了：回到空，而不是换成字母序第一个。
   globalStore.set('mdman.docx.lastChoices', { templateName: '已经不在了', numbering: 'auto' });
   posted = [];
@@ -775,7 +798,6 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
     action: 'submit',
     values: {
       templateKey: 'global:样板',
-      numbering: 'off',
       toc: false,
       tocDepth: 3,
       page: 'a4',
@@ -875,12 +897,62 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   await panel._handler({
     type: 'export.dialog',
     action: 'submit',
-    values: { templateKey: null, numbering: 'auto', toc: false, tocDepth: 3, page: 'a4', margins: '', outputPath: 'D:/x.docx' },
+    values: { templateKey: null, outputPath: 'D:/x.docx' },
   });
   assert.ok(
     output.some(([level, text]) => level === 'warning' && String(text).includes('对话框已失效')),
     '取消后的提交必须被拒，而不是默默导出'
   );
+}
+
+/**
+ * 字数统计：渲染层上报 stats → 宿主状态栏显示；行数取源文件行数；
+ * 切到普通文本编辑器标签时隐藏，切回 MDMan 标签恢复上次统计。
+ */
+{
+  vscodeStub.workspace.textDocuments = [document];
+  document.getText = () => '# 标题\n\n正文\n';
+  vscodeStub.window.tabGroups = {
+    all: [{ isActive: true, tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'mdman.editor' } }] }],
+    onDidChangeTabs: () => ({ dispose() {} }),
+    onDidChangeTabGroups: () => ({ dispose() {} }),
+  };
+  const item = statusItems[0];
+  assert.ok(item, '激活时必须创建状态栏字数条目');
+  await panel._handler({ type: 'stats', words: 4, characters: 4 });
+  assert.equal(item.visible, true, '活动标签是 MDMan 编辑器时应显示字数统计');
+  assert.equal(item.text, '字数 4 · 字符 4 · 行 3', `行数应取源文件行数，实际：${item.text}`);
+
+  await panel._handler({
+    type: 'stats',
+    words: 4,
+    characters: 4,
+    selection: { words: 2, characters: 2, lines: 1 },
+  });
+  assert.equal(item.text, '选中 2 字 · 2 字符 · 1 行（全文 4 字 · 4 字符 · 3 行）');
+
+  output.length = 0;
+  await vscodeStub.commands.__run('mdman.wordCountDetails');
+  assert.ok(
+    output.some(([level, message]) => level === 'info' && message === 'MDMan 字数统计'),
+    '点击状态栏应弹出字数统计详情'
+  );
+
+  const fireTabsChanged = () => {
+    for (const listener of vscodeStub.window.__tabsListeners ?? []) listener();
+  };
+  vscodeStub.window.tabGroups.all = [
+    { isActive: true, tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'default' } }] },
+  ];
+  fireTabsChanged();
+  assert.equal(item.visible, false, '切到普通文本编辑器后状态栏字数应隐藏');
+
+  vscodeStub.window.tabGroups.all = [
+    { isActive: true, tabs: [{ isActive: true, input: { uri: document.uri, viewType: 'mdman.editor' } }] },
+  ];
+  fireTabsChanged();
+  assert.equal(item.visible, true, '切回 MDMan 标签后应恢复显示');
+  assert.match(item.text, /选中 2 字/, '恢复显示时保留上次的选区统计');
 }
 
 console.log('host smoke test OK:', {

@@ -6,6 +6,7 @@
  * content. So every versioned edit carries an identity and the host answers
  * with an explicit acknowledgement bound to that identity.
  */
+import type { DocumentCounts } from './textStats';
 
 export const PROTOCOL_VERSION = 1 as const;
 
@@ -44,6 +45,14 @@ export interface EditorOptions {
   lineHeight: number;
   /** 段落之间的悬空距离，em（0 = 用默认 0.7）。 */
   paragraphSpacing: number;
+  /**
+   * 标题自动编号（`mdman.headingNumbering`）：`auto` 在编辑区与大纲中显示
+   * 1 / 1.1 / 1.1.1，导出 Word 也默认用同一套编号。只影响显示与导出副本，
+   * 不写入 Markdown。
+   */
+  headingNumbering: 'off' | 'auto';
+  /** 自动配对括号与引号（`mdman.autoPair`），只影响键入，不改已有内容。 */
+  autoPair: boolean;
   /**
    * User word list (`mdman.spell.words`): words treated as correctly spelled.
    * Project terms, product names, jargon. Merged into the dictionary lookup.
@@ -347,7 +356,6 @@ export interface ExportDialogState {
    * random is how 删除 used to hit the wrong file.
    */
   lastTemplate: string | null;
-  numbering: NumberingChoice;
   /** Global library - where new templates go by default. */
   templateFolder: string;
   /** Workspace library; null when no folder is open. */
@@ -389,12 +397,9 @@ export interface ExportNewTemplateDraft {
   error?: string;
 }
 
-export type NumberingChoice = 'auto' | 'off';
-
 export interface ExportDialogValues {
   /** `scope:name`, or null for 不使用模板. */
   templateKey: string | null;
-  numbering: NumberingChoice;
   outputPath: string;
 }
 
@@ -472,6 +477,26 @@ export interface QuickFixSpellingMessage {
   type: 'quickFixSpelling';
 }
 
+/**
+ * Renderer -> host: live word / character counts for the document and, when a
+ * range is selected, for that range too.
+ *
+ * Words and characters are counted on the reader-visible text in the renderer
+ * (the only side that has the live document and the selection); the host adds
+ * the Markdown source line count from its TextDocument and renders the status
+ * bar. Sent throttled - never on every keystroke or selection tick.
+ */
+export type StatsMessage = DocumentCounts & { type: 'stats' };
+
+/**
+ * 渲染层按文档覆盖了标题自动编号（工具栏「编号」按钮），或恢复了上次的
+ * 按文件状态。宿主据此让大纲按同一开关显示该文档，而不是只看全局设置。
+ */
+export interface HeadingNumberingSetMessage {
+  type: 'headingNumbering.set';
+  enabled: boolean;
+}
+
 export type HostToWebview =
   | InitMessage
   | SyncMessage
@@ -508,7 +533,9 @@ export type WebviewToHost =
   | SelfTestMermaidResultMessage
   | SelfTestKeysResultMessage
   | HostRequestMessage
-  | ExportDialogMessage;
+  | ExportDialogMessage
+  | HeadingNumberingSetMessage
+  | StatsMessage;
 
 /**
  * Render a known diagram inside the real webview and report the outcome.

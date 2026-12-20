@@ -19,12 +19,11 @@ import * as vscode from 'vscode';
 import {
   buildHeadingTree,
   extractHeadings,
-  headingNodeAtLine,
-  slugify,
   unescapeHeadingText,
   type Heading,
   type HeadingNode,
 } from './sync/headings';
+import { computeNumbers, headingNumberLabel } from '../shared/headingNumbers';
 
 export type { Heading, HeadingNode };
 export { buildHeadingTree, extractHeadings, headingNodeAtLine, unescapeHeadingText } from './sync/headings';
@@ -44,26 +43,29 @@ class HeadingItem extends vscode.TreeItem {
    * `children` array is what `getChildren` will walk next.
    */
   node: HeadingNode;
+  /** What the tree currently shows (without the `#` tooltip prefix). */
+  private labelText: string;
 
-  constructor(node: HeadingNode) {
-    // `unescapeHeadingText`: the tree shows what a READER sees (`1. 范围`, `# 号`),
-    // not the CommonMark escapes the source needs (`1\. 范围`) - otherwise the
-    // same heading reads two different ways in one window. `heading.text` stays
-    // raw, because `[toc]` slugs and the numbering check are about the file's
-    // bytes. See `sync/headings.ts`.
+  constructor(node: HeadingNode, labelText: string) {
+    // `unescapeHeadingText` + numbering: the tree shows what a READER sees
+    // (`1. 范围`, `# 号`), not the CommonMark escapes the source needs
+    // (`1\. 范围`) - otherwise the same heading reads two different ways in
+    // one window. `heading.text` stays raw, because `[toc]` slugs and the
+    // numbering check are about the file's bytes. See `sync/headings.ts`.
     super(
-      unescapeHeadingText(node.heading.text) || '（空标题）',
+      labelText || '（空标题）',
       node.children.length > 0
         ? vscode.TreeItemCollapsibleState.Expanded
         : vscode.TreeItemCollapsibleState.None
     );
     this.node = node;
+    this.labelText = labelText;
     // Stable across refreshes so the selection survives a rebuild. Without it
     // VS Code treats every rebuilt item as a different element.
     this.id = `mdman.heading.${node.heading.line}`;
     // Tooltip同样用显示文本：提示里出现 `1\. 范围` 与树上不一致，等于把刚修掉
     // 的那个别扭又搬到了悬停里。
-    this.tooltip = `${'#'.repeat(node.heading.level)} ${unescapeHeadingText(node.heading.text)}`;
+    this.tooltip = `${'#'.repeat(node.heading.level)} ${labelText}`;
     this.contextValue = 'mdmanHeading';
     this.command = {
       command: 'mdman.revealHeading',
@@ -82,6 +84,19 @@ class HeadingItem extends vscode.TreeItem {
       this.node.heading.text === node.heading.text
     );
   }
+
+  /**
+   * Re-point a reused item at the rebuilt node. The label is refreshed too:
+   * auto-numbering can change for a heading whose own line did not move (an
+   * inserted chapter above it renumbers everything below).
+   */
+  update(node: HeadingNode, labelText: string): void {
+    this.node = node;
+    if (labelText === this.labelText) return;
+    this.labelText = labelText;
+    this.label = labelText || '（空标题）';
+    this.tooltip = `${'#'.repeat(node.heading.level)} ${labelText}`;
+  }
 }
 
 export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
@@ -89,10 +104,21 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
   readonly onDidChangeTreeData = this.changeEmitter.event;
 
   private document: vscode.TextDocument | undefined;
-  private treeCache: { text: string; roots: HeadingNode[] } | undefined;
+  private treeCache: { text: string; numbered: boolean; roots: HeadingNode[] } | undefined;
   /** One item per heading line, shared by `getChildren` and `reveal`. */
   private readonly items = new Map<number, HeadingItem>();
   private readonly parents = new Map<number, HeadingItem | undefined>();
+  /** Display label per heading line, numbering applied when the setting is on. */
+  private labels = new Map<number, string>();
+
+  /**
+   * @param isNumberingEnabled 按文档回答「这个文档要不要显示标题编号」：
+   * 宿主把 `mdman.headingNumbering` 与工具栏按文件覆盖合起来再传进来。
+   * 注入而不是在模块里读配置，`node --test` 才能直接驱动大纲树。
+   */
+  constructor(
+    private readonly isNumberingEnabled: (document: vscode.TextDocument) => boolean = () => false
+  ) {}
 
   /**
    * Point the panel at `document`.
@@ -106,9 +132,29 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
   refresh(document?: vscode.TextDocument): void {
     const next = document ?? this.document;
     const sameDocument = next === this.document;
-    if (sameDocument && next && this.treeCache?.text === next.getText()) return;
+    const numbered = next ? this.isNumberingEnabled(next) : false;
+    if (
+      sameDocument &&
+      next &&
+      this.treeCache?.text === next.getText() &&
+      this.treeCache.numbered === numbered
+    ) {
+      return;
+    }
     if (next) this.document = next;
     this.treeCache = undefined;
+    this.changeEmitter.fire(undefined);
+  }
+
+  /**
+   * 标题编号设置变了：丢掉缓存并通知树重画。
+   *
+   * 单独一个方法而不是靠 `refresh()`：设置变化时文档文本没变，`refresh()`
+   * 的「没变就别动」会把它当成空操作；这里必须强制重建标签。
+   */
+  refreshNumbering(): void {
+    this.treeCache = undefined;
+    this.labels.clear();
     this.changeEmitter.fire(undefined);
   }
 
@@ -155,10 +201,22 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
   }
 
   private tree(): HeadingNode[] {
-    const text = this.document?.getText() ?? '';
-    if (this.treeCache?.text === text) return this.treeCache.roots;
-    const roots = buildHeadingTree(extractHeadings(text));
-    this.treeCache = { text, roots };
+    const document = this.document;
+    const text = document?.getText() ?? '';
+    const numbered = document ? this.isNumberingEnabled(document) : false;
+    if (this.treeCache?.text === text && this.treeCache.numbered === numbered) {
+      return this.treeCache.roots;
+    }
+    const headings = extractHeadings(text);
+    const numbers = numbered ? computeNumbers(headings) : headings.map(() => null);
+    this.labels = new Map(
+      headings.map((heading, index) => [
+        heading.line,
+        headingNumberLabel(unescapeHeadingText(heading.text), numbers[index] ?? null),
+      ])
+    );
+    const roots = buildHeadingTree(headings);
+    this.treeCache = { text, numbered, roots };
     this.index(roots);
     return roots;
   }
@@ -179,15 +237,17 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     this.parents.clear();
     const walk = (nodes: HeadingNode[], up: HeadingItem | undefined): void => {
       for (const node of nodes) {
+        const label = this.labelFor(node);
         const before = previous.get(node.heading.line);
         let item: HeadingItem;
         if (before && before.matches(node)) {
           // Re-point the reused item at the rebuilt node: its `children`
-          // array is what `getChildren` walks next.
-          before.node = node;
+          // array is what `getChildren` walks next. The label is updated too
+          // because numbering can change without this heading moving.
+          before.update(node, label);
           item = before;
         } else {
-          item = new HeadingItem(node);
+          item = new HeadingItem(node, label);
         }
         this.items.set(node.heading.line, item);
         this.parents.set(node.heading.line, up);
@@ -197,12 +257,16 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     walk(roots, undefined);
   }
 
+  private labelFor(node: HeadingNode): string {
+    return this.labels.get(node.heading.line) ?? unescapeHeadingText(node.heading.text);
+  }
+
   private itemFor(node: HeadingNode): HeadingItem {
     const existing = this.items.get(node.heading.line);
     if (existing) return existing;
     // A node the index pass has not seen: only reachable if a caller built a
     // tree of its own, which no caller does. Cheap to be correct anyway.
-    const item = new HeadingItem(node);
+    const item = new HeadingItem(node, this.labelFor(node));
     this.items.set(node.heading.line, item);
     return item;
   }

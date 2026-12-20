@@ -2,7 +2,7 @@
   "name": "mdman",
   "displayName": "MDMan Editor",
   "description": "WYSIWYG Markdown editing in VS Code, without rewriting the parts of your file you did not touch.",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "private": true,
   "license": "MIT",
   "icon": "icon/icon-256.png",
@@ -101,6 +101,10 @@
       {
         "command": "mdman.quickFixSpelling",
         "title": "MDMan: 拼写快捷修复（Alt+.）"
+      },
+      {
+        "command": "mdman.wordCountDetails",
+        "title": "MDMan: 字数统计"
       }
     ],
     "configuration": {
@@ -137,15 +141,6 @@
           "minimum": 0,
           "maximum": 6,
           "markdownDescription": "目录域包含的标题层级（1–6）。**`0`（默认）= 不设过，用模板档案里的 `toc.depth`**；只有你显式填了才覆盖模板。\n\n这与 `page` / `margins` / 字体字号同一条口径：默认值不得冒充用户意图。"
-        },
-        "mdman.docx.numbering": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "off"
-          ],
-          "default": "auto",
-          "markdownDescription": "章节号（1 / 1.1 / 1.1.1）的**默认勾选状态**。导出对话框里那一个「章节自动编码」复选框每次都能改，这里只决定它**打开时**是勾着还是没勾。\n\n编号只写进导出的临时副本，不改你的 .md；已带编号的标题不会被重复加号。\n\n（从前的 `ask` 值已移除：它没有对应实现，行为与 `auto` 完全相同。）"
         },
         "mdman.docx.page": {
           "type": "string",
@@ -261,6 +256,20 @@
           "minimum": 0,
           "maximum": 3,
           "description": "段落之间的悬空距离（em）。0 = 用默认 0.7（与 Typora 观感接近）。"
+        },
+        "mdman.headingNumbering": {
+          "type": "string",
+          "enum": [
+            "off",
+            "auto"
+          ],
+          "default": "off",
+          "markdownDescription": "**标题自动编号**（`1` / `1.1` / `1.1.1`）：`auto` 时在编辑区与大纲中显示编号，导出 Word 也按当前文档的这个开关决定是否编号；`off` 关闭。\n\n编号只是显示层装饰与导出临时副本里的前缀，**不会写进你的 .md**。规则三处统一：已带编号的标题不重复加号；文档唯一的 H1 主标题不编号；跳级补 0。\n\n工具栏「编号」按钮可按文档单独覆盖并记住；导出时跟随当前文档的开关，不再在导出对话框里单独询问。"
+        },
+        "mdman.autoPair": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "**自动配对括号与引号**：输入 `(`、`[`、`{`、`\"`、`'` 时自动补全右半边，光标停在中间；选中文字后输入配对符会用配对符包裹选区；光标右侧已是同一个右括号时再输入它会跳过；在空配对中间按退格左右一起删。\n\n只影响键入过程，不改已有内容；不配对 Markdown 语法字符（`*`、`` ` ``、`~` 等，避免和输入规则冲突），也不配对全角中文括号（中文输入法自己会配对）。"
         },
         "mdman.spell.words": {
           "type": "array",

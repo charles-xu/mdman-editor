@@ -71,6 +71,8 @@ const builds = [
   { ...shared, entryPoints: ['src/webview/extensions/sourceEdit.ts'], outfile: 'dist/test/sourceEdit.js' },
   { ...shared, entryPoints: ['src/extension/pandocProbe.ts'], outfile: 'dist/test/pandocProbe.js' },
   { ...shared, entryPoints: ['src/extension/fileAssociation.ts'], outfile: 'dist/test/fileAssociation.js' },
+  { ...shared, entryPoints: ['src/shared/textStats.ts'], outfile: 'dist/test/textStats.js' },
+  { ...shared, entryPoints: ['src/webview/wordCount.ts'], outfile: 'dist/test/wordCount.js' },
 ];
 
 for (const build of builds) {

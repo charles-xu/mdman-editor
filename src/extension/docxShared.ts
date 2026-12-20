@@ -7,7 +7,6 @@
  */
 import * as vscode from 'vscode';
 import type { TemplateInfo } from './docxCore';
-import type { NumberingMode } from './numbering';
 import type { HostToWebview, ExportDialogMessage } from '../shared/protocol';
 
 /** The provider half the dialog needs: push to a live view, receive its messages. */
@@ -51,11 +50,6 @@ export interface DocxSettings {
   headingFontEastAsia: string;
   /** 正文字号（半磅）：21=五号、24=小四；0 = 不覆盖。 */
   bodySizeHalfPt: number;
-  /**
-   * Default check state of the dialog's 章节自动编码 box. There is no `ask`
-   * value: it had no implementation and behaved exactly like `auto`.
-   */
-  numbering: 'off' | 'auto';
   /** The extension install location; the bundled docx pipeline lives under it. */
   extensionUriFsPath: string;
 }
@@ -63,17 +57,19 @@ export interface DocxSettings {
 /**
  * Choices the user makes per export. Everything else (`mdman.docx.*` settings)
  * is a default that the dialog shows and lets them override in place.
+ *
+ * 章节编号不在这里：它不按单次导出选择，而是跟随当前文档的标题编号开关
+ * （工具栏「编号」按文件覆盖优先，其次 `mdman.headingNumbering`），在导出
+ * 那一刻由管线自己读取。
  */
 export interface ExportChoices {
   template: TemplateInfo | null;
-  numbering: NumberingMode;
   output: vscode.Uri;
 }
 
-/** What "re-export" carries forward: the template name and numbering mode. */
+/** What "re-export" carries forward: only the template name. */
 export interface Remembered {
   templateName: string | null;
-  numbering: NumberingMode;
 }
 
 export const REMEMBER_KEY = 'mdman.docx.lastChoices';

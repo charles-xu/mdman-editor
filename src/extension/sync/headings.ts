@@ -135,40 +135,4 @@ export function headingNodeAtLine(roots: HeadingNode[], line: number): HeadingNo
   return match;
 }
 
-/** GitHub-style anchor slug; CJK is preserved, which matters for Chinese specs. */
-export function slugify(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
-    .replace(/\s+/g, '-');
-}
-
-/**
- * A heading's text as a READER should see it: CommonMark backslash escapes
- * resolved.
- *
- * `## 1\. 范围` is how you write a heading that starts with a digit and a dot
- * without it becoming an ordered-list item, and `## \# 号` how you write a
- * literal `#`. The rich view shows `1. 范围` and `# 号`; the outline showed
- * `1\. 范围`, so the same heading read two different ways in one window - the
- * user's complaint is exactly that (2026-12-08).
- *
- * Display only. `Heading.text` stays the RAW source line: the `[toc]` anchor
- * slug, the "already numbered" check in `numbering.ts` and the outline's
- * identity comparison are all about the bytes in the file, and unescaping
- * those would change what gets written.
- *
- * Scope: backslash escapes only. CommonMark also resolves character references
- * (`&amp;`), but they are vanishingly rare in headings and decoding them needs
- * the full entity table - half a table would be worse than none. `revealHeading`
- * is unaffected either way: `normalizeForAnchor` strips the backslash and the
- * escaped character alike, so raw and unescaped normalise to the same key.
- */
-export function unescapeHeadingText(text: string): string {
-  // CommonMark: a backslash escapes ASCII punctuation, and before anything else
-  // (a space, a letter, a CJK character) it is a literal backslash. That is why
-  // the pattern is an explicit punctuation class rather than `\\(.)` - the
-  // latter would turn `C:\Users` into `C:Users`.
-  return text.replace(/\\([!-\/:-@\[-`{-~])/g, '$1');
-}
+export { slugify, unescapeHeadingText } from '../../shared/headingNumbers';

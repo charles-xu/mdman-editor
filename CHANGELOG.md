@@ -7,7 +7,7 @@ Typora 式的**即时渲染** Markdown 编辑体验，跑在 VS Code 里，但�
 这条不是口号，`npm test` 与真机集成测试会量给你看。
 
 状态：源文件安全、交互层、拼写检查、DOCX 导出、查找替换均已完成。
-593 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
+697 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
 
 本文只保留「为什么这么做」和结论。逐文件的改动清单看 git 历史，逐条实现细节看代码注释。
 
@@ -18,7 +18,7 @@ Typora 式的**即时渲染** Markdown 编辑体验，跑在 VS Code 里，但�
 ```bash
 npm install
 npm run build          # dist/extension.js + dist/webview.js + dist/webview.css
-npm test               # 593 个测试 + 宿主 smoke，约 45 秒
+npm test               # 697 个测试 + 宿主 smoke，约 45 秒
 ```
 
 在本目录按 `F5`（`.vscode/launch.json` 已配好）。或：
@@ -34,7 +34,7 @@ code --extensionDevelopmentPath="$PWD" --disable-workspace-trust README.md
 ## 实测
 
 **序列化保真**（`test/roundtrip.realEditor.test.mjs`，真实 TipTap 编辑器）。
-9 篇文档（表格 / 列表 / front matter / mermaid / KaTeX / HTML 块 / `[toc]`）全部：渲染等价、
+10 篇文档（表格 / 列表 / front matter / mermaid / KaTeX / HTML 块 / `[toc]` / 分页符与分隔线）全部：渲染等价、
 0 个块被改写、空行分布不变。
 
 关键在**块级缝合**：只做「整篇比较」时，序列化器的空行分布与原文不同，永远判定为真实编辑，
@@ -82,7 +82,7 @@ DocumentSyncController        ── edit ──▶  EditCoordinator（每文档
 | `sync/coordinator.ts` | 每文档串行队列，相邻 typing 编辑合并 |
 | `webview/syncController.ts` | 防抖、单条未确认、ack 重放、**保存屏障**、拆毁前 flush |
 | `webview/presentationState.ts` | 只允许 `{v, documentVersion, selection, scrollTop}` 等已知键 |
-| `webview/slashMenu.ts` | `/` 菜单 17 项，中文/英文/拼音检索，Esc 保留 `/` |
+| `webview/slashMenu.ts` | `/` 菜单 18 项，中文/英文/拼音检索，Esc 保留 `/` |
 | `webview/extensions/preservedHtml.ts` | HTML 块与注释原样保留 |
 | `webview/extensions/tableOfContents.ts` | `[toc]` 专用节点，序列化恒为 `[toc]`，列表实时派生 |
 | `webview/extensions/tableControls.ts` | 表格控制条 + 右键菜单项 + Tab 行为（一份动作表伺候两个入口） |
@@ -125,7 +125,7 @@ DocumentSyncController        ── edit ──▶  EditCoordinator（每文档
 
 **已做**：即时渲染；标题/列表/任务列表/引用/代码块（lowlight）/表格（控制条增删行列、表头、
 整列对齐、Tab 移动）/KaTeX 行内与块级/Mermaid 双栏/HTML 块与注释原样保留/`[toc]` 目录；
-`/` 斜杠菜单 17 项；大纲 TreeView（真层级，点击跳转）；图片粘贴与拖拽落盘；链接 Ctrl+Click
+`/` 斜杠菜单 18 项；大纲 TreeView（真层级，点击跳转）；图片粘贴与拖拽落盘；链接 Ctrl+Click
 交宿主；行内 HTML 丢失告警横幅；**Focus / Typewriter 模式**；Typora 对齐快捷键；**内置英文
 拼写检查**；**DOCX 导出 + 模板库**（内置管线，独立安装可导出）；**脚注**；主题跟随 VS Code
 CSS 变量；nonce CSP 且**零 CDN**；不抢默认编辑器。
@@ -1767,3 +1767,125 @@ HTML 形状全部「通过」——那反而不对。后来发现第一次能复
 > 运行时去找真实包（测试进程里没有），报 `ERR_MODULE_NOT_FOUND`。`Module._load`
 > 拦截对 ESM 无效——那条路只对 CommonJS 生效。改用 esbuild 的 `alias` 指到
 > `test/fixtures/vscode-stub.mjs`，在打包期解析掉。以后给 host 侧模块写测试都会遇到。
+### 标题自动编号：编辑区、大纲、导出统一（2026-12-20 续七十一）
+
+Typora 的「标题自动编号」能在编辑区、大纲和导出里看到同一套 `1 / 1.1 / 1.1.1`；
+mdman 之前只有导出 Word 时加号，编辑区和大纲不显示。现在三处统一：
+
+- **一份规则**：编号规则抽到 `src/shared/headingNumbers.ts`（`computeNumbers` /
+  `hasLeadingNumber` / `unescapeHeadingText`），编辑区装饰、大纲标签、DOCX 导出
+  共用同一份实现，不再各算各的。
+- **编辑区是装饰，不是文本**：新增 `HeadingNumbering` 扩展，把编号放在
+  ProseMirror 装饰的 `data-heading-number` 属性上，由 CSS `::before` 画出来；
+  文档内容、撤销栈、写回的 Markdown 都不含编号。设置切换时只重建装饰（meta
+  transaction），不产生编辑。
+- **大纲同口径**：`OutlineProvider` 按设置计算标签，已带编号的标题不重复显示
+  （但仍占编号序列的位置，与导出一致）；新增 `refreshNumbering()`，改设置后
+  不依赖文档变化也能重建标签，并复用同一标题项以保留选中状态。
+- **导出**：`applyNumbering` 改为复用 `extractHeadings`（围栏、front matter、
+  setext 都能识别），setext 标题也会编号；「已带编号」判断改用读者看到的文字
+  （`## 1\. 范围` 不再被当成未编号而加第二个号）。
+- **设置合并**：`mdman.docx.numbering` 移除，改为 `mdman.headingNumbering`
+  （`off` 默认 / `auto`）：同时控制编辑区、大纲显示与导出时的章节编号。
+- **导出对话框去掉「章节自动编码」复选框**：导出直接跟随当前文档的标题编号开关
+  （按文件覆盖优先，其次设置），在导出那一刻由管线读取；`lastChoices` 不再记
+  编号，旧记录里的 `numbering` 字段被忽略。
+- **工具栏「编号」按钮（按文档记住）**：与拼写开关、缩放同一套 webview state
+  机制；点一下只切当前文档，写进该文件的状态并记住。渲染层通过新消息
+  `headingNumbering.set` 把覆盖值告诉宿主，宿主按文档记在内存里并刷新大纲，
+  所以同一窗口里 A 文件关掉编号不影响 B 文件；没切过的文件继续跟随
+  `mdman.headingNumbering`。
+- **空标题**：`computeNumbers` 跳过空标题，不再占号（与导出此前行为一致）。
+
+验证：typecheck 干净；新增 `test/headingNumbering.test.mjs`（装饰不进 Markdown、
+设置实时切换、引用内标题不编号等 6 条）、`test/outlineNumbering.test.mjs`
+（大纲编号、设置切换复用标题项等 4 条）；`test/numbering.test.mjs` 补空标题、
+setext、转义已编号 3 条。
+
+### 自动配对：括号与引号（2026-12-20 续七十二）
+
+Typora 的「自动配对括号和引号」mdman 之前没有。现在补上，默认开启（`mdman.autoPair`）：
+
+- **新建 `AutoPair` 扩展**（`src/webview/extensions/autoPair.ts`），只做输入层：
+  配对出来的括号/引号是真实文档文本，走普通事务，撤销和打字一样。
+- **只配 `(` `[` `{` `"` `'`**：不配 `*`、`` ` ``、`~` 等 Markdown 语法字符——否则会和
+  `**粗体**` / `` `代码` `` 的输入规则打架；也不配全角中文括号/引号，中文输入法自己会配对，
+  再配一次会变成双份。
+- **键入行为**：输入左半边自动补右半边、光标停在中间；选中文字再敲配对符把选区包起来并保持
+  选中（跨块选区不包裹，交回默认替换）；光标后已经是同一个右半边时再敲会跳过去而不是插第二个；
+  空配对中间按退格左右一起删；反斜杠转义后的字符不配对，`don't` 这类词后撇号不配对；输入法
+  组合态（`view.composing`）不介入。
+- **设置实时生效**：`mdman.autoPair` 默认 `true`，每次按键现读开关，改设置不用重开编辑器。
+- **协议与宿主**：`EditorOptions` 加 `autoPair`，`provider.options()` 读 `mdman.autoPair` 下发。
+
+验证：typecheck 干净；新增 `test/autoPair.test.mjs` 11 条（括号/引号配对、右半边跳过、选区包裹、
+空配对退格整对删、非空配对退格不接管、撇号、反斜杠转义、关闭设置、实时切换、不干扰 `**粗**` 输入规则）。
+
+### 字数统计：字数 / 字符 / 行数与选中范围（2026-12-20 续七十三）
+
+状态栏实时显示当前 MDMan 文档的统计，Typora 式的「字数统计」补上：
+
+- **计数规则**（`src/shared/textStats.ts`，宿主与渲染层共用）：字数按中文逐字、
+  英文/数字按词（词内撇号与连字符不拆，`don't` / `well-known` = 1）；字符不计换行
+  （含空格与标点）；行数为 Markdown 源文件行数（末尾换行不产生额外空行，空文本 0 行）。
+- **渲染层统计正文**（`src/webview/wordCount.ts`）：从 ProseMirror 文档取读者可见的
+  文本，不数 Markdown 语法；mermaid、原始 HTML 块、`[toc]`、公式原子节点跳过（源码
+  不算正文）；代码块按文字计。选区统计同一口径，跨块选区按内容行计行数。
+  统计以 100ms 节流通过新消息 `stats` 上报，不随每次按键/拖选发送。
+- **宿主状态栏**（`src/extension/wordCount.ts`）：`WordCountStatus` 创建右侧状态栏条目，
+  行数从 `TextDocument` 源文件计算；无选区显示「字数 N · 字符 N · 行 N」，有选区显示
+  「选中 N 字 · N 字符 · N 行（全文 …）」。跟随焦点标签显隐：切到普通文本编辑器隐藏，
+  切回 MDMan 标签立即恢复上次统计（不必等下一次按键）；文档关闭后清掉旧统计。
+- **点击查看详情**：状态栏条目绑定 `mdman.wordCountDetails` 命令（也在命令面板），
+  弹出全文/选中明细与计数口径。
+- **协议与宿主**：`StatsMessage` 加入 `WebviewToHost`；`ViewportHooks` 新增 `onStats`，
+  provider 把 `stats` 消息交给状态栏模块。
+
+验证：typecheck 干净；新增 `test/textStats.test.mjs`（计数规则与文案 9 条）、
+`test/wordCount.test.mjs`（真实编辑器：全文/选区统计、Markdown 语法与图表/HTML/公式源码
+不计、代码块计字等 6 条）；`scripts/smoke-host.mjs` 增补 `stats` 消息 → 状态栏显示、
+行数取源文件、选中文案、详情命令、切标签隐藏/恢复的断言。
+
+### 架构整理：清理未用符号、统一解析与拆分大文件（2026-12-20 续七十四）
+
+行为不变的结构整理，按先易后难分五步：
+
+- **清理未用符号**：`tsc --noUnusedLocals --noUnusedParameters` 报出的 28 处全部清零
+  （未用导入/局部变量/未用参数加 `_` 前缀），typecheck 干净。
+- **统一活动标签解析**（`src/extension/activeDocument.ts`）：`index.ts`、`docxCommands.ts`
+  里各自遍历 `tabGroups` 的四处逻辑合并为 `activeTab` / `activeTabUri` /
+  `openDocumentFor` / `activeCustomEditorUri` / `activeMarkdownDocument` /
+  `resolveDocument`。
+- **统一字数统计类型**（`DocumentCounts`）：渲染层与宿主不再各持一份统计结构，
+  `StatsMessage = DocumentCounts & { type: 'stats' }`，删掉 `SelectionStats` /
+  `EditorStats` / `RendererStats`。
+- **`slugify` 移入 `shared`**：从 `extension/sync/headings.ts` 移到
+  `shared/headingNumbers.ts`，渲染层 `tableOfContents.ts` 改从 shared 引入，
+  去掉 webview → extension 的跨层引用。
+- **拆分 `main.ts` / `provider.ts`**：按职责抽出四个模块，行数基本只是搬家：
+  `webview/searchBridge.ts`（查找替换面板与编辑器之间的读写桥）、
+  `webview/zoomController.ts`（缩放档位会话状态 + Ctrl+滚轮 + 持久化）、
+  `webview/viewportReporter.ts`（视口行号上报与按帧合并）、
+  `extension/sourcePane.ts`（源窗格双向跟随，状态按视图存 WeakMap）。
+
+验证：typecheck 干净；`npm run preflight` 全绿（688 测试 + 宿主 smoke + 隐私 + 冗余 + 卫生）；
+已重新打包安装 `charxu.mdman@0.9.6`。
+
+### 分页符改为独立标记，`---` 回归分隔线（2026-12-20 续七十五）
+
+Markdown 规范没有分页符，`---` 是主题分隔线（`<hr>`）。此前导出 DOCX 时把上下空行的
+`---` 当分页符，和分隔线语义冲突，现改为独立的自定义标记：
+
+- **语法**：独立一行的 `<!-- pagebreak -->`（大小写与标签内空白宽松，保存时归一成规范写法）。
+  在标准 Markdown 阅读器里它是 HTML 注释、不显示；`---` 恢复原义，导出 Word 时由 pandoc
+  输出成横线。**旧文档里用 `---` 当分页符的地方，需要改写成 `<!-- pagebreak -->` 才会分页。**
+- **编辑区**：新增 `PageBreak` 节点（`src/webview/extensions/pageBreak.ts`），显示为带
+  「分页符」字样的虚线块；工具栏「插入」组新增「分页」按钮，`/` 菜单新增「分页符」；
+  手敲整行标记也会立刻转成节点；序列化原样写回，不参与字数统计。
+- **导出**：`md2docx.mjs` 用 `lib/page-breaks.mjs` 把标记行换成哨兵段落，再把该段落替换为
+  `<w:br w:type="page"/>`；代码围栏（``` / ~~~）里的同名行不算分页符。去掉旧的 `--hr-as-line`
+  开关（已无意义）；`pageBreaks` 报告改为实际应用的分页符数量，哨兵没匹配上会写进 warnings。
+
+验证：新增 `test/pageBreak.test.mjs` 8 条（解析/往返、`---` 仍为分隔线、普通注释不受影响、
+编辑区显示、手敲输入规则、字数统计、`replacePageBreaks` 代码围栏、真实导出 DOCX 检查
+`<w:br w:type="page"/>` 与横线）；往返测试加入「分页符与分隔线」样本。

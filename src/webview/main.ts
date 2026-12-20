@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import './theme.css';
 import type { Editor } from '@tiptap/core';
 import { hasPreDeleteAnchor, rememberPreDeleteAnchor, undoRestoringAnchor } from './undoAnchor';
-import { createEditor } from './editor';
+import { createEditor, refreshHeadingNumbers } from './editor';
 import { DocumentSyncController } from './syncController';
 import { joinFrontMatter, linesAboveBody, splitFrontMatter } from './frontmatter';
 import {
@@ -13,17 +13,15 @@ import {
   parsePresentationState,
 } from './presentationState';
 import { setResourceBase } from './extensions/image';
-import { scrollBlockToCenter, scrollToCenterY } from './scrollBlockToCenter';
+import { scrollBlockToCenter } from './scrollBlockToCenter';
 import { undoChangeFromTransaction, blockPosAt } from './undoHighlight';
 import { applyExternalContent } from './externalContent';
 import { mapBlocksToSourceLines, normalizeForAnchor } from './sourceAnchor';
-import { buildSearchIndex, docToOffset, rangeToDoc } from './searchIndex';
-import { expandReplacement, type Match } from './searchQuery';
-import { createSearchPanel, refreshSearchPanel } from './searchPanel';
-import { setSearchHighlights, setUndoFlash } from './extensions/searchHighlight';
-import { TextSelection } from '@tiptap/pm/state';
+import { createSearchBridge } from './searchBridge';
+import { createViewportReporter } from './viewportReporter';
+import { setUndoFlash } from './extensions/searchHighlight';
 import { isHistoryTransaction } from '@tiptap/pm/history';
-import { PROTOCOL_VERSION, EXT_BY_MIME, type EditorOptions, type ExportDialogAction, type HostToWebview, type LossReportDto } from '../shared/protocol';
+import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostToWebview, type LossReportDto } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';
 import { TYPORA_BINDINGS } from './shortcuts';
 import { attachContextMenu, contextMenuOpen, showContextMenu, type ContextMenuItem } from './contextMenu';
@@ -41,17 +39,8 @@ import {
   spellEnabled,
   type SpellState,
 } from './extensions/spellcheck';
-import {
-  applyZoom,
-  clampZoom,
-  createWheelAccumulator,
-  MAX_ZOOM,
-  MIN_ZOOM,
-  stepZoom,
-  zoomLabel,
-  type ZoomAnchor,
-  type ZoomSurface,
-} from './zoom';
+import { MAX_ZOOM, MIN_ZOOM, stepZoom, zoomLabel } from './zoom';
+import { createZoomController } from './zoomController';
 import {
   exportDialogOpen,
   openExportDialog,
@@ -63,6 +52,7 @@ import {
 } from './exportDialog';
 import type { SelfTestDeps } from './selfTests';
 import { createImagePipeline } from './imagePipeline';
+import { computeStats } from './wordCount';
 
 interface VscodeApi {
   postMessage(message: unknown): void;
@@ -135,6 +125,8 @@ let options: EditorOptions = {
   fontSize: 0,
   lineHeight: 0,
   paragraphSpacing: 0,
+  headingNumbering: 'off',
+  autoPair: true,
 };
 
 /**
@@ -168,6 +160,43 @@ function applySpellOptions(): void {
     (options.spellFlag ?? []).map(w => w.trim().toLowerCase()).filter(Boolean).map(w => [w, true as const])
   );
   if (editor) dispatchSpellRefresh(editor);
+}
+
+/** 当前文档对标题编号的按文件覆盖值（工具栏点过才有）；未设时跟随设置。 */
+function headingNumberingOverride(): 'off' | 'auto' | undefined {
+  const stored = vscode.getState<{ headingNumbering?: 'off' | 'auto' }>()?.headingNumbering;
+  return stored === 'off' || stored === 'auto' ? stored : undefined;
+}
+
+/** 当前文档是否显示标题编号：按文件覆盖优先，否则取 `mdman.headingNumbering`。 */
+function headingNumberingOn(): boolean {
+  const override = headingNumberingOverride();
+  if (override !== undefined) return override === 'auto';
+  return options.headingNumbering === 'auto';
+}
+
+/**
+ * 标题自动编号只在显示层（装饰 + ::before），开关变化要重建一次装饰。
+ * 编辑器内容本身不动，所以不产生编辑、不进撤销栈。
+ */
+function applyHeadingNumbering(): void {
+  if (!editor) return;
+  refreshHeadingNumbers(editor);
+}
+
+/**
+ * 切换当前文档的标题编号（工具栏「编号」按钮）。
+ *
+ * 与拼写开关、缩放同一套存储：写进 webview state，按文件记住；同时告诉宿主
+ * 这个覆盖值，好让侧栏大纲按同一开关显示当前文档。
+ */
+function setHeadingNumbering(enabled: boolean): void {
+  const value = enabled ? 'auto' : 'off';
+  void vscode.setState(mergeState(vscode.getState<unknown>(), { headingNumbering: value }));
+  vscode.postMessage({ type: 'headingNumbering.set', enabled });
+  applyHeadingNumbering();
+  toolbar?.refresh();
+  toast(enabled ? '标题编号已开启' : '标题编号已关闭');
 }
 
 /**
@@ -227,6 +256,29 @@ function setSpellEnabled(enabled: boolean): Promise<void> {
 
 let editor: Editor;
 let sync: DocumentSyncController;
+
+/**
+ * 字数统计：把全文与选中范围的字数/字符数发给宿主，由宿主在状态栏显示
+ * （行数由宿主按 TextDocument 源文件算）。
+ *
+ * 节流而不是每次按键/选区移动都算：拖选会产生一连串事务，整篇可见文本的
+ * 统计虽便宜也没必要跟着每一帧跑。100ms 的延迟用户感觉不到。
+ */
+let statsTimer: number | undefined;
+
+function scheduleStats(): void {
+  if (statsTimer !== undefined) return;
+  statsTimer = window.setTimeout(() => {
+    statsTimer = undefined;
+    pushStats();
+  }, 100);
+}
+
+function pushStats(): void {
+  if (!editor) return;
+  const stats = computeStats(editor.state);
+  vscode.postMessage({ type: 'stats', ...stats });
+}
 
 /**
  * Source line (1-based, BODY-relative) at the TOP of the rich view, interpolated
@@ -385,117 +437,12 @@ function applyContent(content: string): void {
 
 // ------------------------------------------------------- presentation state
 
-/**
- * 缩放档位。它同时被三处使用：快捷键（Ctrl+滚轮）、工具栏按钮、持久化状态。
- *
- * 为什么放在这个模块的顶层而不是 zoom.ts 里：zoom.ts 只提供纯计算（档位吸附、
- * 边界、补偿），**当前是多少**属于会话状态，与选区、滚动位置是同一类东西。
- */
-let zoomLevel = 1;
-
-function persistZoom(): void {
-  void vscode.setState(mergeState(vscode.getState<unknown>(), { zoom: zoomLevel }));
-}
-
-function readZoom(): number {
-  const stored = vscode.getState<{ zoom?: unknown }>();
-  return clampZoom(stored?.zoom);
-}
-
-/**
- * 缩放作用的对象：滚动容器是 `.mle-host`，被缩放的是内容根 `.mle-content`。
- *
- * 为什么不缩放 `.mle-host` 自己：它会连容器的 padding 一起放大（实测
- * padding-left 32px 在 zoom=2 时吃掉 64px 实际宽度），可用宽度被自己的留白挤掉。
- * 缩放内容根则只让内容变大，滚动容器的语义一字不变。
- */
-const zoomSurface: ZoomSurface = {
-  setZoom(zoom: number): void {
-    const content = editor?.view.dom as HTMLElement | undefined;
-    if (!content) return;
-    // 100% 时清掉内联样式，而不是写个 `zoom:1`：留一个恒等于 1 的 zoom 会让
-    // 元素自成层叠上下文，某些主题下的阴影/粘性定位表现会变。
-    if (zoom === 1) content.style.removeProperty('zoom');
-    else content.style.setProperty('zoom', String(zoom));
-  },
-  getScrollTop: () => editorHost.scrollTop,
-  setScrollTop: (value: number) => { editorHost.scrollTop = value; },
-};
-
-/**
- * 锚点：视口中心那一处内容在**文档里的位置**，而不是某个 DOM 元素。
- *
- * 用文档位置而不是元素，是因为 mermaid 图与图片这些 NodeView 会在重排时被销毁
- * 重建，元素句柄一转眼就失效；而 ProseMirror 的文档位置在同一次缩放里稳定，
- * `coordsAtPos` 又会在缩放后给出新的屏幕坐标（已实测 zoom=1~3 精确命中）。
- */
-function captureZoomAnchor(): ZoomAnchor | null {
-  if (!editor) return null;
-  const hostRect = editorHost.getBoundingClientRect();
-  if (hostRect.height <= 0) return null;
-  const centerY = hostRect.top + hostRect.height / 2;
-  const centerX = hostRect.left + Math.min(hostRect.width, 820) / 2;
-  let pos: number | null = null;
-  try {
-    pos = editor.view.posAtCoords({ left: centerX, top: centerY })?.pos ?? null;
-  } catch {
-    pos = null;
-  }
-  if (pos === null) return null;
-  const anchorPos = pos;
-  return {
-    measure(): number | null {
-      if (!editor) return null;
-      try {
-        const coords = editor.view.coordsAtPos(anchorPos);
-        if (!coords) return null;
-        // jsdom 无布局，coordsAtPos 返回全 0；那不是「在顶部」，是「不知道」。
-        if (coords.top === 0 && coords.bottom === 0 && coords.left === 0) return null;
-        return coords.top - editorHost.getBoundingClientRect().top;
-      } catch {
-        return null;
-      }
-    },
-  };
-}
-
-/** 换档位并落盘。所有入口（按钮 / 滚轮）都走这里，保证刷新与持久化不遗漏。 */
-function applyEditorZoom(next: number): void {
-  const result = applyZoom(zoomSurface, next, captureZoomAnchor);
-  if (result.zoom === zoomLevel && result.passes === 0 && result.residual === null) {
-    // 档位没变（已经到顶/到底）：仍然刷一次，避免按钮停在错误状态。
-    toolbar?.refresh();
-    return;
-  }
-  zoomLevel = result.zoom;
-  persistZoom();
-  toolbar?.refresh();
-}
-
-/**
- * Ctrl+滚轮缩放（用户点名要的浏览器习惯）。
- *
- * 必须 `preventDefault`：不拦的话 VS Code 会把这次滚轮转发给编辑器做普通滚动，
- * 于是「按住 Ctrl 滚一下」= 缩放 + 滚动一起发生，落点不可预期。
- * 包装器仍留给不带 Ctrl 的滚轮——那是正常滚动。
- *
- * 只在 webview 里拦，不动 VS Code 自己的 Ctrl+滚轮（那个由宿主处理，管的是
- * 整个窗口的缩放）；两者语义不冲突：用户在编辑器里滚，缩的就是编辑器。
- */
-const wheelToStep = createWheelAccumulator();
-
-editorHost.addEventListener(
-  'wheel',
-  event => {
-    if (!event.ctrlKey && !event.metaKey) return;
-    event.preventDefault();
-    const steps = wheelToStep(event.deltaY);
-    if (steps === 0) return;
-    // 向上滚（deltaY < 0）放大，与浏览器一致。
-    applyEditorZoom(stepZoom(zoomLevel, steps < 0 ? 1 : -1));
-  },
-  { passive: false }
-);
+const zoom = createZoomController({
+  storage: vscode,
+  host: editorHost,
+  getEditor: () => editor,
+  onChange: () => toolbar?.refresh(),
+});
 
 /**
  * Only selection + scroll may be persisted, and only for the document version
@@ -551,35 +498,6 @@ function fileLineOf(bodyLine: number): number {
 }
 
 /**
- * Tell the host where the viewport is, so every other pane can follow.
- *
- * One message drives all of them: the source pane (another editor group), the
- * outline tree and - through the host - the source pane's own scroll back. The
- * renderer cannot see any of those, and does not need to; the host fans out.
- *
- * Three gates keep this from being a cost on every document:
- *   - `viewportWatch` - the host sets it once something is listening. With no
- *     source pane open and the outline hidden, scrolling sends nothing at all;
- *   - the rAF coalescing below: one message per frame however many scroll events
- *     arrive in it;
- *   - the last line posted. The reported line is INTERPOLATED inside the block
- *     (see `topVisibleSourceLine`), so this only suppresses frames where the
- *     answer rounds to the same line - i.e. less than half a line of movement.
- */
-let viewportWatch = false;
-let lastPostedLine: number | undefined;
-let viewportSyncTimer: number | undefined;
-
-function postViewportLine(): void {
-  const bodyLine = topVisibleSourceLine();
-  if (bodyLine === undefined) return;
-  const fileLine = fileLineOf(bodyLine);
-  if (fileLine === lastPostedLine) return;
-  lastPostedLine = fileLine;
-  vscode.postMessage({ type: 'viewport.line', line: fileLine });
-}
-
-/**
  * The block at the top of the rich view, as a FILE line - what the host wants.
  *
  * `source.open` and `toggleSourceMode` both need it: the pane they open speaks
@@ -591,34 +509,11 @@ function topVisibleFileLine(): number | undefined {
   return bodyLine === undefined ? undefined : fileLineOf(bodyLine);
 }
 
-/**
- * Host -> webview: something is (or is no longer) following our viewport.
- *
- * Resetting `lastPostedLine` on the way in matters: after a stretch of silence
- * the host's idea of our line is stale, so the next report must go out even if
- * the block has not changed since we last spoke.
- */
-function setViewportWatch(watch: boolean): void {
-  if (watch === viewportWatch) return;
-  viewportWatch = watch;
-  if (!watch) return;
-  lastPostedLine = undefined;
-  postViewportLine();
-}
-
-editorHost.addEventListener(
-  'scroll',
-  () => {
-    if (!viewportWatch) return;
-    if (viewportSyncTimer !== undefined) return;
-    // One message per animation frame; the host coalesces whatever else lands.
-    viewportSyncTimer = requestAnimationFrame(() => {
-      viewportSyncTimer = undefined;
-      postViewportLine();
-    });
-  },
-  { passive: true }
-);
+const viewportReporter = createViewportReporter({
+  host: editorHost,
+  currentLine: topVisibleFileLine,
+  post: line => vscode.postMessage({ type: 'viewport.line', line }),
+});
 
 // ---------------------------------------------------------------- loss guard
 
@@ -741,88 +636,7 @@ function showUndoChange(transaction: Parameters<typeof undoChangeFromTransaction
  * 因此替换是可撤销的、且序列化只看文档本身。
  * ------------------------------------------------------------------ */
 
-/** 搜索用的文档文本索引。每次查询重建一次，面板开着时随事务重建。 */
-function searchIndex() {
-  return buildSearchIndex(editor.state.doc);
-}
-
-/** 文本区间 → 文档区间；跨块的命中在这里被丢掉（见 searchIndex.ts）。 */
-function docRange(index: ReturnType<typeof buildSearchIndex>, match: Match) {
-  return rangeToDoc(index, match.from, match.to);
-}
-
-const searchPanel = createSearchPanel({
-  text: () => searchIndex().text,
-  // 跨块的命中丢掉：那是「文档」接「内容」被当成一个短语的情况，替换它会把两段
-  // 合成一段。索引本身看不出这件事（它只认字符偏移），所以过滤放在这里 —— 计数、
-  // 高亮、替换全部于是走同一份清单，面板不会先报一个数、替换时又少改几个。
-  validMatches: matches => {
-    const index = searchIndex();
-    return matches.filter(match => rangeToDoc(index, match.from, match.to) !== null);
-  },
-  selectionText: () => {
-    const { from, to } = editor.state.selection;
-    if (from === to) return '';
-    return editor.state.doc.textBetween(from, to, '\n', ' ');
-  },
-  caretOffset: () => {
-    // 光标在文档里的位置换算成索引里的字符偏移：打开面板的人正在这里读，
-    // 下一次命中应该在**他前面**，而不是文件开头。
-    return docToOffset(searchIndex(), editor.state.selection.from);
-  },
-  highlight: (matches, current) => {
-    const index = searchIndex();
-    // 传进来的命中都过了 validMatches，所以每个都一定画得出来；`map` 而不是
-    // `filter` 是刻意的——过滤会让下标与 `current` 错位，高亮就跳到别的命中上。
-    const ranges = matches.map(match => docRange(index, match)!);
-    setSearchHighlights(editor.view, ranges, current);
-  },
-  reveal: match => {
-    const index = searchIndex();
-    const range = docRange(index, match);
-    if (!range) return;
-    // 选区放进文档位置：面板关掉后光标就停在这一处，用户接着改就行。
-    // **不**调 `commands.focus()`：那会把焦点从查找框抢走，用户就没法接着打字了。
-    const tr = editor.state.tr.setSelection(TextSelection.create(editor.state.doc, range.from, range.to));
-    tr.setMeta('addToHistory', false);
-    editor.view.dispatch(tr);
-    // 滚动自己算：面板持有焦点时 ProseMirror 不会同步 DOM 选区
-    // （`editorOwnsSelection` 为 false），`scrollIntoView` 也就不会由它触发。
-    //
-    // 命中一律居中，而不是「快出屏了才挪一点」。原先的逻辑只在距边缘 40px 以内时
-    // 滚动，于是「离边缘还差一点点」的命中完全不滚——用户在屏幕上看不到它，报的就
-    // 是「有时候屏幕中找不到」。居中也比贴边更好找：眼睛自然落在屏幕中间。
-    // 取 `from` 与 `to` 两端的中点，跨行命中也能落在正中。
-    const start = editor.view.coordsAtPos(range.from);
-    const end = editor.view.coordsAtPos(range.to);
-    if (start && end) {
-      scrollToCenterY(editorHost, (start.top + end.bottom) / 2, 'auto');
-    } else if (start) {
-      scrollToCenterY(editorHost, (start.top + start.bottom) / 2, 'auto');
-    }
-  },
-  replace: (matches, replacement, flags) => {
-    const index = searchIndex();
-    // 一次事务、从后往前替换：从后往前是仓库里既有的做法（见 MermaidNormalize），
-    // 前面替换过的高位置不会让后面的低位置失效。一次事务 = 一次撤销。
-    const tr = editor.state.tr;
-    let applied = 0;
-    for (let at = matches.length - 1; at >= 0; at -= 1) {
-      const range = docRange(index, matches[at]);
-      if (!range) continue;
-      // `$1`/`$&` 只在正则模式展开；字面模式里替换文本就是字面文本。
-      const text = expandReplacement(replacement, matches[at], flags);
-      tr.insertText(text, range.from, range.to);
-      applied += 1;
-    }
-    if (applied === 0) return;
-    editor.view.dispatch(tr);
-    // 焦点仍在查找框：替换完接着按回车找下一个，是查找替换的常态节奏。
-    // 高亮由插件按 step map 重映射（见 extensions/searchHighlight.ts），
-    // 不需要在这里重画；再画一次反而会与「替换后的文档」对不上。
-  },
-  focusEditor: () => editor?.commands.focus(),
-});
+const searchBridge = createSearchBridge(() => editor, editorHost);
 
 
 /**
@@ -1077,11 +891,11 @@ function buildToolbarGroups(): ToolbarGroup[] {
     },
     {
       name: '插入',
-      buttons: tbList(['Mod+K', 'Mod+Shift+I', 'Mod+T', 'Mod+Shift+K']),
+      buttons: [...tbList(['Mod+K', 'Mod+Shift+I', 'Mod+T', 'Mod+Shift+K']), tbPageBreak()],
     },
     {
       name: '视图',
-      buttons: [tbSpell(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
+      buttons: [tbSpell(), tbHeadingNumbering(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
     },
   ];
 }
@@ -1153,7 +967,6 @@ function tbList(keys: string[]): ToolbarButton[] {
 }
 
 function tbHeading(level: 1 | 2 | 3): ToolbarButton {
-  const label = `标题 ${level}`;
   const hint = `Ctrl+${level}`;
   return {
     id: `heading-${level}`,
@@ -1194,14 +1007,38 @@ function tbSpell(): ToolbarButton {
   };
 }
 
+/** 标题自动编号开关（按文件记住；未切换过的文件跟随 `mdman.headingNumbering`）。 */
+function tbHeadingNumbering(): ToolbarButton {
+  return {
+    id: 'heading-numbering',
+    label: '编号',
+    hint: '标题自动编号',
+    isActive: () => headingNumberingOn(),
+    isDisabled: () => !editor,
+    run: () => setHeadingNumbering(!headingNumberingOn()),
+  };
+}
+
+/** 插入分页符（自定义标记 `<!-- pagebreak -->`，导出 DOCX 时另起一页）。 */
+function tbPageBreak(): ToolbarButton {
+  return {
+    id: 'page-break',
+    label: '分页',
+    hint: '插入分页符',
+    isActive: () => false,
+    isDisabled: () => !editor,
+    run: () => { editor!.chain().focus().insertContent({ type: 'pageBreak' }).run(); },
+  };
+}
+
 function tbZoomIn(): ToolbarButton {
   return {
     id: 'zoom-in',
     label: 'A+',
     hint: 'Ctrl+滚轮',
     isActive: () => false,
-    isDisabled: () => zoomLevel >= MAX_ZOOM,
-    run: () => applyEditorZoom(stepZoom(zoomLevel, 1)),
+    isDisabled: () => zoom.level >= MAX_ZOOM,
+    run: () => zoom.apply(stepZoom(zoom.level, 1)),
   };
 }
 
@@ -1211,8 +1048,8 @@ function tbZoomOut(): ToolbarButton {
     label: 'A-',
     hint: 'Ctrl+滚轮',
     isActive: () => false,
-    isDisabled: () => zoomLevel <= MIN_ZOOM,
-    run: () => applyEditorZoom(stepZoom(zoomLevel, -1)),
+    isDisabled: () => zoom.level <= MIN_ZOOM,
+    run: () => zoom.apply(stepZoom(zoom.level, -1)),
   };
 }
 
@@ -1223,10 +1060,10 @@ function tbZoomLevel(): ToolbarButton {
     id: 'zoom-reset',
     label: '100%',
     hint: '点击恢复',
-    isActive: () => zoomLevel !== 1,
-    isDisabled: () => zoomLevel === 1,
-    dynamicLabel: () => ({ label: zoomLabel(zoomLevel), hint: zoomLevel === 1 ? '' : '点击恢复 100%' }),
-    run: () => applyEditorZoom(1),
+    isActive: () => zoom.level !== 1,
+    isDisabled: () => zoom.level === 1,
+    dynamicLabel: () => ({ label: zoomLabel(zoom.level), hint: zoom.level === 1 ? '' : '点击恢复 100%' }),
+    run: () => zoom.apply(1),
   };
 }
 
@@ -1251,8 +1088,7 @@ function setupToolbar(): void {
   root!.insertBefore(toolbar.el, editorHost);
   // 缩放档位来自上一次会话，要在按钮第一次渲染前就恢复，否则工具栏会先显示
   // 100%、再跳成 110%（用户看得见的那一下闪烁）。
-  zoomLevel = readZoom();
-  zoomSurface.setZoom(zoomLevel);
+  zoom.restore();
   toolbar.refresh();
 }
 
@@ -1491,7 +1327,12 @@ function editMath(kind: 'inline' | 'block', latex: string, pos: number): void {
   });
 }
 
-editor = createEditor(editorHost, { mermaidTheme: options.mermaidTheme, mermaidLook: options.mermaidLook }, {
+editor = createEditor(editorHost, {
+  mermaidTheme: options.mermaidTheme,
+  mermaidLook: options.mermaidLook,
+  headingNumberingEnabled: () => headingNumberingOn(),
+  autoPairEnabled: () => options.autoPair,
+}, {
   onDocumentChanged: () => {
     // A local edit means the host's next push, if any, is genuinely different.
     lastKnownContent = null;
@@ -1500,7 +1341,7 @@ editor = createEditor(editorHost, { mermaidTheme: options.mermaidTheme, mermaidL
     sync.markDirty();
     // 查找面板开着时，每次改动都要重算命中：用户就是一边搜一边改。
     // 面板关着时这个调用立刻返回，99% 的会话一分钱不花。
-    refreshSearchPanel();
+    searchBridge.refresh();
   },
   spellState: readSpellState,
   onLinkClick: href => vscode.postMessage({ type: 'link.open', href }),
@@ -1544,6 +1385,10 @@ setupToolbar();
 // 格式化工具栏的激活态跟随当前选区：光标进了加粗段，按钮就点亮。
 editor.on('selectionUpdate', () => toolbar.refresh());
 editor.on('transaction', () => toolbar.refresh());
+// 字数统计：正文或选区变了都重算（宿主自己按文档变化刷新行数）。
+editor.on('transaction', ({ transaction }) => {
+  if (transaction.docChanged || transaction.selectionSet) scheduleStats();
+});
 
 sync = new DocumentSyncController(
   viewGeneration,
@@ -1571,14 +1416,16 @@ window.addEventListener('message', event => {
       options = message.options;
       // A fresh renderer starts by not following anything; the host follows with
       // `viewport.watch` when a source pane or the outline is actually there.
-      viewportWatch = false;
-      lastPostedLine = undefined;
+      viewportReporter.reset();
       setResourceBase(message.resourceBase);
       applyTypography();
       applySpellOptions();
+      applyHeadingNumbering();
+      toolbar?.refresh();
       sync.applyFromHost(message.content, message.documentVersion, applyContent);
       documentVersion = message.documentVersion;
       restorePresentationState();
+      scheduleStats();
       if (message.loss) showLossReport(message.loss);
       break;
     case 'sync':
@@ -1608,6 +1455,8 @@ window.addEventListener('message', event => {
       applyTypography();
       // 改了自定义词表要立刻重新标一遍，否则要等下一次编辑才生效。
       applySpellOptions();
+      applyHeadingNumbering();
+      toolbar?.refresh();
       break;
     case 'reveal.heading':
       revealHeading(message.text, message.level);
@@ -1616,7 +1465,7 @@ window.addEventListener('message', event => {
       revealSourceLineTop(message.line);
       break;
     case 'viewport.watch':
-      setViewportWatch(message.watch);
+      viewportReporter.watch(message.watch);
       break;
     case 'quickFixSpelling':
       // 宿主命令（mdman.quickFixSpelling）广播的 Ctrl+.：webview 的 keydown
@@ -1670,6 +1519,11 @@ window.addEventListener('message', event => {
 });
 
 vscode.postMessage({ type: 'ready', protocolVersion: PROTOCOL_VERSION, viewGeneration });
+// 上次在本文件里切过「编号」按钮的话，把覆盖值告诉宿主，大纲才不会还按全局设置算。
+const restoredHeadingNumbering = headingNumberingOverride();
+if (restoredHeadingNumbering !== undefined) {
+  vscode.postMessage({ type: 'headingNumbering.set', enabled: restoredHeadingNumbering === 'auto' });
+}
 
 // ------------------------------------------------------------- self-tests
 //
@@ -1718,8 +1572,8 @@ window.addEventListener(
       if (key === 'f' || key === 'h') {
         event.preventDefault();
         event.stopPropagation();
-        if (key === 'h') searchPanel.openReplace();
-        else searchPanel.openFind();
+        if (key === 'h') searchBridge.openReplace();
+        else searchBridge.openFind();
         return;
       }
     }

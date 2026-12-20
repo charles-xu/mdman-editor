@@ -7,7 +7,7 @@
 //        [--style 档案.style.json] [--json]
 //        [--assets 目录] [--margins normal|narrow] [--reference-out 模板.docx]
 //        [--no-style] [--no-mermaid] [--no-furniture]
-//        [--keep-md-toc] [--keep-mermaid-code] [--keep-meta-title] [--hr-as-line]
+//        [--keep-md-toc] [--keep-mermaid-code] [--keep-meta-title]
 //        [--no-center-cover-tables] [--no-first-h1-as-title] [--toc-title T]
 //        （取值的选项两种写法都认：`--选项=值` 与 `--选项 值`；见 lib/args.mjs）
 // 说明:
@@ -28,6 +28,7 @@ import { applyPageFurniture } from './lib/page-furniture.mjs';
 import { TEMPLATE_REV, validateProfile, formatProfileProblems } from './lib/docx-style.mjs';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
 import { replaceFences, scanMermaidFences } from './lib/mermaid-fences.mjs';
+import { replacePageBreaks } from './lib/page-breaks.mjs';
 import { styleOverrideDocx } from './lib/style-override.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -253,18 +254,12 @@ if (toc && !flagOn(opt, 'keep-md-toc')) {
   bodyForDoc2 = bodyForDoc.replace(/^\*\*目录\*\*[ \t]*\n[\s\S]*?(?=^---[ \t]*$)/m, () => { droppedToc = true; return ''; });
 }
 
-// 2d) 分割线 -> Word 分页符：上下都是空行的 --- 才是主题分隔（不是 setext 标题下划线或表格线）
-const PB = '@@PGBRK@@';
-let pageBreaks = 0;
-let bodyForDoc3 = bodyForDoc2;
-if (!flagOn(opt, 'hr-as-line')) {
-  bodyForDoc3 = bodyForDoc2.replace(/\n---[ \t]*\n(?=\n)/g, `
-
-${PB}
-
-`);
-  pageBreaks = (bodyForDoc3.match(new RegExp(PB, 'g')) || []).length;
-}
+// 2d) 分页符：独立一行的 <!-- pagebreak --> -> Word 分页符。
+// Markdown 规范没有分页符；`---` 是主题分隔线（<hr>），pandoc 会输出成横线，
+// 不再拿它当分页符（旧版本会把上下空行的 --- 静默换成分页符，语义冲突）。
+const pageBreakResult = replacePageBreaks(bodyForDoc2);
+const pageBreakMarkers = pageBreakResult.markers;
+const bodyForDoc3 = pageBreakResult.body;
 
 // 3) 正文写临时文件（去掉 front matter），保证 gfm 阅读器能正常解析
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'md2docx-'));
@@ -346,7 +341,7 @@ if (!flagOn(opt, 'no-center-cover-tables')) {
 
 // 分页哨兵 -> 真正的 Word 分页符（统一在 doc 变量上改，最后一并写回，避免互相覆盖）
 let pbApplied = 0;
-if (pageBreaks) {
+if (pageBreakMarkers) {
   doc = doc.replace(/<w:p(?: [^>]*)?>(?:(?!<\/w:p>)[\s\S])*?@@PGBRK@@(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g, () => {
     pbApplied++;
     return '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
@@ -636,6 +631,9 @@ const mdCounts = {
   mermaid: (bodyMd.match(/^[ \t]{0,3}```mermaid/gm) || []).length,
 };
 const warn = [];
+if (pageBreakMarkers && pbApplied !== pageBreakMarkers) {
+  warn.push(`分页符标记 ${pageBreakMarkers} 处，实际只转成 ${pbApplied} 个 Word 分页符（哨兵段落未匹配上）`);
+}
 const expectHeadings = docStat.headingTotal + (titlePromoted ? 1 : 0); // 被提升为文档标题的那个不算章节
 if (mdCounts.headings !== expectHeadings) warn.push(`标题数 md=${mdCounts.headings} docx=${docStat.headingTotal}（已提升为文档标题 ${titlePromoted ? 1 : 0}，预期 ${expectHeadings}）`);
 if (mdCounts.tables !== docStat.tables) warn.push(`表格数不一致 md=${mdCounts.tables} docx=${docStat.tables}`);
@@ -668,7 +666,7 @@ console.log(JSON.stringify({
     : null,
   opcx: opx ? { parts: opx.parts, headers: opx.headers, footers: opx.footers, media: opx.media, sectRefs: opx.sectRefs, headerText: opx.headerText, 页码页脚: opx.footerHasPage } : null,
   titleBlock: { 文档标题: title, 元信息标题段删除: metaTitleRemoved, 首个H1提升为Title: titlePromoted, 首页表格居中: coverCentered },
-  pageBreaks: pbApplied ? { 分割线数: pageBreaks, 已转成分页符: pbApplied } : pageBreaks ? '❌ 哨兵没匹配上' : '无分割线',
+  pageBreaks: pbApplied,
   shadingApplied: shadingApplied || null,
   pageSetup: style && !opt.page && !opt.margins ? '沿用风格档案' : '脚本默认',
   markdownToc: droppedToc ? '已剔除（改用 Word 目录域；要保留加 --keep-md-toc）' : null,

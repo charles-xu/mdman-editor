@@ -16,6 +16,7 @@ import { detectInlineHtmlLoss, summarizeLoss } from './sync/lossGuard';
 import { computeMinimalTextReplacement } from './sync/minimalEdit';
 import { renderWebviewHtml } from './html';
 import { openWithOs } from './openExternal';
+import { SourcePaneSync } from './sourcePane';
 import { defaultImageName, saveImage } from './assets';
 import type {
   Diagnostics,
@@ -25,6 +26,7 @@ import type {
   HostRequestMessage,
   HostToWebview,
   SelfTestCase,
+  StatsMessage,
   WebviewToHost,
 } from '../shared/protocol';
 
@@ -74,45 +76,6 @@ interface ViewState {
     nodeView?: { inserted: boolean; previews: number; svgs: number; errors: number; text: string };
   };
   mermaidWaiters: Array<(results: unknown) => void>;
-  /** The raw source editor this view opened beside itself, if still open. */
-  sourcePane?: vscode.TextEditor;
-  sourcePaneListener?: vscode.Disposable;
-  /** Follows the raw pane's own scrolling (the other direction of the sync). */
-  sourceScrollListener?: vscode.Disposable;
-  /**
-   * Last 1-based FILE line the renderer reported (its viewport top), after the
-   * front-matter offset was added. Kept in file lines because that is what the
-   * source pane and the outline both speak; converting at the message boundary
-   * once is what keeps three panes from each doing their own arithmetic.
-   */
-  sourceLine?: number;
-  /**
-   * When we last moved the source pane ourselves.
-   *
-   * The two panes follow each other, so our own reveal comes back as a
-   * visible-range event that looks EXACTLY like the user scrolling the pane -
-   * there is no field on the event that says who caused it. Matching the reply
-   * by line number looked precise and failed on the two cases that matter:
-   *
-   *   - VS Code scrolls smoothly, so one `revealRange` fires a burst of
-   *     intermediate visible-range events before it settles, and only the last
-   *     one names the line we asked for;
-   *   - near the end of the document the pane CANNOT put the line at the top,
-   *     so the honest reply names a different line entirely.
-   *
-   * Both were read as "the user scrolled the pane", and the host then pushed the
-   * rich view back the other way. Two panes pushing each other is what the user
-   * sees as the source pane stuttering.
-   *
-   * So: while we are the ones moving the pane, we are deaf to it. The timestamp
-   * is refreshed on every reveal, so one window covers a whole scroll gesture.
-   */
-  paneDrivingAt?: number;
-  /** The file line we last put the pane on, so we never re-reveal the same one. */
-  paneOnLine?: number;
-  /** Coalesces a burst of reveal requests into one (see `schedulePaneReveal`). */
-  paneRevealTimer?: NodeJS.Timeout;
-  panePendingLine?: number;
   /** Whether the renderer is currently asked to report its viewport line. */
   watching?: boolean;
   /**
@@ -136,28 +99,6 @@ const docKey = (uri: vscode.Uri): string => uri.toString();
  * 不属于任何视图。真实视图的 generation 形如 `gen-xxxxxxxx-xxxx`，不会与它相撞。
  */
 const RESTORE_ECHO_SOURCE = 'restore-revert-buffer';
-
-/**
- * How long after we move the source pane we keep ignoring its scroll events.
- *
- * Long enough to outlast VS Code's smooth-scroll animation and the burst of
- * intermediate events it fires, short enough that handing control back to the
- * user feels immediate - and a real scroll is a stream of events, so even
- * losing the first one to this window costs nothing.
- */
-const PANE_DRIVE_WINDOW_MS = 300;
-
-/**
- * Shortest gap between two reveals of the source pane.
- *
- * The renderer reports once per animation frame, so a fast scroll asks for ~60
- * reveals a second and VS Code repaints the pane for each one - it visibly
- * stutters behind. The pane only has to LOOK like it is following, and the rich
- * view keeps reporting, so intermediate lines are dropped: the first request
- * goes through immediately and the rest coalesce into one trailing reveal of
- * whatever line is newest when the gap closes.
- */
-const PANE_REVEAL_MIN_INTERVAL_MS = 60;
 
 /**
  * Explicit non-goal: remote (SSH / WSL / Codespaces) and virtual workspaces.
@@ -214,6 +155,13 @@ export interface ViewportHooks {
   additionalFollower?: () => boolean;
   /** The viewport moved to `fileLine` (1-based) in `document`. */
   onViewportLine?: (document: vscode.TextDocument, fileLine: number) => void;
+  /**
+   * 渲染层按文档切换了标题自动编号（工具栏「编号」按钮），或恢复了上次的
+   * 按文件覆盖值。大纲据此按同一开关显示当前文档。
+   */
+  onHeadingNumbering?: (document: vscode.TextDocument, enabled: boolean) => void;
+  /** 渲染层上报字数统计（全文与选中范围的字数/字符数）。 */
+  onStats?: (document: vscode.TextDocument, stats: StatsMessage) => void;
 }
 
 export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
@@ -221,6 +169,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
 
   private readonly views = new Map<string, Set<ViewState>>();
   private readonly coordinators = new Map<string, EditCoordinator>();
+  /** 源码窗格的跟随同步（见 sourcePane.ts）。 */
+  private readonly sourcePanes: SourcePaneSync<ViewState>;
   /** Content we just wrote into the document from a webview edit. */
   private readonly lastApplied = new Map<string, string>();
   /** Which view produced `lastApplied`, so it is not re-fed its own echo. */
@@ -303,6 +253,14 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     private readonly logger?: vscode.OutputChannel,
     private readonly hooks: ViewportHooks = {}
   ) {
+    this.sourcePanes = new SourcePaneSync<ViewState>({
+      post: (view, message) => this.post(view, message),
+      onViewportLine: (document, fileLine) => this.hooks.onViewportLine?.(document, fileLine),
+      updateWatch: (document, view) => this.updateViewportWatch(document, view),
+      onPaneClosed: (document, view) => {
+        void this.restoreRevertedBuffer(document, new Set([view]));
+      },
+    });
     context.subscriptions.push(
       vscode.workspace.onDidChangeTextDocument(event => this.onDocumentChanged(event)),
       vscode.workspace.onDidSaveTextDocument(document => this.onDocumentSaved(document)),
@@ -442,11 +400,19 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       if (message.type === 'source.open') {
-        await this.openSource(document, message.line, view);
+        await this.sourcePanes.open(document, message.line, view);
         return;
       }
       if (message.type === 'viewport.line') {
-        this.onViewportLine(document, view, message.line);
+        this.sourcePanes.onViewportLine(document, view, message.line);
+        return;
+      }
+      if (message.type === 'headingNumbering.set') {
+        this.hooks.onHeadingNumbering?.(document, message.enabled);
+        return;
+      }
+      if (message.type === 'stats') {
+        this.hooks.onStats?.(document, message);
         return;
       }
       if (message.type === 'log') {
@@ -509,10 +475,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     });
 
     panel.onDidDispose(() => {
-      view.sourcePane = undefined;
-      this.cancelPaneReveal(view);
-      view.sourcePaneListener?.dispose();
-      view.sourceScrollListener?.dispose();
+      this.sourcePanes.release(view);
       const set = this.views.get(key);
       set?.delete(view);
       if (set && set.size === 0) {
@@ -994,7 +957,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       case 'toggleSourceMode':
-        await this.openSource(document, message.line ?? view.sourceLine, view);
+        await this.sourcePanes.open(document, message.line ?? this.sourcePanes.lineOf(view), view);
         return;
       case 'focusOutline':
         await vscode.commands.executeCommand('mdman.outline.focus');
@@ -1017,67 +980,6 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   /**
-   * The renderer reported the block at the top of its viewport, as a FILE line.
-   *
-   * This is the single input the whole three-pane alignment hangs off: it moves
-   * the raw source pane, and it tells the outline which chapter the user is in.
-   *
-   * File lines on the wire, both directions. The renderer is the only side that
-   * splits the front matter off before parsing, so it is the only side that can
-   * convert; the host speaking one convention everywhere is what keeps three
-   * panes from each doing their own arithmetic.
-   */
-  private onViewportLine(document: vscode.TextDocument, view: ViewState, fileLine: number): void {
-    if (!Number.isFinite(fileLine) || fileLine < 1) return;
-    if (view.sourceLine === fileLine) return;
-    view.sourceLine = fileLine;
-    this.schedulePaneReveal(view, fileLine);
-    this.hooks.onViewportLine?.(document, fileLine);
-  }
-
-  /**
-   * Move the source pane, but no more often than `PANE_REVEAL_MIN_INTERVAL_MS`.
-   *
-   * The outline only re-reveals when the CHAPTER changes, so it looks smooth
-   * while the pane - which was asked to follow every single line - stuttered
-   * behind. The pane is a real VS Code editor: each `revealRange` repaints it,
-   * and with the built-in smooth-scroll animation a new reveal arriving
-   * mid-animation restarts it.
-   *
-   * Leading edge first (so the very first scroll is immediate), then one
-   * trailing reveal of the newest line. Dropped intermediate lines cost nothing:
-   * they were already overtaken by the time the pane could have drawn them.
-   */
-  private schedulePaneReveal(view: ViewState, line: number): void {
-    if (!view.sourcePane || !view.ready) return;
-    if (this.paneAlreadyOn(view, line)) return;
-    const wait = view.paneDrivingAt === undefined
-      ? 0
-      : Math.max(0, PANE_REVEAL_MIN_INTERVAL_MS - (Date.now() - view.paneDrivingAt));
-    if (wait === 0) {
-      this.cancelPaneReveal(view);
-      this.revealSourceInPane(view, line);
-      return;
-    }
-    // A timer is already pending: just move the target. One reveal will happen.
-    view.panePendingLine = line;
-    if (view.paneRevealTimer) return;
-    view.paneRevealTimer = setTimeout(() => {
-      view.paneRevealTimer = undefined;
-      const pending = view.panePendingLine;
-      view.panePendingLine = undefined;
-      if (pending !== undefined) this.revealSourceInPane(view, pending);
-    }, wait);
-  }
-
-  /** A pending trailing reveal must not fire after the pane is gone. */
-  private cancelPaneReveal(view: ViewState): void {
-    if (view.paneRevealTimer) clearTimeout(view.paneRevealTimer);
-    view.paneRevealTimer = undefined;
-    view.panePendingLine = undefined;
-  }
-
-  /**
    * Tell the renderer whether anything is following its viewport.
    *
    * Called whenever the answer can change - a pane opened or closed, the
@@ -1086,7 +988,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
    */
   private updateViewportWatch(document: vscode.TextDocument, view: ViewState): void {
     if (!view.ready) return;
-    const watch = Boolean(view.sourcePane) || (this.hooks.additionalFollower?.() ?? false);
+    const watch = this.sourcePanes.isOpen(view) || (this.hooks.additionalFollower?.() ?? false);
     if (view.watching === watch) return;
     view.watching = watch;
     // BASIS FIRST. Turning the watch on makes the renderer report immediately,
@@ -1111,52 +1013,6 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   /**
-   * Typora's Source Code Mode equivalent: the same TextDocument, raw, beside
-   * the rich view - **and scrolled to where the rich view is**.
-   *
-   * Opening at the top is the bug this replaces: the user then has to hunt for
-   * the block they were reading. The renderer knows which block is at the top
-   * of its viewport and translates it to a source line (there is no line map in
-   * ProseMirror; see `webview/sourceAnchor.ts`), and passes it as `line`.
-   * Afterwards every `viewport.line` moves the pane to the same line.
-   */
-  private async openSource(
-    document: vscode.TextDocument,
-    line: number | undefined,
-    view: ViewState
-  ): Promise<void> {
-    const position = line && line > 1 ? new vscode.Position(line - 1, 0) : undefined;
-    const selection = position ? new vscode.Selection(position, position) : undefined;
-    // Re-opening (second Ctrl+/) with an existing pane: move the pane we have
-    // rather than spawning another one in the next column. `Beside` refers to
-    // the rich view itself, so a second call would keep walking right.
-    let editor = this.sourcePaneOf(view, document);
-    if (!editor) {
-      // A `ViewColumn` that does not exist yet means "give me a new column",
-      // which is what keeps every re-open from walking one column further
-      // right. `Beside` would re-create on each call.
-      const column = this.newSourceColumn();
-      editor = await vscode.window.showTextDocument(document, {
-        viewColumn: column,
-        selection,
-        // Never a preview tab: the next file opened would replace the pane the
-        // rich view is syncing with. Focus stays in the rich view, which is
-        // where the user just pressed the shortcut.
-        preview: false,
-        preserveFocus: true,
-      });
-    }
-    if (!editor) return;
-    this.rememberSourcePane(view, editor);
-    // Apply the renderer's line in BOTH cases. When the pane was just created,
-    // `selection` placed the cursor there but VS Code does not guarantee that
-    // the caret line is scrolled to the very top; when it already existed, only
-    // this reveal moves it. Forced: the pane may hold a line we revealed before
-    // it was re-shown, and the whole point here is to align it NOW.
-    if (position) this.revealSourceInPane(view, position.line + 1, true);
-  }
-
-  /**
    * Command-palette entry (`MDMan: Open Raw Source Beside`). If a live
    * rich view exists it owns where to open; otherwise there is nothing to align
    * with and the plain-text pane opens at the top, which is correct.
@@ -1168,198 +1024,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     const views = this.views.get(docKey(uri));
     const view = views ? [...views].find(candidate => candidate.ready) : undefined;
     if (!document || !view) return false;
-    await this.openSource(document, view.sourceLine, view);
+    await this.sourcePanes.open(document, this.sourcePanes.lineOf(view), view);
     return true;
-  }
-
-  /**
-   * The column to open the raw pane in: one past every column that is in use,
-   * so a pane opened repeatedly lands in the SAME new column instead of walking
-   * right. `ViewColumn.Beside` cannot express this - it re-creates a column on
-   * each call.
-   */
-  private newSourceColumn(): vscode.ViewColumn {
-    const used = new Set(vscode.window.tabGroups.all.map(group => group.viewColumn));
-    for (const column of [
-      vscode.ViewColumn.Two,
-      vscode.ViewColumn.Three,
-      vscode.ViewColumn.Four,
-      vscode.ViewColumn.Five,
-      vscode.ViewColumn.Six,
-      vscode.ViewColumn.Seven,
-      vscode.ViewColumn.Eight,
-      vscode.ViewColumn.Nine,
-    ]) {
-      if (!used.has(column)) return column;
-    }
-    return vscode.ViewColumn.Beside;
-  }
-
-  /**
-   * A still-open raw editor for this document, if any.
-   *
-   * Visibility is checked by URI + view column, NOT by object identity: VS Code
-   * hands out a new `TextEditor` object whenever the pane is re-shown (tab
-   * switch, group focus), so identity would declare a live pane dead. Visibility
-   * also stays true while THIS view is hidden - the source pane is in another
-   * group - which is what keeps Ctrl+/ from opening a second one on return.
-   */
-  private sourcePaneOf(
-    view: ViewState,
-    document: vscode.TextDocument
-  ): vscode.TextEditor | undefined {
-    const uri = document.uri.toString();
-    if (view.sourcePane) {
-      const match = vscode.window.visibleTextEditors.find(
-        candidate =>
-          candidate.document.uri.toString() === uri &&
-          candidate.viewColumn === view.sourcePane?.viewColumn
-      );
-      if (match) return match;
-      view.sourcePane = undefined;
-    }
-    return undefined;
-  }
-
-  /**
-   * Forget the pane once the user closes it, so scroll sync stops writing to a
-   * dead editor and the next Ctrl+/ opens a fresh one instead of silently
-   * revealing into nothing.
-   */
-  private rememberSourcePane(view: ViewState, editor: vscode.TextEditor): void {
-    view.sourcePane = editor;
-    const document = editor.document;
-    this.updateViewportWatch(document, view);
-    const uri = document.uri.toString();
-    const listener = vscode.window.onDidChangeVisibleTextEditors(() => {
-      // `visibleTextEditors` is only populated while OUR group is visible. When
-      // the rich tab is backgrounded it still contains the OTHER group's
-      // editors, so the pane is found by URI + column and never by object
-      // identity (VS Code hands out a new TextEditor when a pane is re-shown).
-      const pane = vscode.window.visibleTextEditors.find(
-        candidate =>
-          candidate.document.uri.toString() === uri &&
-          candidate.viewColumn === view.sourcePane?.viewColumn
-      );
-      if (pane) {
-        view.sourcePane = pane;
-        return;
-      }
-      // Gone from every group: the user closed it. Stop following until Ctrl+/.
-      view.sourcePane = undefined;
-      view.paneDrivingAt = undefined;
-      view.paneOnLine = undefined;
-      this.cancelPaneReveal(view);
-      view.sourcePaneListener?.dispose();
-      view.sourcePaneListener = undefined;
-      this.updateViewportWatch(document, view);
-      // The raw pane is gone and the rich view stays. If the user answered the
-      // close prompt with "Don't Save", the shared buffer has already been
-      // reverted - `restoreRevertedBuffer` puts it back so the pane that is
-      // still open keeps its content (and the save prompt returns on the last
-      // close). Closing one pane never saves on its own.
-      void this.restoreRevertedBuffer(document, new Set([view]));
-    });
-    view.sourcePaneListener?.dispose();
-    view.sourcePaneListener = listener;
-
-    /**
-     * Follow the pane the other way: the user is reading the RAW text, so the
-     * rich view has to catch up. This is the direction that was missing - two
-     * panes each following the other means the pair only ever converges if
-     * echoes are filtered, which `paneDrivingAt` does.
-     */
-    const scrollListener = vscode.window.onDidChangeTextEditorVisibleRanges(event => {
-      if (event.textEditor.document.uri.toString() !== uri) return;
-      if (event.textEditor.viewColumn !== view.sourcePane?.viewColumn) return;
-      if (!view.ready) return;
-      // We just moved this pane ourselves: everything it reports for the next
-      // few frames is our own doing, not the user scrolling.
-      if (this.paneIsDriven(view)) return;
-      const first = event.visibleRanges[0];
-      if (!first) return;
-      const line = first.start.line + 1;
-      // The pane has not moved since we last agreed on a line.
-      if (view.sourceLine === line) return;
-      this.onPaneScrolled(document, view, line);
-    });
-    // Both listeners die with the pane; the visible-editors one disposes itself
-    // on close, this one is tied to the view's lifetime in `onDidDispose`.
-    view.sourceScrollListener?.dispose();
-    view.sourceScrollListener = scrollListener;
-  }
-
-  /**
-   * Are we the ones moving the source pane right now?
-   *
-   * See `paneDrivingAt` for why line matching was replaced by this. Kept as a
-   * method rather than an inline `Date.now() - x < W` so the rule has one name
-   * and both callers cannot drift.
-   */
-  private paneIsDriven(view: ViewState): boolean {
-    return view.paneDrivingAt !== undefined && Date.now() - view.paneDrivingAt < PANE_DRIVE_WINDOW_MS;
-  }
-
-  /**
-   * The raw pane scrolled (the user's own scrolling - our own reveals never get
-   * this far, see `paneIsDriven`). Pass its line straight through to the
-   * renderer, which converts it and moves the rich view.
-   *
-   * `fileLine` is 1-based. No front-matter arithmetic is done on this side: the
-   * renderer owns that number, and having the host guess at it is how the two
-   * ends end up disagreeing.
-   */
-  private onPaneScrolled(
-    document: vscode.TextDocument,
-    view: ViewState,
-    fileLine: number
-  ): void {
-    view.sourceLine = fileLine;
-    this.post(view, { type: 'reveal.line', line: fileLine });
-    this.hooks.onViewportLine?.(document, fileLine);
-  }
-
-  /**
-   * Move the source pane to `line` (1-based), keeping it at the top.
-   *
-   * Push, not poll: `revealRange` is synchronous, so a burst of scroll events
-   * costs one call per event with the newest line; older ones were already
-   * overtaken and would be a wasted repaint. Never throws at the caller - a
-   * stale editor object means the pane was replaced, and the next scroll
-   * resolves a live one.
-   */
-  private revealSourceInPane(view: ViewState, line: number, force = false): void {
-    const pane = view.sourcePane;
-    if (!pane) return;
-    if (!view.ready) return;
-    if (!force && this.paneAlreadyOn(view, line)) return;
-    const target = Math.max(0, Math.min(pane.document.lineCount - 1, line - 1));
-    // Refreshed on EVERY reveal, so one window covers a whole scroll gesture
-    // instead of one reveal: the echo of the last frame lands well inside it.
-    view.paneDrivingAt = Date.now();
-    view.paneOnLine = line;
-    try {
-      pane.revealRange(
-        new vscode.Range(target, 0, target, 0),
-        vscode.TextEditorRevealType.AtTop
-      );
-    } catch {
-      // A stale editor object (the tab was replaced under us) throws.
-    }
-  }
-
-  /**
-   * Did we already put the pane on this exact line? Re-revealing the same line
-   * every frame is a visible repaint for no movement - one of the two sources
-   * of the stutter the user reported.
-   *
-   * Time-bounded as well as line-matched: a reveal that could not be honoured
-   * (the line is too close to the end for `AtTop`) leaves the pane somewhere
-   * else, and after a moment we should be willing to try again.
-   */
-  private paneAlreadyOn(view: ViewState, line: number): boolean {
-    if (view.paneOnLine !== line) return false;
-    return view.paneDrivingAt !== undefined && Date.now() - view.paneDrivingAt <= PANE_DRIVE_WINDOW_MS;
   }
 
   /**
@@ -1633,6 +1299,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       fontSize: cfg.get<number>('fontSize', 0),
       lineHeight: cfg.get<number>('lineHeight', 0),
       paragraphSpacing: cfg.get<number>('paragraphSpacing', 0),
+      headingNumbering: cfg.get<EditorOptions['headingNumbering']>('headingNumbering', 'off'),
+      autoPair: cfg.get<boolean>('autoPair', true),
       spellWords: cfg.get<string[]>('spell.words', []),
       spellFlag: cfg.get<string[]>('spell.flag', []),
       minimalEditThreshold: cfg.get<number>('minimalEditThreshold', 32768),
