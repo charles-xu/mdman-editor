@@ -1,6 +1,6 @@
 name: CI
 
-# 只做 PR 校验。push 到 master / 打标签的构建与打包在 release.yml 里（避免同一提交跑两遍）。
+# 只做 PR 校验。标签发布的构建与打包在 release.yml 里（避免同一提交跑两遍）。
 on:
   pull_request:
   workflow_dispatch:
