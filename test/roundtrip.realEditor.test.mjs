@@ -67,6 +67,7 @@ const documents = {
     '<div align="center">\n\n居中内容\n\n</div>\n\n<!-- 给下一个编辑者的说明 -->\n\n<details>\n<summary>展开</summary>\n\n隐藏正文\n\n</details>\n',
   'video 块': '<video src="demo.mp4" controls></video>\n\n正文。\n',
   '[toc] 与标题': '# 手册\n\n[toc]\n\n## 第一章\n\n内容。\n\n## 第二章\n\n内容。\n',
+  '分页符与分隔线': '第一页。\n\n<!-- pagebreak -->\n\n第二页。\n\n---\n\n第三页。\n',
 };
 
 for (const [name, source] of Object.entries(documents)) {

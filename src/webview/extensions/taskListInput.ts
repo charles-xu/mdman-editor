@@ -33,7 +33,7 @@ export const TaskListInput = Extension.create({
     return [
       new Plugin({
         props: {
-          handleTextInput: (view, from, to, text) => {
+          handleTextInput: (view, from, _to, text) => {
             if (text !== ' ') return false;
             const state = view.state;
             const $from = state.doc.resolve(from);

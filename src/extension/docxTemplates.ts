@@ -57,7 +57,6 @@ export function readSettings(
     bodyFontLatin: cfg.get<string>('bodyFontLatin', ''),
     headingFontEastAsia: cfg.get<string>('headingFontEastAsia', ''),
     bodySizeHalfPt: cfg.get<number>('bodySizeHalfPt', 0),
-    numbering: cfg.get<DocxSettings['numbering']>('numbering', 'auto'),
     extensionUriFsPath: extensionUri?.fsPath ?? '',
   };
 }

@@ -216,7 +216,7 @@ const TWO_JSON_STDOUT = [
   ' "mermaid": null,',
   ' "style": "demo",',
   ' "pageFurniture": { "applied": true, "headers": ["header1.xml"], "footers": ["footer1.xml"], "media": 5, "styles": 3, "theme": true, "sectPr": true, "background": true, "watermark": [] },',
-  ' "pageBreaks": "无分割线"',
+  ' "pageBreaks": 0',
   '}',
 ].join('\n');
 
@@ -227,7 +227,7 @@ test('报告解析：模板导出（preflight + 最终报告两个 JSON，中间
   assert.equal(report.source?.headings, 5);
   assert.equal(report.furniture?.applied, true, '页眉页脚必须能从模板导出报告里读到');
   assert.deepEqual(report.furniture?.headers, ['header1.xml']);
-  assert.equal(report.pageBreaks, '无分割线');
+  assert.equal(report.pageBreaks, 0);
 });
 
 test('报告解析：只有 preflight 时拿不到 docx 计数（不能拿来核对）', () => {

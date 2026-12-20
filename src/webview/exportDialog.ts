@@ -2,14 +2,15 @@
  * The "导出为 Word" dialog, rendered inside the editor webview.
  *
  * Two shapes, decided by the host:
- *   - ready    -> the form (template / 章节编号 / 输出位置) + 导出;
+ *   - ready    -> the form (template / 输出位置) + 导出;
  *   - blocked  -> an install prompt only. A selectable form whose submit button
  *                 cannot do anything is worse than telling the user what to
  *                 install, so the form is not rendered at all in that case.
  *
- * Deliberately three fields, not six. 目录 / 页面 / 页边距 live in settings:
- * putting them here made the dialog look like the settings page, which is the
- * confusion this dialog was built to remove.
+ * Deliberately two fields, not six. 章节编号跟随文档自己的标题编号开关（工具栏
+ * 「编号」或 mdman.headingNumbering），不在对话框里另问一次；目录 / 页面 /
+ * 页边距 live in settings: putting them here made the dialog look like the
+ * settings page, which is the confusion this dialog was built to remove.
  *
  * Three views, chosen by the host's state: the form, the 新建模板 step, and the
  * blocked prompt. The 新建模板 step exists because asking for the name with
@@ -43,7 +44,6 @@ export interface ExportDialogBridge {
 
 interface Refs {
   template: HTMLSelectElement;
-  numbering: HTMLInputElement;
   output: HTMLInputElement;
   remove: HTMLButtonElement;
 }
@@ -60,7 +60,7 @@ let state: ExportDialogState | null = null;
 /**
  * The form as the user left it when the 新建模板 step took over. Without this,
  * coming back from the step would rebuild the form from the host's state and
- * silently drop the path they typed or the checkbox they toggled.
+ * silently drop the path they typed or the template they picked.
  */
 let formSnapshot: ExportDialogValues | null = null;
 /** Busy feedback: the stage the host reported, plus a locally ticked timer. */
@@ -91,14 +91,12 @@ function collect(): ExportDialogValues {
     return (
       formSnapshot ?? {
         templateKey: state?.lastTemplate ?? null,
-        numbering: state?.numbering ?? 'auto',
         outputPath: state?.outputPath ?? '',
       }
     );
   }
   const values: ExportDialogValues = {
     templateKey: refs.template.value === '' ? null : refs.template.value,
-    numbering: refs.numbering.checked ? 'auto' : 'off',
     outputPath: refs.output.value.trim(),
   };
   formSnapshot = values;
@@ -421,19 +419,6 @@ function renderForm(values: ExportDialogValues): void {
     );
   }
 
-  // --- 章节自动编码：一个复选框，勾了就带，不勾就不带 ---------------------
-  const numbering = el('input');
-  numbering.type = 'checkbox';
-  numbering.setAttribute('data-field', 'numbering');
-  numbering.checked = values.numbering === 'auto';
-  const numberingLabel = el('label', 'mle-dlg-check', '章节自动编码');
-  numberingLabel.prepend(numbering);
-  const numberingField = el('div', 'mle-dlg-field');
-  numberingField.append(numberingLabel);
-  numberingField.append(
-    el('div', 'mle-dlg-field-note', '给标题加 1 / 1.1 / 1.1.1，只写进导出的 Word，不改你的 .md。')
-  );
-
   // --- 输出 ---------------------------------------------------------------
   const output = el('input', 'mle-dlg-input');
   output.type = 'text';
@@ -450,8 +435,8 @@ function renderForm(values: ExportDialogValues): void {
   outputHead.append(el('span', 'mle-dlg-field-label', '输出到'));
   outputField.append(outputHead, outputRow);
 
-  body.replaceChildren(templateField, numberingField, outputField);
-  refs = { template, numbering, output, remove };
+  body.replaceChildren(templateField, outputField);
+  refs = { template, output, remove };
 
   const cancel = el('button', 'mle-dlg-btn', '取消');
   cancel.type = 'button';
@@ -569,7 +554,7 @@ function isReachable(node: HTMLElement): boolean {
 }
 
 function fromState(s: ExportDialogState): ExportDialogValues {
-  return { templateKey: s.lastTemplate, numbering: s.numbering, outputPath: s.outputPath };
+  return { templateKey: s.lastTemplate, outputPath: s.outputPath };
 }
 
 export function openExportDialog(next: ExportDialogState, handler: ExportDialogBridge): void {

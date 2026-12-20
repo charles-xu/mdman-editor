@@ -9,6 +9,9 @@ import {
 } from './outline';
 import type { SelfTestCase } from '../shared/protocol';
 import { registerDocxCommands } from './docxCommands';
+import { headingNumberingModeFor, setHeadingNumberingOverride } from './headingNumberingState';
+import { WordCountStatus } from './wordCount';
+import { activeMarkdownDocument, activeTabUri } from './activeDocument';
 
 /** Shared log channel so renderer/host errors land in the Output panel. */
 export function createLogChannel(): vscode.OutputChannel {
@@ -36,17 +39,10 @@ export function activate(context: vscode.ExtensionContext): {
     log.appendLine(`[error] ${tag}: ${msg}`);
   }
 
-  // provider/outline 由 activateInner 创建并返回，供公共 API 使用。
-  let provider: MarkdownLiveEditorProvider;
-  let outline: OutlineProvider;
-  let apiReturn: ReturnType<typeof buildApi>;
-
-  // 激活期间的任何异常都写进输出通道，而不是让扩展宿主悄悄失败。
+  // provider/outline 由 activateInner 创建；激活期间的任何异常都写进输出通道，
+  // 而不是让扩展宿主悄悄失败。
   try {
-    const inner = activateInner(context, log, logError);
-    provider = inner.provider;
-    outline = inner.outline;
-    apiReturn = inner.api;
+    return activateInner(context, log, logError).api;
   } catch (error) {
     logError('activate', error);
     void vscode.window.showErrorMessage(
@@ -54,8 +50,6 @@ export function activate(context: vscode.ExtensionContext): {
     );
     throw error;
   }
-
-  return apiReturn;
 }
 
 function buildApi(
@@ -103,7 +97,9 @@ function activateInner(
   log: vscode.OutputChannel,
   logError: (tag: string, error: unknown) => void
 ): InnerActivate {
-  const outline = new OutlineProvider();
+  const outline = new OutlineProvider(document => headingNumberingModeFor(document.uri) === 'auto');
+  const wordCount = new WordCountStatus(MarkdownLiveEditorProvider.viewType);
+  context.subscriptions.push(wordCount);
   /** The heading line the outline currently highlights, so it is revealed once. */
   let currentOutlineLine = -1;
   const provider = new MarkdownLiveEditorProvider(context, log, {
@@ -112,6 +108,11 @@ function activateInner(
     // reads it lazily, after a view can exist.
     additionalFollower: () => treeView?.visible ?? false,
     onViewportLine: (document, fileLine) => followOutline(document, fileLine),
+    onHeadingNumbering: (document, enabled) => {
+      setHeadingNumberingOverride(document.uri, enabled);
+      if (outline.isShowing(document)) outline.refreshNumbering();
+    },
+    onStats: (document, stats) => wordCount.update(document, stats),
   });
 
   context.subscriptions.push(
@@ -191,35 +192,13 @@ function activateInner(
     }, 250);
   };
 
-  /**
-   * The URI of the active tab, whichever kind of editor it is.
-   *
-   * `window.activeTextEditor` is undefined whenever a custom editor is the
-   * active tab, so the tab group has to be asked first; the text-editor fallback
-   * covers a plain editor whose tab input carries no URI.
-   */
-  function activeTabUri(): vscode.Uri | undefined {
-    const active = vscode.window.tabGroups.all
-      .flatMap(group => group.tabs)
-      .find(tab => tab.isActive)?.input as { uri?: vscode.Uri } | undefined;
-    return active?.uri ?? vscode.window.activeTextEditor?.document.uri;
-  }
-
-  function activeMarkdownDocument(): vscode.TextDocument | undefined {
-    const uri = activeTabUri();
-    if (!uri) return undefined;
-    const key = uri.toString();
-    const document = vscode.workspace.textDocuments.find(
-      candidate => candidate.uri.toString() === key
-    );
-    if (!document) return undefined;
-    return document.languageId === 'markdown' || /\.(md|markdown)$/i.test(document.fileName)
-      ? document
-      : undefined;
-  }
-
   context.subscriptions.push(
     vscode.window.tabGroups.onDidChangeTabs(() => scheduleOutline()),
+    vscode.workspace.onDidChangeConfiguration(event => {
+      if (!event.affectsConfiguration('mdman.headingNumbering')) return;
+      // 编辑区由 provider 推 options 消息刷新；大纲自己重建标签。
+      outline.refreshNumbering();
+    }),
     vscode.workspace.onDidChangeTextDocument(event => {
       if (activeMarkdownDocument() === event.document) scheduleOutline(event.document);
     }),
@@ -236,6 +215,7 @@ function activateInner(
      * 开着 A 和 B 时关掉 B，A 的大纲必须留着。
      */
     vscode.workspace.onDidCloseTextDocument(document => {
+      wordCount.forget(document.uri);
       if (outline.isShowing(document)) {
         outline.clear();
         currentOutlineLine = -1;
@@ -304,6 +284,14 @@ function activateInner(
     // editor.action.quickFix，键盘事件不会送到 webview。所以把 Ctrl+. 在
     // mdman 编辑器中认领成这个命令（见 package.json keybindings），命令
     // 广播给活动视图，渲染层执行与 webview keydown 完全相同的修复逻辑。
+    vscode.commands.registerCommand('mdman.wordCountDetails', () => {
+      const detail = wordCount.detailText();
+      if (!detail) {
+        void vscode.window.showInformationMessage('MDMan: 当前没有活动的 MDMan 编辑器。');
+        return;
+      }
+      void vscode.window.showInformationMessage('MDMan 字数统计', { detail });
+    }),
     vscode.commands.registerCommand('mdman.quickFixSpelling', async () => {
       const uri = activeTabUri();
       if (!uri) return;

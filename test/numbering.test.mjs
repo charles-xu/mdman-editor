@@ -105,3 +105,28 @@ test('CRLF 文档不被改成 LF', () => {
   const result = applyNumbering(md, 'auto');
   assert.ok(result.markdown.includes('\r\n'), '行尾被悄悄归一化了');
 });
+
+test('空标题不占编号', () => {
+  const numbers = computeNumbers([
+    H(1, '规范', 0),
+    H(2, '', 2),
+    H(2, '范围', 4),
+  ]);
+  assert.deepEqual(numbers, [null, null, '1'], 'H1 是主标题不编号，空标题被跳过，H2 从 1 起');
+});
+
+test('setext 标题也编号，与编辑区/大纲同口径', () => {
+  const md = ['规范', '====', '', '范围', '----', '', '正文', ''].join('\n');
+  const result = applyNumbering(md, 'auto');
+  assert.equal(result.markdown, ['规范', '====', '', '1 范围', '----', '', '正文', ''].join('\n'));
+  assert.equal(result.numbered, 1);
+});
+
+test('转义后的已编号标题不重复加号（与显示层一致）', () => {
+  const md = ['# 规范', '', '## 1\\. 范围', '', '## 术语', ''].join('\n');
+  const result = applyNumbering(md, 'auto');
+  const lines = result.markdown.split('\n');
+  assert.equal(lines[2], '## 1\\. 范围', '读者看到的是 1. 范围，不能再加一个号');
+  assert.equal(result.alreadyNumbered, 1);
+  assert.equal(lines[4], '## 2 术语');
+});

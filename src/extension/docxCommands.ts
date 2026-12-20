@@ -17,36 +17,23 @@
  *    path is still announced with the output location.
  */
 import * as vscode from 'vscode';
-import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-  buildExtractStyleArgs, buildMd2DocxArgs, checkFurniture, compareCounts, defaultOutputPath,
-  findSkillScripts, listTemplates, mergeTemplateLibraries, parseExportReport, parseTemplateKey,
-  shadowedTemplateNames, templateKey, validateTemplateName,
-  type ExportReport, type TemplateInfo,
+  defaultOutputPath, parseTemplateKey, templateKey, validateTemplateName,
+  type TemplateInfo,
 } from './docxCore';
-import {
-  globalTemplateFolder,
-  projectTemplateFolder,
-  DEFAULT_TEMPLATE_FOLDER,
-  type TemplateScope,
-} from './templateLocations';
-import { applyNumbering, numberedScratchPath, type NumberingMode } from './numbering';
+import type { TemplateScope } from './templateLocations';
 import { openWithOs } from './openExternal';
 import {
   exportBlocker,
-  flushAndSave,
   performExport,
-  runScript,
   scriptsDirFor,
   type ExportOutcome,
 } from './docxPipeline';
 import {
   REMEMBER_KEY,
   type DocxSettings,
-  type ExportChoices,
   type ExportDialogChannel,
   type Remembered,
 } from './docxShared';
@@ -57,37 +44,13 @@ import {
   readTemplates,
   removeTemplate,
 } from './docxTemplates';
+import { resolveDocument } from './activeDocument';
 import type {
-  ExportBlocker,
   ExportDialogMessage,
   ExportDialogState,
   ExportNewTemplateDraft,
   HostToWebview,
 } from '../shared/protocol';
-
-/**
- * Resolve the document to export.
- *
- * `window.activeTextEditor` is undefined whenever a custom editor is the active
- * tab, so the tab group is the primary source. Ignoring this is what made the
- * command appear to do nothing.
- */
-function resolveDocument(explicit?: vscode.Uri | vscode.TextDocument): vscode.TextDocument | null {
-  if (explicit && 'uri' in explicit) return explicit as vscode.TextDocument;
-
-  const uri =
-    (explicit as vscode.Uri | undefined) ??
-    (vscode.window.tabGroups.all
-      .flatMap(group => group.tabs)
-      .find(tab => tab.isActive)?.input as { uri?: vscode.Uri } | undefined)?.uri ??
-    vscode.window.activeTextEditor?.document.uri;
-
-  if (!uri) return null;
-  const key = uri.toString();
-  return (
-    vscode.workspace.textDocuments.find(candidate => candidate.uri.toString() === key) ?? null
-  );
-}
 
 /**
  * Step 1 of 新建模板: the source DOCX.
@@ -308,7 +271,6 @@ function buildDialogState(
     outputPath: defaultOutputPath(document.uri.fsPath),
     templates,
     lastTemplate: rememberedKey,
-    numbering: last?.numbering ?? (settings.numbering === 'off' ? 'off' : 'auto'),
     templateFolder: settings.globalTemplateFolder,
     projectTemplateFolder: settings.projectTemplateFolder,
     shadowedTemplates: libraries.shadowed,
@@ -549,7 +511,6 @@ export function registerDocxCommands(
         scriptsDir,
         choices: {
           template: resolveTemplateByKey(settings, values.templateKey),
-          numbering: values.numbering,
           output,
         },
         flush,
@@ -572,7 +533,7 @@ export function registerDocxCommands(
       // 记裸名字：清单里名字是唯一的（项目库优先），而裸名字在换工作区后也仍然
       // 能匹配上全局库里的同一个模板；`scope:name` 会跟着项目库一起失效。
       const used = resolveTemplateByKey(settings, values.templateKey);
-      remember({ templateName: used?.name ?? null, numbering: values.numbering });
+      remember({ templateName: used?.name ?? null });
     }
     // 先收对话框，再弹通知。通知要等用户点一下才 resolve，把它放在
     // 对话框关闭之前，就是“导出后没反应”的真相。
@@ -594,7 +555,7 @@ export function registerDocxCommands(
   channel.setExportDialogHandler(handleDialog);
 
   /**
-   * "再导出"：沿用上次模板与章节号，只问一句写到哪。
+   * "再导出"：沿用上次模板，只问一句写到哪；章节编号跟随当前文档的开关。
    * 写位置不能省——静默覆盖一个已存在的 Word 比多弹一次保存框危验得多。
    */
   async function runAgain(document: vscode.TextDocument): Promise<void> {
@@ -624,7 +585,6 @@ export function registerDocxCommands(
       scriptsDir,
       choices: {
         template: resolveRememberedTemplate(settings, last.templateName),
-        numbering: last.numbering,
         output,
       },
       flush,

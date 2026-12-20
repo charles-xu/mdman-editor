@@ -15,20 +15,14 @@
  * deliberately not chosen: it would double-number against any template that
  * already carries numbering, which is the common case for a corporate spec.
  *
- * Rules mirrored from Typora:
- *   - levels count from the document's SHALLOWEST heading, so a spec that starts
- *     at `##` still gets `1`, `1.1`;
- *   - a skipped level writes 0 (`1` then `3` -> `1`, `1.0.1`);
- *   - the leading H1 that sits before any other heading is the document title
- *     and is not numbered;
- *   - headings inside a quote or list are not top-level headings, so they are
- *     not numbered.
+ * The RULES live in `shared/headingNumbers.ts` so the editor decoration and the
+ * outline tree show the exact same numbers this export writes. This module only
+ * knows how to splice those numbers into heading lines.
  */
-import type { Heading } from './sync/headings';
+import { extractHeadings } from './sync/headings';
+import { computeNumbers, hasLeadingNumber, unescapeHeadingText } from '../shared/headingNumbers';
 
-/** A leading number the reader already put there. */
-const LEADING_NUMBER =
-  /^(?:\d+(?:[.．]\d+)*[.．]?\s+|(?:第\s*[0-9一二三四五六七八九十百]+\s*[章节篇部])\s*|[（(]\s*\d+\s*[)）]\s*|[0-9一二三四五六七八九十]+[、.．]\s*)/;
+export { computeNumbers, hasLeadingNumber } from '../shared/headingNumbers';
 
 export type NumberingMode = 'off' | 'auto';
 
@@ -45,71 +39,12 @@ export interface NumberingResult {
   changed: boolean;
 }
 
-export function hasLeadingNumber(text: string): boolean {
-  return LEADING_NUMBER.test(text.trim());
-}
-
-/**
- * Compute the number for each heading.
- * Returns null for entries that must not receive a number.
- */
-export function computeNumbers(headings: Heading[]): Array<string | null> {
-  if (headings.length === 0) return [];
-
-  /**
-   * The document title: an H1 that is the ONLY H1 in the document. When H1
-   * appears more than once it is a chapter level, not a title - numbering it
-   * away would turn `# 1 范围` … `# 2 附录` into `0.1`, `0.2`.
-   */
-  const titleIndexes = new Set<number>();
-  const h1Count = headings.filter(heading => heading.level === 1).length;
-  if (headings[0]?.level === 1 && h1Count === 1) titleIndexes.add(0);
-
-  // Chapters count from the shallowest NUMBERED level, so a document whose H1 is
-  // its title still starts its chapters at `1`.
-  const numberedLevels = headings
-    .map((heading, index) => (titleIndexes.has(index) ? null : heading.level))
-    .filter((level): level is number => level !== null);
-  if (numberedLevels.length === 0) return headings.map(() => null);
-  const base = Math.min(...numberedLevels);
-
-  const counters: number[] = [];
-  const out: Array<string | null> = [];
-
-  headings.forEach((heading, index) => {
-    if (titleIndexes.has(index)) {
-      out.push(null);
-      return;
-    }
-
-    const depth = heading.level - base;
-    if (depth < 0) {
-      out.push(null);
-      return;
-    }
-
-    if (depth === 0) {
-      // A new top-level chapter resets everything below it.
-      counters.length = 1;
-      counters[0] = (counters[0] ?? 0) + 1;
-    } else {
-      // Skipped levels stay 0, so `#` -> `###` reads `1` then `1.0.1`.
-      while (counters.length <= depth) counters.push(0);
-      counters.length = depth + 1;
-      counters[depth] = (counters[depth] ?? 0) + 1;
-    }
-
-    out.push(counters.slice(0, depth + 1).map(value => value ?? 0).join('.'));
-  });
-
-  return out;
-}
-
 /**
  * Prefix heading lines with numbers, in place, without touching anything else.
  *
- * Only top-level heading LINES are considered: a `#` inside a fenced code block
- * must never become a chapter.
+ * Heading discovery is `extractHeadings` (fences, front matter, setext), the
+ * same parser the outline and `[toc]` use - so a setext heading gets a number
+ * here too, and a `#` inside a fenced code block never becomes a chapter.
  */
 export function applyNumbering(markdown: string, mode: NumberingMode): NumberingResult {
   const untouched: NumberingResult = {
@@ -123,24 +58,7 @@ export function applyNumbering(markdown: string, mode: NumberingMode): Numbering
   if (mode !== 'auto') return untouched;
 
   const lines = markdown.split('\n');
-  const headings: Heading[] = [];
-  let fence: string | null = null;
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index] ?? '';
-    const fenceMatch = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (fence === null) fence = marker;
-      else if (line.trim().startsWith(fence) && line.trim().replace(/[`~]/g, '').length === 0) fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
-
-    const atx = /^ {0,3}(#{1,6})\s+(\S.*?)\s*#*\s*$/.exec(line);
-    if (atx) headings.push({ level: atx[1].length, text: atx[2].trim(), line: index });
-  }
-
+  const headings = extractHeadings(markdown);
   if (headings.length === 0) return untouched;
 
   const numbers = computeNumbers(headings);
@@ -151,20 +69,31 @@ export function applyNumbering(markdown: string, mode: NumberingMode): Numbering
 
   headings.forEach((heading, index) => {
     const number = numbers[index];
+    const display = unescapeHeadingText(heading.text);
+    const blank = display.trim().length === 0;
     const line = lines[heading.line] ?? '';
-    const atx = /^( {0,3}#{1,6}\s+)(\S.*?)(\s*#*\s*)$/.exec(line);
-    if (!atx) return;
 
     if (number === null) {
-      if (!hasLeadingNumber(heading.text)) titleSkipped = true;
+      if (!blank && !hasLeadingNumber(display)) titleSkipped = true;
       return;
     }
-    if (hasLeadingNumber(heading.text)) {
+    // 判断「已经带编号」用读者看到的文字：`## 1\. 范围` 显示为 `1. 范围`，
+    // 与编辑区、大纲同口径，否则同一个标题会在导出里被加上第二个号。
+    if (hasLeadingNumber(display)) {
       alreadyNumbered += 1;
       return;
     }
 
-    const next = `${atx[1]}${number} ${atx[2]}${atx[3]}`;
+    const atx = /^( {0,3}#{1,6}\s+)(\S.*?)(\s*#*\s*)$/.exec(line);
+    let next: string;
+    if (atx) {
+      next = `${atx[1]}${number} ${atx[2]}${atx[3]}`;
+    } else {
+      // setext 标题：文字行是 `heading.line`，下划线在下一行。前缀写在文字行上。
+      const text = /^(\s*)(.*?)(\r?)$/.exec(line);
+      if (!text || text[2].trim().length === 0) return;
+      next = `${text[1]}${number} ${text[2]}${text[3]}`;
+    }
     if (next === line) return;
     lines[heading.line] = next;
     preview.push({ line: heading.line, before: line, after: next });

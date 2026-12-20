@@ -210,6 +210,20 @@ body {
   font-size: 1.25em;
 }
 
+/* 标题自动编号（mdman.headingNumbering）：数字是 ProseMirror decoration 放在
+   data-heading-number 上的属性，由 ::before 画出来；文档内容与写回的 Markdown
+   都不含它。只命中最外层标题，与大纲 / 导出的「只编号顶层标题」同口径。 */
+.mle-content > h1[data-heading-number]::before,
+.mle-content > h2[data-heading-number]::before,
+.mle-content > h3[data-heading-number]::before,
+.mle-content > h4[data-heading-number]::before,
+.mle-content > h5[data-heading-number]::before,
+.mle-content > h6[data-heading-number]::before {
+  content: attr(data-heading-number);
+  margin-right: 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+
 /* 段距由 `mdman.paragraphSpacing` 经 --mle-para-gap 注入（applyTypography），
    没设时取默认 0.7em。列表内松段落、引用内段落也走这条规则，所以一份设置全同步。 */
 .mle-content p {
@@ -287,6 +301,32 @@ body {
   border: none;
   border-top: 1px solid var(--vscode-widget-border, #444);
   margin: 1.6em 0;
+}
+
+/* 分页符（自定义标记 `<!-- pagebreak -->`）：一条带文字的虚线，和普通分隔线区分开。 */
+.mle-content .mle-page-break {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  margin: 1.6em 0;
+  color: var(--vscode-descriptionForeground, #888);
+  font-size: 0.8em;
+  letter-spacing: 0.08em;
+  user-select: none;
+  cursor: default;
+}
+
+.mle-content .mle-page-break::before,
+.mle-content .mle-page-break::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--vscode-widget-border, #444);
+}
+
+.mle-content .mle-page-break.ProseMirror-selectednode {
+  outline: 2px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .mle-content img {

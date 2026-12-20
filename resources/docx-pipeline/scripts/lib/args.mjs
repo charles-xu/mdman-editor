@@ -35,7 +35,7 @@ export const CLI = {
     flag: [
       'toc', 'json', 'no-style', 'no-mermaid', 'no-furniture', 'no-update-fields',
       'keep-tmp', 'keep-md-toc', 'keep-mermaid-code', 'keep-meta-title',
-      'hr-as-line', 'no-center-cover-tables', 'no-first-h1-as-title',
+      'no-center-cover-tables', 'no-first-h1-as-title',
     ],
   },
   'make-reference.mjs': {

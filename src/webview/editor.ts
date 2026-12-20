@@ -23,6 +23,7 @@ import { Mermaid, configureMermaid } from './extensions/mermaid';
 export { editingMermaidCount } from './extensions/mermaid';
 import { LiveImage } from './extensions/image';
 import { PreservedHtml } from './extensions/preservedHtml';
+import { PageBreak } from './extensions/pageBreak';
 import { TaskListInput } from './extensions/taskListInput';
 import { FootnoteDef, FootnoteRef, FootnoteSyntax } from './extensions/footnotes';
 import { MermaidNormalize } from './extensions/mermaidNormalize';
@@ -36,15 +37,22 @@ import { createSlashMenu } from './slashMenu';
 import { createMathExtensions } from './extensions/math';
 import { attachLowlightRefresh, deferredLowlight } from './extensions/deferredLowlight';
 import { SearchHighlight } from './extensions/searchHighlight';
+import { HeadingNumbering } from './extensions/headingNumbering';
+import { AutoPair } from './extensions/autoPair';
 import { handleSourceKey } from './sourcePanelKeys';
 
 // 测试要断言「几张公式正开着源码面板」——那个计数在 math 模块里，而测试只 import
 // 这个入口（`dist/test/realEditor.js`）。与 `editingMermaidCount` 同样从这里转出去。
 export { editingMathCount } from './extensions/math';
+export { refreshHeadingNumbers } from './extensions/headingNumbering';
 
 export interface EditorSettings {
   mermaidTheme: string;
   mermaidLook: 'classic' | 'handDrawn' | 'neo';
+  /** 标题自动编号开关（mdman.headingNumbering）；缺省 = 不显示。 */
+  headingNumberingEnabled?: () => boolean;
+  /** 自动配对括号与引号开关（mdman.autoPair）；缺省 = 开启。 */
+  autoPairEnabled?: () => boolean;
 }
 
 export interface EditorCallbacks {
@@ -125,7 +133,16 @@ export function buildExtensions(
     // 预览；这一层把它归一成 mermaid 节点。
     MermaidNormalize,
     TableHeaderNormalize,
+    HeadingNumbering.configure({
+      enabled: settings.headingNumberingEnabled ?? (() => false),
+    }),
+    AutoPair.configure({
+      enabled: settings.autoPairEnabled ?? (() => true),
+    }),
     PreservedHtml,
+    // 分页符是自定义语法（Markdown 没有分页符）：独立一行的 `<!-- pagebreak -->`，
+    // 标准阅读器忽略它，导出 DOCX 时转成 Word 分页符。`---` 仍然是分隔线。
+    PageBreak,
     LiveImage,
     TableControls,
     Toc,

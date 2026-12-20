@@ -184,7 +184,6 @@ const state = (over = {}) => ({
     },
   ],
   lastTemplate: 'global:公司规范',
-  numbering: 'auto',
   templateFolder: 'D:/global-templates',
   projectTemplateFolder: 'D:/t',
   revision: 0,
@@ -212,12 +211,13 @@ const q = sel => document.querySelector(`.mle-dlg ${sel}`);
 const fieldOf = name => document.querySelector(`.mle-dlg [data-field="${name}"]`);
 const btn = text => Array.from(document.querySelectorAll('.mle-dlg-btn')).find(x => x.textContent === text);
 
-test('对话框只有三项：模板、章节自动编码、输出位置', () => {
+test('对话框只有两项：模板、输出位置（章节编号跟随文档开关，不再单独询问）', () => {
   const b = freshBridge();
-  dlg.openExportDialog(state({ numbering: 'off', lastTemplate: 'project:极简' }), b);
+  dlg.openExportDialog(state({ lastTemplate: 'project:极简' }), b);
   assert.ok(document.querySelector('.mle-dlg'), '对话框没渲染');
   assert.equal(fieldOf('template').value, 'project:极简', '没沿用上次模板');
-  assert.equal(fieldOf('numbering').checked, false, 'numbering=off 却没取消勾选');
+  assert.equal(fieldOf('numbering'), null, '章节自动编码复选框应已移除');
+  assert.equal(document.querySelector('.mle-dlg-check'), null, '不该再有勾选项');
   assert.equal(fieldOf('output').value, 'D:/out/规范v3.docx');
   // 版面（目录 / 页面 / 页边距）已按要求移除，它让对话框长得像设置页
   for (const gone of ['toc', 'tocDepth', 'page', 'margins']) {
@@ -226,25 +226,22 @@ test('对话框只有三项：模板、章节自动编码、输出位置', () =>
   assert.equal(document.querySelector('.mle-dlg-details'), null, '折叠区不该再出现');
   const labels = Array.from(document.querySelectorAll('.mle-dlg-field-label')).map(n => n.textContent);
   assert.deepEqual(labels, ['模板', '输出到'], `字段标题不对：${JSON.stringify(labels)}`);
-  assert.match(document.querySelector('.mle-dlg-check').textContent, /章节自动编码/);
   // 模板要能看出有没有页眉页脚，否则用户不知道为什么会丢家具
   const opts = Array.from(fieldOf('template').options).map(o => o.textContent);
   assert.match(opts.join('|'), /公司规范（全局 · 含页眉 \/ 页脚）/);
   assert.match(opts.join('|'), /极简（项目 · 仅字体版式）/);
 });
 
-test('复选框勾=带编号、不勾=不带，提交只交三个值', () => {
+test('提交只交模板与输出路径两个值', () => {
   const b = freshBridge();
-  dlg.openExportDialog(state({ numbering: 'off' }), b);
-  assert.equal(dlg.exportDialogValues().numbering, 'off');
-  fieldOf('numbering').checked = true;
+  dlg.openExportDialog(state(), b);
   fieldOf('template').value = 'global:公司规范';
   fieldOf('output').value = 'D:/x/y.docx';
   q('.mle-dlg-btn.is-primary').click();
   assert.equal(b.seen.length, 1);
   assert.deepEqual(b.seen[0], [
     'submit',
-    { templateKey: 'global:公司规范', numbering: 'auto', outputPath: 'D:/x/y.docx' },
+    { templateKey: 'global:公司规范', outputPath: 'D:/x/y.docx' },
   ]);
 });
 
@@ -276,7 +273,6 @@ test('普通刷新（revision 不变）保留用户已改的选择', () => {
   const b = freshBridge();
   dlg.openExportDialog(state(), b);
   fieldOf('template').value = 'global:公司规范';
-  fieldOf('numbering').checked = false;
   fieldOf('output').value = 'D:/keep/me.docx';
 
   b.seen.length = 0;
@@ -287,7 +283,6 @@ test('普通刷新（revision 不变）保留用户已改的选择', () => {
     state({ revision: 0, templates: [...state().templates, { key: 'global:X', name: 'X', scope: 'global', hasFurniture: false, furniture: [], profilePath: 'p' }] })
   );
   assert.equal(fieldOf('template').value, 'global:公司规范', '普通刷新丢了已选模板');
-  assert.equal(fieldOf('numbering').checked, false, '普通刷新改了用户的勾选');
   assert.equal(fieldOf('output').value, 'D:/keep/me.docx', '普通刷新丢了输出路径');
 });
 
@@ -479,7 +474,6 @@ test('返回把表单恢复成用户离开时的样子', () => {
   const b = freshBridge();
   dlg.openExportDialog(state(), b);
   fieldOf('template').value = 'project:极简';
-  fieldOf('numbering').checked = false;
   fieldOf('output').value = 'D:/drafts/temp.docx';
 
   dlg.updateExportDialog(state({ newTemplate: draft() }));
@@ -488,7 +482,6 @@ test('返回把表单恢复成用户离开时的样子', () => {
 
   assert.equal(dlg.exportDialogNewTemplateStep(), false, '返回后还在步骤里');
   assert.equal(fieldOf('template').value, 'project:极简', '返回丢了模板选择');
-  assert.equal(fieldOf('numbering').checked, false, '返回丢了勾选');
   assert.equal(fieldOf('output').value, 'D:/drafts/temp.docx', '返回丢了输出路径');
   assert.deepEqual(b.seen, [['newTemplateBack']], '返回没通知宿主');
 });
@@ -599,7 +592,6 @@ test('缺 pandoc 时不渲染表单，只给安装提示', () => {
   assert.equal(dlg.exportDialogBlocked(), true);
   assert.equal(fieldOf('template'), null, '不该出现模板选择器');
   assert.equal(fieldOf('output'), null, '不该出现输出路径');
-  assert.equal(fieldOf('numbering'), null, '不该出现章节编号勾选');
   const primary = document.querySelector('.mle-dlg-btn.is-primary');
   assert.notEqual(primary?.textContent, '导出', 'blocked 态不该有「导出」按钮');
   assert.equal(primary?.textContent, '知道了', '主按钮应是「知道了」');

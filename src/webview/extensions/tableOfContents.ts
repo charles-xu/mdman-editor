@@ -21,7 +21,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import { scrollBlockToCenter } from '../scrollBlockToCenter';
 import type { NodeViewRendererProps } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { slugify } from '../../extension/sync/headings';
+import { slugify } from '../../shared/headingNumbers';
 
 export interface HeadingEntry {
   level: number;

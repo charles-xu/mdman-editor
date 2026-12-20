@@ -52,8 +52,22 @@ export const Uri = {
 };
 
 export const window = {
-  tabGroups: { all: [], onDidChangeTabs: () => ({ dispose() {} }) },
+  tabGroups: {
+    all: [],
+    onDidChangeTabs: () => ({ dispose() {} }),
+    onDidChangeTabGroups: () => ({ dispose() {} }),
+  },
   activeTextEditor: undefined,
+  onDidChangeActiveTextEditor: () => ({ dispose() {} }),
+  createStatusBarItem: () => ({
+    text: '',
+    tooltip: '',
+    command: '',
+    name: '',
+    show() {},
+    hide() {},
+    dispose() {},
+  }),
   registerCommand: () => ({ dispose() {} }),
   showInformationMessage: () => Promise.resolve(undefined),
   showWarningMessage: () => Promise.resolve(undefined),

@@ -81,6 +81,14 @@ export const SLASH_ITEMS: SlashItem[] = [
     run: editor => editor.chain().focus().setHorizontalRule().run(),
   },
   {
+    id: 'pageBreak',
+    label: '分页符',
+    group: '块',
+    keywords: ['pagebreak', 'page', 'break', 'fenyefu'],
+    hint: '导出 DOCX 时另起一页',
+    run: editor => editor.chain().focus().insertContent({ type: 'pageBreak' }).run(),
+  },
+  {
     id: 'table',
     label: '表格',
     group: '块',
@@ -376,7 +384,7 @@ export function createSlashMenu(items: SlashItem[] = SLASH_ITEMS): Extension {
       return [
         new PMPlugin({
           props: {
-            handleKeyDown: (view, event) => {
+            handleKeyDown: (_view, event) => {
               if (!state.open) return false;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 const size = Math.min(state.items.length, 12);

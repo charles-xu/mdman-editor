@@ -24,9 +24,10 @@ import * as path from 'node:path';
 import {
   buildMd2DocxArgs, checkFurniture, compareCounts, defaultOutputPath,
   findSkillScripts, parseExportReport,
-  type ExportReport, type TemplateInfo,
+  type ExportReport,
 } from './docxCore';
 import { applyNumbering, numberedScratchPath } from './numbering';
+import { headingNumberingModeFor } from './headingNumberingState';
 import type { ExportBlocker } from '../shared/protocol';
 import type { DocxSettings, ExportChoices } from './docxShared';
 import { templateHasFurniture } from './docxTemplates';
@@ -122,7 +123,7 @@ export interface PerformExportOptions {
  */
 export async function performExport(options: PerformExportOptions): Promise<ExportOutcome> {
   const { document, settings, scriptsDir, choices, flush, report, onStart } = options;
-  const { template, numbering, output } = choices;
+  const { template, output } = choices;
   const outcome = (over: Partial<ExportOutcome>): ExportOutcome => ({
     ok: false,
     produced: false,
@@ -141,7 +142,9 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
     return outcome({ failure: message });
   }
 
-  const numbered = applyNumbering(document.getText(), numbering);
+  // 章节编号跟随「当前文档」的标题编号开关（工具栏按文件覆盖优先，其次设置），
+  // 在导出这一刻取，和编辑区 / 大纲看到的一致。
+  const numbered = applyNumbering(document.getText(), headingNumberingModeFor(document.uri));
   let exportSource = document.uri.fsPath;
   let scratch: string | null = null;
   if (numbered.changed) {
