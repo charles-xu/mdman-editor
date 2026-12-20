@@ -2,7 +2,7 @@
 #
 # 触发方式：
 #   1. push 到 master → 构建 + 测试 + 打包，vsix 作为 Actions 产物上传（不创建 Release）
-#   2. 打标签：git tag v0.9.6 && git push origin v0.9.6
+#   2. 打标签：git tag vX.Y.Z && git push <remote> vX.Y.Z（X.Y.Z 与 package.json 的 version 一致）
 #      → 校验标签与 package.json 版本一致 → 构建 + 测试 + 打包 → 创建 GitHub Release
 #        （自动生成更新说明，并把 <name>-<版本>.vsix 作为附件）
 #   3. 手动运行（Actions → Release → Run workflow）→ 只打包并上传 vsix 产物，不创建 Release
@@ -68,12 +68,7 @@ jobs:
       - name: 打包 VSIX
         run: npm run package
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.ver.outputs.vsix }}
-          path: ${{ steps.ver.outputs.vsix }}
-          if-no-files-found: error
-
+      # Release 先建：它是标签发布的主产物，不能因为下面 artifact 上传的网络抖动而被跳过。
       - name: 创建 GitHub Release
         if: github.ref_type == 'tag'
         shell: bash
@@ -82,6 +77,27 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" "${{ steps.ver.outputs.vsix }}" \
             --title "v${{ steps.ver.outputs.version }}" --generate-notes
+
+      # upload-artifact 偶发 ECONNRESET；失败重试一次。标签触发时 Release 已建好，
+      # artifact 只是附带产物，重试仍失败也不让整个任务变红。
+      - name: 上传 vsix 产物
+        id: upload
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: ${{ steps.ver.outputs.vsix }}
+          path: ${{ steps.ver.outputs.vsix }}
+          if-no-files-found: error
+
+      - name: 重试上传 vsix 产物
+        if: steps.upload.outcome == 'failure'
+        continue-on-error: ${{ github.ref_type == 'tag' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.ver.outputs.vsix }}
+          path: ${{ steps.ver.outputs.vsix }}
+          if-no-files-found: error
+          overwrite: true
 
       - name: 发布到 VS Marketplace（可选，需配置 VSCE_PAT）
         if: github.ref_type == 'tag' && env.VSCE_PAT != ''
