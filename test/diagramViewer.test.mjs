@@ -12,29 +12,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-const g = {
-  window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
-  SVGElement: dom.window.SVGElement, SVGSVGElement: dom.window.SVGSVGElement,
-  KeyboardEvent: dom.window.KeyboardEvent, MouseEvent: dom.window.MouseEvent,
-  WheelEvent: dom.window.WheelEvent, DOMParser: dom.window.DOMParser,
-  XMLSerializer: dom.window.XMLSerializer,
-  getComputedStyle: dom.window.getComputedStyle,
-  requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id),
-  getSelection: () => dom.window.getSelection(),
-};
-for (const [k, v] of Object.entries(g)) {
-  try { globalThis[k] = v; } catch { Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
-}
-// jsdom 没有布局：查看层会用 getBoundingClientRect 做锚点补偿。
-for (const proto of [dom.window.Element.prototype, dom.window.SVGElement.prototype]) {
-  if (!proto.getBoundingClientRect) {
-    proto.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 600, width: 800, height: 600 });
-  }
-}
+const dom = installDom();
 
 const { showDiagramViewer } = await import('../dist/test/diagramViewer.js');
 

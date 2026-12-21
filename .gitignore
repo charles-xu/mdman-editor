@@ -38,3 +38,6 @@ scripts/tmp/
 # 图片落盘的默认目录（mdman.imageFolder）。它装的是**用户文档的图**，不是本仓库的
 # 素材：早期探针在这里留过两张截图并误入库，已删除。这条规则防止再次混进来。
 assets/
+
+# 拼写词表是构建产物：scripts/build-spell.mjs 从 en-words.txt 生成，构建/测试前都会重建。
+resources/spell/words.min.json

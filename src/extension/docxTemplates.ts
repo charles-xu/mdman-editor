@@ -162,6 +162,10 @@ export async function createTemplateFromSource(
 
   await fs.promises.mkdir(folder, { recursive: true });
   const profileOut = path.join(folder, `${name}.style.json`);
+  const sidecarDir = path.join(folder, `${name}.page`);
+  // 覆盖同名模板时先清掉旧的 `.page/`：新源文档没有页眉页脚的话，
+  // 旧 sidecar 会残留，下一次导出拿旧家具去注入（或直接判成注入失败）。
+  await fs.promises.rm(sidecarDir, { recursive: true, force: true });
 
   const result = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: `正在从 DOCX 抽取模板「${name}」（${scope === 'global' ? '全局' : '项目'}）…` },
@@ -178,7 +182,8 @@ export async function createTemplateFromSource(
     };
   }
 
-  const hasFurniture = fs.existsSync(path.join(folder, `${name}.page`));
+  const hasFurniture = fs.existsSync(sidecarDir)
+    && fs.readdirSync(sidecarDir).some(f => /^(header|footer)\d*\.xml$/i.test(f));
   const template = readTemplates(settings).find(item => item.name === name) ?? null;
   return {
     template,
@@ -212,15 +217,5 @@ export async function removeTemplate(settings: DocxSettings, key: string): Promi
   void vscode.window.showInformationMessage(`模板「${target.name}」已删除。`);
 }
 
-
-/**
- * 这个模板**应该**带页眉页脚吗？用于区分「注入失败」与「本来就没有」。
- *
- * `.page` sidecar 目录是家具的实际载体（`hasFurniture` 就是在检测它）。没有它
- * 就等于「这份模板没有家具」，导出后 `pageFurniture: null` 是正确结果。
- */
-export function templateHasFurniture(template: TemplateInfo | null): boolean {
-  return template != null && template.hasFurniture === true;
-}
 
 export { parseTemplateKey };

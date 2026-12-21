@@ -110,7 +110,12 @@ export function extractPageFurniture(docxPath, opts = {}) {
     parts: collected.map((c) => ({ name: c.name, media: c.media.map((m) => m.file), watermark: c.watermark, bytes: c.xml.length })),
   };
 
-  if (opts.dir) {
+  // 没有页眉/页脚部件就**不落 sidecar 目录**：空壳 `.page/` 目录会被模板清单当成
+  // 「含页眉页脚」（docxCore.listTemplates 按目录是否存在判），导出时 md2docx 又因为
+  // parts 为空不注入、报告里 pageFurniture 是 null，checkFurniture 便把一份合法成品
+  // 判成「页眉页脚没有正确注入」——「用没有页眉页脚的 Word 建模板，导出永远失败」
+  // 就是这么来的。什么都不写，目录不存在，hasFurniture 才是真话。
+  if (opts.dir && collected.length > 0) {
     fs.mkdirSync(path.join(opts.dir, 'media'), { recursive: true });
     for (const c of collected) {
       fs.writeFileSync(path.join(opts.dir, c.name), c.xml);
@@ -127,7 +132,11 @@ export function extractPageFurniture(docxPath, opts = {}) {
 
 /** 注入到已生成的 docx（就地改写） */
 export function applyPageFurniture(docxPath, furniture, sidecarDir) {
-  if (!furniture || !furniture.parts || !furniture.parts.length) return { applied: false, reason: '档案里没有可注入的页眉页脚部件' };
+  const hasParts = !!(furniture && furniture.parts && furniture.parts.length);
+  const hasBackground = !!(furniture && furniture.background);
+  // 背景（<w:background> + displayBackgroundShape）记在档案 JSON 里，不依赖 sidecar，
+  // 所以「只有背景、没有页眉页脚」的模板同样要注入。
+  if (!hasParts && !hasBackground) return { applied: false, reason: '档案里没有可注入的页眉页脚部件' };
   const parts = readZip(fs.readFileSync(docxPath));
   let doc = parts.get('word/document.xml').toString('utf8');
   let ct = parts.get('[Content_Types].xml').toString('utf8');
@@ -136,13 +145,13 @@ export function applyPageFurniture(docxPath, furniture, sidecarDir) {
   let styles = parts.get('word/styles.xml').toString('utf8');
 
   const loaded = [];
-  for (const p of furniture.parts) {
+  for (const p of furniture.parts || []) {
     const xmlPath = path.join(sidecarDir, p.name);
     if (!fs.existsSync(xmlPath)) continue;
     const relsPath = xmlPath.replace(/\.xml$/, '.xml.rels');
     loaded.push({ name: p.name, xml: fs.readFileSync(xmlPath, 'utf8'), rels: fs.existsSync(relsPath) ? fs.readFileSync(relsPath, 'utf8') : null, media: p.media || [] });
   }
-  if (!loaded.length) return { applied: false, reason: 'sidecar 目录里找不到部件：' + sidecarDir };
+  if (!loaded.length && !hasBackground) return { applied: false, reason: 'sidecar 目录里找不到部件：' + sidecarDir };
 
   // 0) 先把页眉页脚引用的样式搬进目标 styles.xml（id 加 pf- 前缀防撞，basedOn/next/link 一起改）
   let stylesApplied = 0;
@@ -263,6 +272,6 @@ export function applyPageFurniture(docxPath, furniture, sidecarDir) {
     theme: themeApplied,
     sectPr: sectFixed,
     background: bgApplied,
-    watermark: furniture.parts.filter((p) => p.watermark).map((p) => p.name),
+    watermark: (furniture.parts || []).filter((p) => p.watermark).map((p) => p.name),
   };
 }

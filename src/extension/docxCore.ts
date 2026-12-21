@@ -14,6 +14,7 @@
  * existing workspace keeps working even after the extension update.
  */
 
+import * as fs from 'node:fs';
 import type { TemplateScope } from './templateLocations';
 
 export interface SkillLocation {
@@ -134,11 +135,22 @@ export function listTemplates(
     const profilePath = `${folder}/${entry}`;
     const pageDir = `${folder}/${name}.page`;
     const hasPage = fs.existsSync(pageDir);
+    // 目录存在 ≠ 有家具：早期版本给「无页眉页脚」的源文档也造了空壳 `.page/`
+    // （只写了个 theme1.xml），按目录存在判 hasFurniture 会让这类模板导出时被
+    // checkFurniture 判成「页眉页脚没注入」。所以要看目录里真的有 header/footer 部件。
+    let hasParts = false;
+    if (hasPage) {
+      try {
+        hasParts = fs.readdir(pageDir).some(f => /^(header|footer)\d*\.xml$/i.test(f));
+      } catch {
+        hasParts = false;
+      }
+    }
     templates.push({
       name,
       profilePath,
       pageDir: hasPage ? pageDir : null,
-      hasFurniture: hasPage,
+      hasFurniture: hasPage && hasParts,
       mtimeMs: fs.stat(profilePath).mtimeMs,
       scope,
     });
@@ -385,21 +397,72 @@ function countMapValues(map: Record<string, number> | undefined): number | undef
  * 两种情况下 ——「模板有家具却没注入」和「模板压根没家具」—— 区分它们只能看
  * 模板自己的 sidecar 目录在不在。`expectFurniture` 就是这件事的答案。
  */
-export function checkFurniture(report: ExportReport, templateChosen: boolean, expectFurniture = true): string[] {
+export interface FurnitureExpectation {
+  headers: boolean;
+  footers: boolean;
+  /** 是否应该把档案里的背景（<w:background>）注进成品。 */
+  background?: boolean;
+}
+
+/**
+ * 选中的模板**本来带什么**，供 checkFurniture 按带的东西逐个核对。
+ *
+ * 以档案的 pageFurniture 为准（md2docx 就是按它决定注不注）：
+ *   - 有 header 部件 → 要求成品有页眉；有 footer 部件 → 要求页脚；只有其中一个的模板
+ *     （很常见：只有页码页脚）不再因为「缺另一个」被判失败；
+ *   - 只有背景（<w:background>）→ 要求背景确实应用；
+ *   - 什么都没有 → false：报告里 pageFurniture 为 null 是正常结果。
+ * 档案读不出来但清单说有 sidecar 时，退回严格口径（宁可报，不可默默放过）。
+ */
+export function furnitureExpectation(template: TemplateInfo | null): boolean | FurnitureExpectation {
+  if (!template) return false;
+  let profile: { pageFurniture?: { parts?: { name?: string }[]; background?: string | null } } | null = null;
+  try {
+    profile = JSON.parse(fs.readFileSync(template.profilePath, 'utf8'));
+  } catch {
+    return template.hasFurniture;
+  }
+  const furniture = profile?.pageFurniture;
+  const parts = Array.isArray(furniture?.parts) ? furniture.parts : [];
+  const headers = parts.some(part => /^header/i.test(part?.name ?? ''));
+  const footers = parts.some(part => /^footer/i.test(part?.name ?? ''));
+  const background = !!furniture?.background;
+  if (headers || footers || background) return { headers, footers, background };
+  return false;
+}
+
+/**
+ * @param expect - 模板**本来**带什么：有页眉就要查到页眉，有页脚就要查到页脚。
+ *   `true` = 老的严格口径（两者都要），`false` = 没选模板/模板无装饰。
+ *   只带页眉（或只带页脚、只有背景）的模板不该因为「缺另一半」被判失败。
+ */
+export function checkFurniture(
+  report: ExportReport,
+  templateChosen: boolean,
+  expect: boolean | FurnitureExpectation = true
+): string[] {
   if (!templateChosen) return [];
+  const want: FurnitureExpectation =
+    typeof expect === 'object'
+      ? expect
+      : expect
+        ? { headers: true, footers: true }
+        : { headers: false, footers: false };
+  const wantsAny = want.headers || want.footers || !!want.background;
   const furniture = report.furniture;
   if (!furniture) {
     // 模板没有 .page sidecar：没有家具可注入，null 是正常结果，不是故障。
-    return expectFurniture ? ['导出报告里没有 pageFurniture 字段，无法确认页眉页脚是否注入'] : [];
+    return wantsAny ? ['导出报告里没有 pageFurniture 字段，无法确认页眉页脚是否注入'] : [];
   }
   if (furniture.applied !== true) {
-    return expectFurniture ? ['模板的页眉/页脚/背景没有注入到成品（pageFurniture.applied 非 true）'] : [];
+    return wantsAny ? ['模板的页眉/页脚/背景没有注入到成品（pageFurniture.applied 非 true）'] : [];
   }
 
   const problems: string[] = [];
-  if ((furniture.headers?.length ?? 0) === 0) problems.push('成品没有页眉部件');
-  if ((furniture.footers?.length ?? 0) === 0) problems.push('成品没有页脚部件');
-  if (furniture.sectPr === false) problems.push('成品 sectPr 没有挂上页眉页脚引用，Word 里不会显示');
+  if (want.headers && (furniture.headers?.length ?? 0) === 0) problems.push('成品没有页眉部件');
+  if (want.footers && (furniture.footers?.length ?? 0) === 0) problems.push('成品没有页脚部件');
+  if (want.background && furniture.background !== true) problems.push('成品没有应用模板背景');
+  if ((want.headers || want.footers) && furniture.sectPr === false) problems.push('成品 sectPr 没有挂上页眉页脚引用，Word 里不会显示');
   return problems;
 }
 

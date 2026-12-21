@@ -1,27 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body><div id="pm"></div></body></html>', {
-  pretendToBeVisual: true,
-});
-const g = {
-  window: dom.window,
-  document: dom.window.document,
-  navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement,
-  Element: dom.window.Element,
-  Node: dom.window.Node,
-  MouseEvent: dom.window.MouseEvent,
-  KeyboardEvent: dom.window.KeyboardEvent,
-};
-for (const [k, v] of Object.entries(g)) {
-  try {
-    globalThis[k] = v;
-  } catch {
-    Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-  }
-}
+const dom = installDom({ html: '<!doctype html><html><body><div id="pm"></div></body></html>' });
 
 const ctx = await import('../dist/test/contextMenu.js');
 const dlg = await import('../dist/test/exportDialog.js');

@@ -32,8 +32,3 @@ export function headingNumberingModeFor(uri?: vscode.Uri): 'off' | 'auto' {
     ? 'auto'
     : 'off';
 }
-
-/** 测试用：清空所有按文档覆盖值。 */
-export function resetHeadingNumberingOverrides(): void {
-  overrides.clear();
-}

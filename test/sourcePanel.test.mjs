@@ -14,12 +14,9 @@
  */
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-globalThis.window = dom.window;
-globalThis.document = dom.window.document;
-globalThis.HTMLElement = dom.window.HTMLElement;
+const dom = installDom();
 
 const { createSourcePanel, editingSourceCount } = await import('../dist/test/sourceEdit.js');
 

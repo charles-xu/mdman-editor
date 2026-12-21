@@ -10,21 +10,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', {
-  pretendToBeVisual: true,
-});
-const g = {
-  window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
-  KeyboardEvent: dom.window.KeyboardEvent, MouseEvent: dom.window.MouseEvent,
-  requestAnimationFrame: cb => setTimeout(cb, 0),
-  cancelAnimationFrame: id => clearTimeout(id),
-};
-for (const [k, v] of Object.entries(g)) {
-  try { globalThis[k] = v; } catch { Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
-}
+const dom = installDom();
 // jsdom reports a zero-size layout for every element; give the panel a size so
 // the clamping math has something to clamp against.
 dom.window.Element.prototype.getBoundingClientRect = function () {

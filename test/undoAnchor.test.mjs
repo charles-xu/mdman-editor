@@ -9,27 +9,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-const g = {
-  window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
-  Range: dom.window.Range, DOMParser: dom.window.DOMParser, MutationObserver: dom.window.MutationObserver,
-  XMLSerializer: dom.window.XMLSerializer, getComputedStyle: dom.window.getComputedStyle,
-  KeyboardEvent: dom.window.KeyboardEvent, MouseEvent: dom.window.MouseEvent,
-  requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id),
-  getSelection: () => dom.window.getSelection(),
-};
-for (const [k, v] of Object.entries(g)) {
-  try { globalThis[k] = v; } catch { Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
-}
-// jsdom 没有布局：ProseMirror 的 scrollIntoView 会调这些，缺了会**异步**抛错
-// （测试已结束时冒出来，看起来像测试框架的问题）。无条件覆盖，不依赖「原本有没有」。
-for (const proto of [dom.window.Element.prototype, dom.window.Node.prototype, dom.window.Text.prototype, dom.window.Range.prototype]) {
-  proto.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} });
-  proto.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
-}
+const dom = installDom();
 
 const { createEditor } = await import('../dist/test/realEditor.js');
 const { applyExternalContent } = await import('../dist/test/externalContent.js');

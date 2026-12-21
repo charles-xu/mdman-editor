@@ -537,7 +537,8 @@ if (!flagOn(opt, 'no-furniture') && style && style.profile) {
   try {
     const prof = JSON.parse(fs.readFileSync(style.profile, 'utf8'));
     const f = prof.pageFurniture;
-    if (f && f.parts && f.parts.length) {
+    // 没有页眉页脚、只有背景的模板也要注：背景记在档案 JSON 里，不靠 sidecar。
+    if (f && ((f.parts && f.parts.length) || f.background)) {
       const sidecar = path.join(path.dirname(path.resolve(style.profile)), f.dirBase || (path.basename(style.profile, '.style.json') + '.page'));
       furnitureResult = applyPageFurniture(out, f, sidecar);
     }

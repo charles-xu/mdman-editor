@@ -23,14 +23,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   buildMd2DocxArgs, checkFurniture, compareCounts, defaultOutputPath,
-  findSkillScripts, parseExportReport,
+  findSkillScripts, parseExportReport, furnitureExpectation,
   type ExportReport,
 } from './docxCore';
 import { applyNumbering, numberedScratchPath } from './numbering';
 import { headingNumberingModeFor } from './headingNumberingState';
 import type { ExportBlocker } from '../shared/protocol';
 import type { DocxSettings, ExportChoices } from './docxShared';
-import { templateHasFurniture } from './docxTemplates';
 import { runScript, type RunResult } from './docxRun';
 
 export async function flushAndSave(
@@ -213,10 +212,10 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
   }
 
   const furniture = parsed.furniture;
-  // 「该有家具吗」由模板自己答：有 .page sidecar（或家用提示里标了页眉/页脚/背景）
-  // 才期待注入。从一份干净 docx 建的模板没有 sidecar，报告里 pageFurniture 是 null，
-  // 以前会被判成「页眉页脚没有正确注入」——一个合法模板被当成坏成品。
-  const furnitureProblems = checkFurniture(parsed, template !== null, templateHasFurniture(template));
+  // 「该有家具吗」由模板自己答：读档案里的 pageFurniture —— **带什么就查什么**。
+  // 只带页眉（或只带页脚、只有背景）的模板不该因为「缺另一半」被判成注入失败；
+  // 没有任何家具的模板（报告里 pageFurniture 是 null）本来就是正常结果。
+  const furnitureProblems = checkFurniture(parsed, template !== null, furnitureExpectation(template));
   const lines = [
     template ? `模板「${template.name}」` : '默认模板',
     numbered.changed ? `编号 ${numbered.numbered} 个标题` : '未加编号',
