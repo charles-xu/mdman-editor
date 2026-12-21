@@ -12,36 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformZip } from './lib/zip.mjs';
-import { applyQuoteStyle, QUOTE_STYLE_IDS } from './lib/docx-style.mjs';
+import { applyQuoteStyle, QUOTE_STYLE_IDS, ensureRPr } from './lib/docx-style.mjs';
 import { parseArgs, strOpt, assertNoBare } from './lib/args.mjs';
-
-/**
- * 往 <w:style> 里补 <w:rPr>，**按 OOXML 规定的顺序插入**。
- *
- * CT_Style 的子元素顺序是：name → aliases → basedOn → next → link → autoRedefine →
- * hidden → uiPriority → semiHidden → unhideWhenUsed → qFormat → locked → personal →
- * personalCompose → personalReply → rsid → pPr → rPr → tblPr → trPr → tcPr → tblStylePr。
- *
- * 为什么不能直接拼到 </w:style> 前（曾经的写法）：表格样式里本来就有 tblPr 与
- * tblStylePr，追加 rPr 会让顺序变成 … → tblPr → tblStylePr → rPr。Word 不报错，
- * 只是**静默丢弃** rPr 之后的 tblPr —— 表现就是「导出的表格没有边框、也没有单元格边距」。
- * 这个 bug 存在了很久，2026-11-29 由用户「导出的文档没有了表格框图」发现。
- *
- * 插到 tblPr / trPr / tcPr / tblStylePr 中**最靠前**的那个之前；没有就插到
- * pPr 之后；再没有就追加到末尾（此时没有会被 rPr 遮挡的元素，顺序天然合法）。
- */
-function ensureRPr(blockXml, rPrXml) {
-  if (/<w:rPr>/.test(blockXml)) return blockXml.replace(/<w:rPr>/, rPrXml.replace(/<\/w:rPr>$/, ''));
-  const anchor = ['<w:tblPr>', '<w:trPr>', '<w:tcPr>', '<w:tblStylePr']
-    .map((tag) => blockXml.indexOf(tag))
-    .filter((i) => i >= 0)
-    .sort((a, b) => a - b)[0];
-  if (anchor !== undefined) return blockXml.slice(0, anchor) + rPrXml + blockXml.slice(anchor);
-  const pPr = blockXml.indexOf('</w:pPr>');
-  if (pPr >= 0) return blockXml.slice(0, pPr + 8) + rPrXml + blockXml.slice(pPr + 8);
-  return blockXml.replace(/<\/w:style>/, rPrXml + '</w:style>');
-}
-
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);

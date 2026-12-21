@@ -26,17 +26,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-for (const key of ['window', 'document', 'DOMParser', 'Node', 'Element', 'HTMLElement']) {
-  const value = key === 'window' ? dom.window : dom.window[key];
-  try {
-    globalThis[key] = value;
-  } catch {
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  }
-}
+const dom = installDom();
 
 const { dropTableSliceContext } = await import('../dist/test/realEditor.js');
 

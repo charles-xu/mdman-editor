@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   skillCandidates, findSkillScripts, validateTemplateName, listTemplates,
   buildExtractStyleArgs, buildMd2DocxArgs, parseExportReport, compareCounts, defaultOutputPath,
-  checkFurniture, templateKey, parseTemplateKey, mergeTemplateLibraries,
+  checkFurniture, templateKey, parseTemplateKey, mergeTemplateLibraries, furnitureExpectation,
 } from '../dist/test/docxCore.js';
 import {
   globalTemplateFolder, projectTemplateFolder, shadowedTemplateNames,
@@ -55,11 +58,13 @@ test('模板名拒绝路径穿越', () => {
 });
 
 const folder = '/ws/.mdman/templates';
-const makeFs = (files, dirs = []) => ({
+const makeFs = (files, dirs = [], dirEntries = {}) => ({
   // 目录必须精确匹配：用 startsWith 的话，把模板目录本身放进 dirs 后
   // 任何 `<目录>/<名字>.page` 都会被误判为存在，sidecar 检测就测不出东西了。
-  existsSync: p => files.some(f => p === f || p.startsWith(f + '/')) || dirs.some(d => p === d),
-  readdir: () => files.map(f => f.split('/').pop()),
+  existsSync: p => files.some(f => p === f || p.startsWith(f + '/')) || dirs.some(d => p === d) || (p in dirEntries),
+  // 目录内容按 explicit 的 dirEntries 优先，否则从 files 推。listTemplates 对
+  // `.page/` 是看里面有没有 header/footer 部件，不再是“目录存在就算有家具”。
+  readdir: p => dirEntries[p] ?? files.filter(f => f.startsWith(p + '/')).map(f => f.slice(p.length + 1)),
   stat: () => ({ mtimeMs: 1 }),
 });
 
@@ -67,14 +72,22 @@ test('模板清单识别 style.json 与 .page sidecar', () => {
   const files = [
     `${folder}/公司规范.style.json`,
     `${folder}/无装饰.style.json`,
+    `${folder}/旧空壳.style.json`,
     `${folder}/README.md`,
   ];
   // 模板目录本身必须算“存在”，否则 listTemplates 一上来就返回空。
-  const list = listTemplates(folder, makeFs(files, [folder, `${folder}/公司规范.page`]));
-  assert.deepEqual(list.map(t => t.name), ['公司规范', '无装饰']);
-  assert.equal(list[0].hasFurniture, true);
-  assert.equal(list[1].hasFurniture, false, '没有 sidecar 就没有页眉页脚，必须如实报出');
-  assert.equal(list[1].pageDir, null);
+  const list = listTemplates(folder, makeFs(files, [folder, `${folder}/公司规范.page`, `${folder}/旧空壳.page`], {
+    [`${folder}/公司规范.page`]: ['header1.xml', 'footer1.xml', 'styles.snippet.xml'],
+    // 旧版本给无页眉页脚的源文档也造的空壳 sidecar（只有 theme1.xml/media）
+    [`${folder}/旧空壳.page`]: ['theme1.xml', 'media'],
+  }));
+  assert.deepEqual(list.map(t => t.name), ['公司规范', '旧空壳', '无装饰']);
+  const byName = Object.fromEntries(list.map(t => [t.name, t]));
+  assert.equal(byName['公司规范'].hasFurniture, true);
+  assert.equal(byName['无装饰'].hasFurniture, false, '没有 sidecar 就没有页眉页脚，必须如实报出');
+  assert.equal(byName['无装饰'].pageDir, null);
+  assert.equal(byName['旧空壳'].hasFurniture, false, '空壳 .page 目录里没有 header/footer 部件，不算有家具');
+  assert.equal(byName['旧空壳'].pageDir, `${folder}/旧空壳.page`, '目录还在（删除模板时要连它一起清）');
 });
 
 test('目录不存在时返回空清单而不是抛错', () => {
@@ -295,6 +308,65 @@ test('页眉页脚背景注入检查', () => {
     [],
     '同上：没有 sidecar 时 applied 非 true 也不该报',
   );
+
+  // 只带页眉（没有页脚）的模板：模板本来就没页脚，成品没有页脚是正常结果。
+  const headerOnly = { ...report, furniture: { applied: true, headers: ['header1.xml'], footers: [], sectPr: true } };
+  assert.deepEqual(
+    checkFurniture(headerOnly, true, { headers: true, footers: false }),
+    [],
+    '只带页眉的模板不该因为成品缺页脚被判失败',
+  );
+  assert.ok(
+    checkFurniture(headerOnly, true, { headers: true, footers: true }).some(p => p.includes('页脚')),
+    '模板本来就有页脚时，成品没有页脚仍要报',
+  );
+  // 只有页码页脚（无页眉）的模板，同理。
+  const footerOnly = { ...report, furniture: { applied: true, headers: [], footers: ['footer1.xml'], sectPr: true } };
+  assert.deepEqual(checkFurniture(footerOnly, true, { headers: false, footers: true }), []);
+
+  // 只有背景的模板：要求背景真的应用。
+  const bgOnly = { ...report, furniture: { applied: true, headers: [], footers: [], background: true, sectPr: false } };
+  assert.deepEqual(checkFurniture(bgOnly, true, { headers: false, footers: false, background: true }), []);
+  assert.ok(
+    checkFurniture({ ...bgOnly, furniture: { ...bgOnly.furniture, background: false } }, true, { headers: false, footers: false, background: true })
+      .some(p => p.includes('背景')),
+  );
+});
+
+test('模板期望：按档案 pageFurniture 带什么查什么', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-expect-'));
+  const write = (name, furniture) => {
+    const profilePath = path.join(dir, `${name}.style.json`);
+    fs.writeFileSync(profilePath, JSON.stringify({ pageFurniture: furniture }));
+    return { name, profilePath, pageDir: null, hasFurniture: !!furniture?.parts?.length, mtimeMs: 1, scope: 'project' };
+  };
+  try {
+    assert.equal(furnitureExpectation(null), false, '没选模板 = 不期待');
+    assert.equal(furnitureExpectation(write('plain', { parts: [] })), false, '无页眉页脚 = 不期待');
+    assert.deepEqual(
+      furnitureExpectation(write('h', { parts: [{ name: 'header2.xml' }] })),
+      { headers: true, footers: false, background: false },
+      '只带页眉的模板只能要求页眉',
+    );
+    assert.deepEqual(
+      furnitureExpectation(write('f', { parts: [{ name: 'footer1.xml' }] })),
+      { headers: false, footers: true, background: false },
+      '只带页脚的模板只能要求页脚',
+    );
+    assert.deepEqual(
+      furnitureExpectation(write('hf', { parts: [{ name: 'header1.xml' }, { name: 'footer1.xml' }] })),
+      { headers: true, footers: true, background: false },
+    );
+    assert.deepEqual(
+      furnitureExpectation(write('bg', { parts: [], background: '<w:background w:color="FFFFFF"/>' })),
+      { headers: false, footers: false, background: true },
+      '只有背景也要期待背景',
+    );
+    const corrupt = { name: 'x', profilePath: path.join(dir, 'nope.style.json'), pageDir: null, hasFurniture: true, mtimeMs: 1, scope: 'project' };
+    assert.equal(furnitureExpectation(corrupt), true, '档案读不出来但清单说有 sidecar：退回严格口径');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('默认输出路径与源同名同目录', () => {

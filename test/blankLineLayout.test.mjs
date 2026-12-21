@@ -20,31 +20,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-for (const [name, value] of Object.entries({
-  window: dom.window,
-  document: dom.window.document,
-  navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement,
-  Element: dom.window.Element,
-  Node: dom.window.Node,
-  Range: dom.window.Range,
-  DOMParser: dom.window.DOMParser,
-  MutationObserver: dom.window.MutationObserver,
-  XMLSerializer: dom.window.XMLSerializer,
-  getComputedStyle: dom.window.getComputedStyle,
-  requestAnimationFrame: cb => setTimeout(cb, 0),
-  cancelAnimationFrame: id => clearTimeout(id),
-  getSelection: () => dom.window.getSelection(),
-})) {
-  try {
-    globalThis[name] = value;
-  } catch {
-    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
-  }
-}
+const dom = installDom();
 
 const { createHarnessEditor } = await import('../dist/test/roundtripHarness.js');
 const {

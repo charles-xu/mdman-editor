@@ -27,10 +27,9 @@ if (!flagOn(opt, 'no-furniture')) {
       : null;
   const f = extractPageFurniture(path.resolve(src), dir ? { dir } : {});
   p.pageFurniture = f;
-  if (dir) {
-    p.pageFurniture.dirBase = path.basename(dir);
-    p.pageFurniture.dir = undefined;
-  }
+  // dirBase 只在真的落了 sidecar 时才有：没页眉页脚的源文档不造空壳 `.page/`，
+  // 否则模板清单会把空目录当成「含页眉页脚」（见 page-furniture.mjs 的注释）。
+  p.pageFurniture.dir = undefined;
 }
 
 const json = JSON.stringify(p, null, 2);

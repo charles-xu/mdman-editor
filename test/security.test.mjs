@@ -9,18 +9,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-const g = {
-  window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
-  DOMParser: dom.window.DOMParser, XMLSerializer: dom.window.XMLSerializer,
-  requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id),
-};
-for (const [k, v] of Object.entries(g)) {
-  try { globalThis[k] = v; } catch { Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
-}
+const dom = installDom();
 
 const { sanitizeSvg } = await import('../dist/test/svgSanitize.js');
 const { sanitizeName, hasImageExtension } = await import('../dist/test/imageNames.js');

@@ -8,21 +8,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
+import { installDom } from './fixtures/jsdom.mjs';
 import { readFileSync } from 'node:fs';
 
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-const g = {
-  window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
-  Range: dom.window.Range, DOMParser: dom.window.DOMParser, MutationObserver: dom.window.MutationObserver,
-  XMLSerializer: dom.window.XMLSerializer, getComputedStyle: dom.window.getComputedStyle,
-  KeyboardEvent: dom.window.KeyboardEvent, requestAnimationFrame: cb => setTimeout(cb, 0),
-  cancelAnimationFrame: id => clearTimeout(id), getSelection: () => dom.window.getSelection(),
-};
-for (const [k, v] of Object.entries(g)) {
-  try { globalThis[k] = v; } catch { Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
-}
+const dom = installDom();
 
 const { misspelled, suggest, misspellingAt, replaceMisspelling, dispatchSpellRefresh, setUserWords,
   DEFAULT_SPELL_STATE, installDictionary, spellEnabled } =

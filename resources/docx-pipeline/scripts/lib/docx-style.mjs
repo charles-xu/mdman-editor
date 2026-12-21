@@ -23,7 +23,7 @@ const R = (s, f = '') => new RegExp(s, f);
  * 插到 tblPr / trPr / tcPr / tblStylePr 中**最靠前**的那个之前；没有就插到
  * pPr 之后；再没有就追加到末尾（此时没有会被 rPr 遮挡的元素，顺序天然合法）。
  */
-function ensureRPr(blockXml, rPrXml) {
+export function ensureRPr(blockXml, rPrXml) {
   if (/<w:rPr>/.test(blockXml)) return blockXml.replace(/<w:rPr>/, rPrXml.replace(/<\/w:rPr>$/, ''));
   const anchor = ['<w:tblPr>', '<w:trPr>', '<w:tcPr>', '<w:tblStylePr']
     .map((tag) => blockXml.indexOf(tag))
