@@ -74,7 +74,12 @@ export function createZoomController(options: ZoomControllerOptions): ZoomContro
     const hostRect = host.getBoundingClientRect();
     if (hostRect.height <= 0) return null;
     const centerY = hostRect.top + hostRect.height / 2;
-    const centerX = hostRect.left + Math.min(hostRect.width, 820) / 2;
+    // 取内容根的实际中心：默认是 820 窄栏（居中，中心 = 宿主中心），平铺模式下
+    // 正文撑满宽度，仍是内容根自己的中心。写死 820 会让平铺时偏到左半边。
+    const contentRect = (editor.view.dom as HTMLElement).getBoundingClientRect();
+    const centerX = contentRect.width > 0
+      ? contentRect.left + contentRect.width / 2
+      : hostRect.left + Math.min(hostRect.width, 820) / 2;
     let pos: number | null = null;
     try {
       pos = editor.view.posAtCoords({ left: centerX, top: centerY })?.pos ?? null;

@@ -212,3 +212,41 @@ test('mermaid 源码里：单击延迟开、双击取消（不能互相抢）', 
   const md = source.slice(source.indexOf('const onPreviewMouseDown'), source.indexOf('const onDone'));
   assert.doesNotMatch(md, /event\.preventDefault\(\)/, 'mousedown 里的 preventDefault 会杀掉 dblclick');
 });
+
+/**
+ * 顶部居中工具条：编辑 / 复制 / 删除 / 退出 排成一排（用户要求「放最上面两角
+ * 感觉操作不方便」，改成居中一排）。
+ */
+test('工具条：按钮按 编辑 → 复制 → 删除 → 退出 的顺序排在 .mle-diagram-chrome 里', () => {
+  const host = document.createElement('div');
+  host.className = 'mle-host';
+  document.body.appendChild(host);
+  const source = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  source.setAttribute('viewBox', '0 0 400 200');
+  source.setAttribute('width', '400');
+  source.setAttribute('height', '200');
+  showDiagramViewer(source, { onDelete: () => {}, onEdit: () => {} });
+  const chrome = document.querySelector('.mle-diagram-viewer .mle-diagram-chrome');
+  assert.ok(chrome, '缺少居中工具条');
+  const labels = [...chrome.querySelectorAll('button')].map(b => b.textContent);
+  assert.deepEqual(labels, ['编辑', '复制', '删除', '退出'], `按钮顺序不对：${labels.join(' / ')}`);
+  cleanup();
+});
+
+test('工具条：编辑按钮退出查看层并触发 onEdit（回到源码编辑态）', () => {
+  const host = document.createElement('div');
+  host.className = 'mle-host';
+  document.body.appendChild(host);
+  const source = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  source.setAttribute('viewBox', '0 0 400 200');
+  let edited = 0;
+  showDiagramViewer(source, { onEdit: () => { edited += 1; } });
+  const edit = document.querySelector('.mle-diagram-viewer .mle-diagram-edit');
+  assert.ok(edit, '缺少编辑按钮');
+  edit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+  assert.ok(document.querySelector('.mle-diagram-viewer'), 'mousedown 不应提前关掉查看层');
+  edit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  assert.equal(edited, 1, 'onEdit 没被调用');
+  assert.ok(!document.querySelector('.mle-diagram-viewer'), '点编辑后查看层应关闭');
+  cleanup();
+});

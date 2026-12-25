@@ -59,6 +59,27 @@ body {
   min-height: 60vh;
 }
 
+/*
+ * 平铺显示（工具栏「平铺」按钮，默认关）：与上面默认的 820px 居中窄栏相对，
+ * 类似 Word 的「Web 版式视图」——正文撑满滚动容器的可用宽度，左右只留 16px
+ * 呼吸边距（不让文字贴边/贴滚动条）。表格、图片、Mermaid 图随正文一起变宽；
+ * 纵向排版（段距、行高、字体）完全不变。
+ *
+ * 类由 fillWidth.ts 的 `applyFillWidth` 切换；16px 与那里的 FILL_WIDTH_PAD
+ * 是同一个数（`test/fillWidth.test.mjs` 断言两者一致）。选择器带 `.mle-host`
+ * 比基础规则更具体，不需要 `!important` 也能赢。
+ */
+.mle-host.is-fill-width {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.mle-host.is-fill-width .mle-content {
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+}
+
 .mle-banner {
   padding: 0.4rem 0.8rem;
   background: var(--vscode-inputValidation-errorBackground, #5a1d1d);
@@ -951,41 +972,75 @@ body {
   white-space: nowrap;
 }
 
-.mle-diagram-close {
+/*
+ * 查看层顶部**居中**的工具条：编辑 / 复制 / 删除 / 退出 排成一排。
+ *
+ * 原来「删除图表」「×」分别钉在左上角、右上角两个对角——看图的视线在正中，
+ * 按钮却在屏幕两头，操作要满屏找（用户反馈「放最上面两角，感觉操作不是很方便」）。
+ * 收成居中一条后按钮紧挨视线落点；危险动作（删除）用红色区分，退出带左分隔线
+ * 并放最右，避免误点。
+ */
+.mle-diagram-chrome {
   position: fixed;
   top: 14px;
-  right: 18px;
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 6px;
-  background: var(--vscode-editorWidget-background, rgba(0, 0, 0, 0.6));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background, rgba(0, 0, 0, 0.7));
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  font-family: var(--vscode-font-family);
+}
+
+.mle-diagram-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
   color: var(--vscode-foreground, #ddd);
-  font-size: 20px;
+  font-family: inherit;
+  font-size: 12px;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.mle-diagram-close:hover {
+.mle-diagram-btn:hover:not(:disabled) {
   background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.15));
 }
 
-.mle-diagram-delete {
-  position: fixed;
-  top: 14px;
-  left: 18px;
-  padding: 6px 12px;
-  border: 1px solid var(--vscode-errorForeground, #f48771);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--vscode-errorForeground, #f48771);
-  font-family: var(--vscode-font-family);
-  font-size: 12px;
-  cursor: pointer;
+.mle-diagram-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
 }
 
-.mle-diagram-delete:hover {
+.mle-diagram-btn:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
+}
+
+/* 删除：危险色（与源码面板里的「删除图表」同一套语义）。 */
+.mle-diagram-btn.mle-diagram-delete {
+  color: var(--vscode-errorForeground, #f48771);
+  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent);
+}
+
+.mle-diagram-btn.mle-diagram-delete:hover:not(:disabled) {
   background: var(--vscode-inputValidation-errorBackground, rgba(244, 135, 113, 0.15));
+}
+
+/* 退出：与前面动作之间加一条竖分隔线，视觉上收尾，也不易误点到删除。 */
+.mle-diagram-btn.mle-diagram-close {
+  margin-left: 4px;
+  padding-left: 14px;
+  border-left: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
+  border-radius: 0 5px 5px 0;
 }
 
 .mle-mermaid-wrap.is-editing {

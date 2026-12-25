@@ -478,6 +478,11 @@ export const Mermaid = Node.create<MermaidOptions>({
         openTimer = window.setTimeout(() => {
           openTimer = undefined;
           showDiagramViewer(source, {
+            // 编辑：退出放大层，回到这张图的源码编辑态（与双击图同一目的地）。
+            onEdit: () => {
+              setMode(true);
+              schedule();
+            },
             onDelete: () => {
               // Resolve the node at CLICK time. `pos` was captured when the
               // viewer opened, and anything the user did in the meantime (or an

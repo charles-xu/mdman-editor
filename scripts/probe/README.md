@@ -37,6 +37,8 @@
 | [`find-in-mermaid.mjs`](find-in-mermaid.mjs) | `node scripts/probe/find-in-mermaid.mjs` | 搜 mermaid 源码里的词计数命中、源码区被临时露出、高亮元素有可见高度、图上有命中边框；露出时行号仍在源码左侧（源码区是两栏网格，不是 `block`）、清空后源码收回且装饰清零 |
 | [`paste-table-header.mjs`](paste-table-header.mjs) | `node scripts/probe/paste-table-header.mjs` | 光标在现有表格内粘贴表格时，每个表格必须**恰好一个表头行且在首行**，且粘贴的表格真的多出来（防「一个表格两个表头、第二个表头在表格内部」）；覆盖 15 种剪贴板形状 |
 | [`search-edit-keeps-panel.mjs`](search-edit-keeps-panel.mjs) | `node scripts/probe/search-edit-keeps-panel.mjs` | 查找命中把 mermaid 源码露出来后，在源码里改掉命中的词：源码区**仍然可见**、光标仍在源码里、刚改的内容还在；按 Esc 之后才收回 |
+| [`fill-width.mjs`](fill-width.mjs) | `node scripts/probe/fill-width.mjs` | 默认关时正文是 820px 居中窄栏（两侧 >16 留白）；点工具栏「平铺」后宿主 padding 16、内容根宽 = 宿主宽 − 32 且靠左（gapL/gapR = 16）、表格宽 > 820、状态写入 state；再点回到 820 居中 |
+| [`diagram-toolbar.mjs`](diagram-toolbar.mjs) | `node scripts/probe/diagram-toolbar.mjs` | 查看层顶部居中工具条按 编辑→复制→删除→退出 排成一排（top=14、水平中心=窗口中心）；CDP 真实点击「复制」终态「已复制」（PNG 路径成功）；「编辑」关闭查看层并进入源码编辑态；「退出」只关层不进编辑态 |
 | [`mermaid-line-numbers.mjs`](mermaid-line-numbers.mjs) | `node scripts/probe/mermaid-line-numbers.mjs` | 展开源码后行号个数 = 源码行数且从 1 连续；**每个行号数字的竖直位置与它那一行源码一致（偏差 ≤ 1px）**；工具条横跨面板并独占两栏上方（分栏不会把它挤成一栏）；行号不参与文本选择；回车增行后行号跟着加一个 |
 
 `viewport-sync.mjs` 补的是宿主 smoke 测不到的那一段：桩里的 `postMessage` 是被直接
