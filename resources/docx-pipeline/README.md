@@ -1,6 +1,6 @@
 # resources/docx-pipeline —— 内置 DOCX 导出管线
 
-Markdown → Word 的脚本与资产，随扩展打包，**无需任何外部安装**（除 pandoc 与 Chrome/Edge）。
+Markdown ↔ Word 双向转换的脚本与资产，随扩展打包，**无需任何外部安装**（除 pandoc 与 Chrome/Edge）。
 
 ## 它是什么
 
@@ -12,7 +12,12 @@ Markdown → Word 的脚本与资产，随扩展打包，**无需任何外部安
 
 | 路径 | 职责 |
 |---|---|
-| `scripts/md2docx.mjs` | 主入口：抽 front matter → mermaid 渲染 → pandoc → 页眉页脚 → 自检 |
+| `scripts/md2docx.mjs` | 导出主入口：抽 front matter → mermaid 渲染 → pandoc → 页眉页脚 → 自检 |
+| `scripts/docx2md.mjs` | 导入主入口（与 md2docx 成对）：修标题结构 → pandoc → 后处理 → 结构自检/保真校验 |
+| `scripts/patch-document-xml.mjs` | docx2md 第 1 步：大纲级别/自动编号标题修成 Heading，保留分页符哨兵 |
+| `scripts/normalize.lua` | docx2md 的 pandoc 过滤器：标题编号、图片属性清理、空 Div |
+| `scripts/postprocess.mjs` | docx2md 第 3 步：图片重命名与图题、表格/列表/交叉引用/ASCII 图整理 |
+| `scripts/lint.mjs` / `fix-numbering.mjs` / `verify.mjs` | docx2md 的结构自检、编号体检、逐段保真校验 |
 | `scripts/render-mermaid.mjs` | mermaid 块 → PNG（本地 Chrome/Edge 无头渲染，解析像素级质检） |
 | `scripts/build-reference.mjs` | style 档案 → reference.docx |
 | `scripts/extract-style.mjs` | 从用户 DOCX 抽取 style 档案 |

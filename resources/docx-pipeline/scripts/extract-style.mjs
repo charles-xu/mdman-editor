@@ -10,12 +10,24 @@ import path from 'node:path';
 import { extractProfile } from './lib/docx-style.mjs';
 import { extractPageFurniture } from './lib/page-furniture.mjs';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
+import { readZip, diagnoseUnreadableDocx } from './lib/zip.mjs';
 
 const { pos, opt, bare } = parseArgs(process.argv.slice(2), 'extract-style.mjs');
 assertNoBare(bare, 'extract-style.mjs');
 const src = pos[0];
 if (!src || !fs.existsSync(src)) { console.error('用法: node extract-style.mjs <src.docx> [-o 档案.style.json]'); process.exit(2); }
 
+// 先预检一遍能否读取（加密/IRM/旧 .doc），给中文原因而不是解压异常堆栈。
+{
+  const buf = fs.readFileSync(src);
+  try {
+    readZip(buf);
+  } catch (error) {
+    const hint = diagnoseUnreadableDocx(buf);
+    console.error(`无法从 DOCX 抽取风格档案：${hint ? hint.message : (error && error.message) || String(error)}`);
+    process.exit(3);
+  }
+}
 const p = extractProfile(path.resolve(src), { name: strOpt(opt, 'name', undefined) });
 
 if (!flagOn(opt, 'no-furniture')) {

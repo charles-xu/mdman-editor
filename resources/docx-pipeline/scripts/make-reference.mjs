@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformZip } from './lib/zip.mjs';
-import { applyQuoteStyle, QUOTE_STYLE_IDS, ensureRPr } from './lib/docx-style.mjs';
+import { applyQuoteStyle, QUOTE_STYLE_IDS, ensureRPr, footnoteSizeOf } from './lib/docx-style.mjs';
 import { parseArgs, strOpt, assertNoBare } from './lib/args.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +55,12 @@ transformZip(out, out, (parts) => {
   });
 
   // 2) 逐个样式：标题用黑体、黑色、去自动编号；其余补 eastAsia 字体
+  //
+  // 脚注字号由**模板当前的正文默认字号**推导（小一档，见 footnoteSizeOf），
+  // 不写死数字：`--size` 改了或 pandoc 默认模板改了，脚注都跟着走。
+  // 放在这里取是因为上面第 1 步已经把 `--size` 写进 docDefaults 了。
+  const baseSize = Number((styles.match(/<w:docDefaults>[\s\S]*?<w:sz w:val="(\d+)"/) || [])[1]) || 24;
+  const FOOT_SIZE = footnoteSizeOf(baseSize);
   styles = styles.replace(/<w:style [^>]*>[\s\S]*?<\/w:style>/g, (block) => {
     const name = (block.match(/<w:name w:val="([^"]+)"/) || [])[1] || '';
     const isHead = /^(heading|标题)\s*[1-9]$/i.test(name);
@@ -67,6 +73,21 @@ transformZip(out, out, (parts) => {
     // 排在后面，rPr 插到它们后面会被 Word 静默丢弃。按 OOXML 顺序插，见 ensureRPr。
     else b = ensureRPr(b, `<w:rPr>${rf}</w:rPr>`);
     stat.fontsSet++;
+
+    // 脚注样式（FootnoteText / Footnote Block Text / 脚注文本…）：显式写小一档字号。
+    const styleId = (block.match(/w:styleId="([^"]+)"/) || [])[1] || '';
+    const isFootnote =
+      /^(?:footnote text|footnote block text|脚注文本|脚注文本块)$/i.test(name) ||
+      /^Footnote(?:Block)?Text$/i.test(styleId);
+    if (isFootnote) {
+      const szPair = `<w:sz w:val="${FOOT_SIZE}"/><w:szCs w:val="${FOOT_SIZE}"/>`;
+      if (/<w:sz\s[^>]*\/>/.test(b)) {
+        b = b.replace(/<w:sz\s[^>]*\/>/, `<w:sz w:val="${FOOT_SIZE}"/>`);
+      } else if (/<w:rPr>/.test(b)) {
+        b = b.replace(/<\/w:rPr>/, `${szPair}</w:rPr>`);
+      }
+      if (/<w:szCs\s[^>]*\/>/.test(b)) b = b.replace(/<w:szCs\s[^>]*\/>/, `<w:szCs w:val="${FOOT_SIZE}"/>`);
+    }
 
     if (isHead) {
       stat.headingStyles++;

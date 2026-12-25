@@ -1,5 +1,5 @@
 /**
- * The DOCX export pipeline, with no UI in it.
+ * The DOCX export pipeline + shared DOCX prerequisites (export/import), with no UI in it.
  *
  * Split out of `docxCommands.ts`, which had grown a single 535-line
  * `registerDocxCommands` holding the pipeline, the template library store and
@@ -56,17 +56,17 @@ export function scriptsDirFor(settings: DocxSettings): string | null {
 }
 
 /**
- * Why export cannot run, or null. Silent (no modal): the dialog replaces its
- * whole form with this, because a selectable form whose submit button lies is
- * worse than an install prompt.
+ * Why DOCX features (export/import) cannot run, or null. Silent (no modal):
+ * the export dialog replaces its whole form with this, because a selectable
+ * form whose submit button lies is worse than an install prompt.
  */
-export async function exportBlocker(settings: DocxSettings): Promise<ExportBlocker | null> {
+export async function docxBlocker(settings: DocxSettings): Promise<ExportBlocker | null> {
   if (!scriptsDirFor(settings)) {
     return {
       kind: 'skill',
       title: '内置 docx 管线缺失',
       detail:
-        '导出脚本应该随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展，或用下方设置指到自定义的脚本目录。',
+        'DOCX 双向转换脚本应该随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展，或用下方设置指到自定义的脚本目录。',
       setting: 'mdman.docx.skillPath',
     };
   }
@@ -74,7 +74,7 @@ export async function exportBlocker(settings: DocxSettings): Promise<ExportBlock
     return {
       kind: 'pandoc',
       title: '未安装 pandoc 3.x',
-      detail: 'pandoc 是生成 Word 的唯一可靠通道，PATH 里找不到它就无法导出。',
+      detail: 'pandoc 是 Word 与 Markdown 互转的唯一可靠通道，PATH 里找不到它就无法导出或导入 DOCX。',
       command: 'winget install --id JohnMacFarlane.Pandoc',
       url: 'https://pandoc.org/installing.html',
     };

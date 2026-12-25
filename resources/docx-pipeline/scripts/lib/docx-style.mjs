@@ -35,6 +35,18 @@ export function ensureRPr(blockXml, rPrXml) {
   return blockXml.replace(/<\/w:style>/, rPrXml + '</w:style>');
 }
 
+/**
+ * 脚注字号：按 Word 惯例比正文小一档，**由正文字号推导**，不写死。
+ *
+ * 用 `- 3`（半磅，即 1.5pt）而不是枚举「小四→五号、五号→小五 …」：
+ *   - 24（12pt 小四）→ 21（10.5pt 五号）
+ *   - 21（10.5pt 五号）→ 18（9pt 小五）
+ *   - 28（14pt 四号）→ 25（12.5pt）
+ * 枚举表在用户自定义字号（如 22 / 26）上会落空成「不缩小」；连续缩小一档
+ * 在任何正文字号下都成立。下限 12（6pt）防止极小字号被减成 0 —— 0 会让 Word
+ * 静默回退到默认字号，等于把脚注放大回正文。
+ */
+export const footnoteSizeOf = (bodySizeHalfPt) => Math.max(12, Number(bodySizeHalfPt || 24) - 3);
 export const PROFILE_VERSION = 1;
 // 模板生成算法版本：改了 applyProfile 的写法就 +1，避免旧缓存模板被当成新结果复用。
 //
@@ -42,9 +54,10 @@ export const PROFILE_VERSION = 1;
 // 的字体与段距还是被正文覆盖的版本，缓存命中时 applyProfile 根本不跑，改动会静默失效。
 // 这不是假设：改完没 +1 时实测过，成品 Compact 拿到的仍是 body 的值。
 // 9：Table 样式改用「先剥旧 tblPr/tblStylePr、再按顺序重拼」。
+// 10：FootnoteText 显式写「比正文小一档」的字号（applyProfile / style-override）。
 // 8：ensureRPr 修复 <w:rPr> 的插入顺序。旧缓存模板里表格样式的 rPr 排在 tblPr 之后，
 // Word 会静默丢弃 tblPr —— 表现是「导出的表格没有边框」。缓存命中时同样不会重跑。
-export const TEMPLATE_REV = '9';
+export const TEMPLATE_REV = '10';
 
 /**
  * 校验一份风格档案里**必填**的字段，返回缺/坏字段的具名清单（空数组 = 通过）。
@@ -647,6 +660,17 @@ export function applyProfile(refPath, profile, outPath) {
     styles = r.xml;
     if (!r.created) touched.push(id);
   }
+  // 脚注：Word 惯例比正文小一档（正文 21 → 18，正文 24 → 21）。
+  // pandoc 默认模板的 FootnoteText 只 basedOn Normal、不写字号，会跟正文一样大；
+  // 这里显式写小一档。FootnoteBlockText basedOn FootnoteText，天然继承这个字号
+  // （applyQuoteStyle 对它只写装饰、不写字号 —— 见那里的注释）。
+  const footSizeHalfPt = footnoteSizeOf(body.sizeHalfPt);
+  styles = patchStyle(styles, 'FootnoteText', {
+    fontLatin: body.fontLatin,
+    fontEastAsia: body.fontEastAsia,
+    color: body.color,
+    sizeHalfPt: footSizeHalfPt,
+  }).xml;
   // 列表/紧凑段（pandoc 把列表项与表格单元都落到 Compact）。
   //
   // ⚠️ 合并顺序：`body` 在前、`list` 在后 —— **列表自己写了的值优先**，只有它没写的

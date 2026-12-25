@@ -97,7 +97,7 @@ test('front matter 不被当成 setext 标题', () => {
   assert.deepEqual(extractHeadings(src).map(h => h.text), ['正文标题']);
 });
 
-const { buildHeadingTree, unescapeHeadingText } = await import('../dist/test/sync.js');
+const { buildHeadingTree, unescapeHeadingText, cleanHeadingDisplay } = await import('../dist/test/sync.js');
 
 /** Render the tree as indented lines so the assertions read like the panel. */
 function drawLines(nodes, depth = 0) {
@@ -203,4 +203,14 @@ test('第一个标题之前没有“当前章节”，不编一个出来', () =>
 test('空树不抛错，也没有当前章节', () => {
   assert.equal(headingNodeAtLine([], 0), undefined);
   assert.equal(headingNodeAtLine([], 999), undefined);
+});
+
+test('大纲显示去掉标题里的 ~~ 与 [^n] 标记（Word 修订/批注引用）', () => {
+  assert.equal(cleanHeadingDisplay('~~示例_章节_1_1~~'), '示例_章节_1_1');
+  assert.equal(cleanHeadingDisplay('[^3]示例_章节_10_2'), '示例_章节_10_2');
+  assert.equal(cleanHeadingDisplay('[^4]~~示例_章节_12_5~~'), '示例_章节_12_5');
+  // 反斜杠转义由 unescapeHeadingText 展开，cleanHeadingDisplay 负责去掉残留标记
+  assert.equal(cleanHeadingDisplay(unescapeHeadingText('1.1 \\# 标题')), '1.1 # 标题');
+  // 大段正文里不小心进了标题的 * 斜体 / `代码` 也按纯文本显示
+  assert.equal(cleanHeadingDisplay('**粗体** 与 `code` 与 *斜体*'), '粗体 与 code 与 斜体');
 });

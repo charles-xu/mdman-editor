@@ -59,9 +59,16 @@ export const PreservedHtml = Node.create({
   markdownTokenizer: {
     name: 'html',
     level: 'block',
+    // marked 把 start() 返回的下标当作「从这里开始可能是块级 HTML」，会在该处
+    // 截断正在扫描的段落。调用时传进来的是 `src.slice(1)`（marked 内部用
+    // `e.slice(1)` 找块边界，再把结果 `+1` 映射回去），所以不能直接 `^` 匹配：
+    // 源文本以 `\<script …` 开头时，切片后第一个字符正好是 `<`，会被当行首标签，
+    // 段落被截成只剩 `\`，剩下的 `<script …` 又被 marked 自己的 HTML 规则吞成
+    // 一整块（直到下一个真正的 `</script>`，把后面几章全吃进去）。
+    // 行首在切片里表现为「`\n` + 至多 3 个空格 + `<`」，返回的下标要 +1 补回切掉的那个字符。
     start: (src: string) => {
-      const index = src.indexOf('<');
-      return index < 0 ? -1 : index;
+      const match = /\n {0,3}</.exec(src);
+      return match ? match.index + 1 : -1;
     },
     // TipTap's contract is `tokenize(src, tokens, helpers)` returning a token
     // with `type` and `raw`; naming the field `tokenizer` is silently ignored.

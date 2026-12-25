@@ -58,6 +58,30 @@ export const CLI = {
     value: [],
     flag: ['json'],
   },
+  'docx2md.mjs': {
+    value: ['assets', 'build', 'title', 'version', 'style-out'],
+    flag: ['no-numbering', 'no-todo', 'no-style', 'no-verify', 'toc'],
+  },
+  'patch-document-xml.mjs': {
+    value: [],
+    flag: [],
+  },
+  'postprocess.mjs': {
+    value: ['in', 'out', 'assets', 'media', 'docx', 'title', 'version'],
+    flag: ['toc', 'no-todo'],
+  },
+  'lint.mjs': {
+    value: [],
+    flag: [],
+  },
+  'fix-numbering.mjs': {
+    value: [],
+    flag: ['fix', 'no-backup', 'json'],
+  },
+  'verify.mjs': {
+    value: ['show'],
+    flag: [],
+  },
 };
 
 /** 取值选项 → 值看起来像「关」时怎么办：显式关闭的写法。 */

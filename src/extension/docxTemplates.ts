@@ -9,10 +9,9 @@
  */
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-  buildExtractStyleArgs, findSkillScripts, listTemplates, mergeTemplateLibraries, parseTemplateKey,
+  buildExtractStyleArgs, listTemplates, mergeTemplateLibraries, parseTemplateKey,
   shadowedTemplateNames, templateKey, validateTemplateName,
   type TemplateInfo,
 } from './docxCore';
@@ -20,6 +19,7 @@ import {
   globalTemplateFolder, projectTemplateFolder, DEFAULT_TEMPLATE_FOLDER, type TemplateScope,
 } from './templateLocations';
 import type { DocxSettings } from './docxShared';
+import { scriptsDirFor } from './docxPipeline';
 import { runScript } from './docxRun';
 
 export function readSettings(
@@ -157,7 +157,7 @@ export async function createTemplateFromSource(
     if (confirm !== '覆盖') return { template: null, error: '已取消：模板未被覆盖。' };
   }
 
-  const scriptsDir = findSkillScripts(settings.skillPath, os.homedir(), { existsSync: p => fs.existsSync(p) }, settings.extensionUriFsPath)?.scriptsDir;
+  const scriptsDir = scriptsDirFor(settings);
   if (!scriptsDir) return { template: null, error: '找不到 docx 管线脚本（resources/docx-pipeline），无法抽取模板。请重装扩展。' };
 
   await fs.promises.mkdir(folder, { recursive: true });
