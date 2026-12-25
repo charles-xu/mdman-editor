@@ -72,10 +72,13 @@ if (!root) throw new Error('MDMan: missing #live-editor');
 // CSP violation or a missing bundle shows up in diagnostics instead of a
 // silently blank webview.
 window.addEventListener('error', event => {
+  const stack = event.error instanceof Error && event.error.stack
+    ? ` | ${event.error.stack.split('\n').slice(0, 4).join(' <- ')}`
+    : '';
   vscode.postMessage({
     type: 'log',
     level: 'error',
-    message: `${event.message} @ ${event.filename}:${event.lineno}`,
+    message: `${event.message}${stack} @ ${event.filename}:${event.lineno}`,
   });
 });
 window.addEventListener('unhandledrejection', event => {

@@ -41,6 +41,28 @@ export function unescapeHeadingText(text: string): string {
   return text.replace(/\\([!-\/:-@\[-`{-~])/g, '$1');
 }
 
+/**
+ * Strip inline Markdown markup from heading text for display surfaces (outline
+ * tree, outline tooltip). Word imports keep revision strikethrough (`~~…~~`)
+ * and footnote references (`[^3]`) in heading lines; showing the raw markers in
+ * the outline showed those raw markers verbatim. The editor renders them
+ * (strikethrough / superscript ref), so the outline must show the same reading.
+ * Source text stays untouched; this is display only.
+ */
+export function cleanHeadingDisplay(text: string): string {
+  return String(text)
+    .replace(/\[\^[^\]]+\]/g, '')
+    .replace(/<\/?(?:u|ins|del|s|mark|sub|sup|span|a)\b[^>]*>/gi, '')
+    .replace(/~~/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/`/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // 去掉标记后可能在开头/结尾留下空白；保留原文字。
+    .trim();
+}
+
 export function hasLeadingNumber(text: string): boolean {
   return LEADING_NUMBER.test(text.trim());
 }

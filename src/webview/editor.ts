@@ -21,7 +21,7 @@ import { Mermaid, configureMermaid } from './extensions/mermaid';
 // 测试要断言「几张图正开着源码编辑」——那个计数在 mermaid 模块里，而测试只 import
 // 这个入口（`dist/test/realEditor.js`）。从这里转出去，测试就不必再单独打一个 bundle。
 export { editingMermaidCount } from './extensions/mermaid';
-import { LiveImage } from './extensions/image';
+import { LiveImage, ParagraphKeepingImages } from './extensions/image';
 import { PreservedHtml } from './extensions/preservedHtml';
 import { PageBreak } from './extensions/pageBreak';
 import { TaskListInput } from './extensions/taskListInput';
@@ -40,6 +40,7 @@ import { SearchHighlight } from './extensions/searchHighlight';
 import { HeadingNumbering } from './extensions/headingNumbering';
 import { AutoPair } from './extensions/autoPair';
 import { handleSourceKey } from './sourcePanelKeys';
+import { serializeWithBlockEscapes } from './markdownEscape';
 
 // 测试要断言「几张公式正开着源码面板」——那个计数在 math 模块里，而测试只 import
 // 这个入口（`dist/test/realEditor.js`）。与 `editingMermaidCount` 同样从这里转出去。
@@ -88,6 +89,10 @@ export function buildExtensions(
     StarterKit.configure({
       // CodeBlockLowlight replaces it; registering both corrupts serialization.
       codeBlock: false,
+      // ParagraphKeepingImages replaces it: upstream unwraps a single-image
+      // paragraph into a bare image node, which is invalid inside a blockquote
+      // or list item now that the image is an inline node (see image.ts).
+      paragraph: false,
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: {
         // The host owns navigation: window.open inside a webview is a dead end.
@@ -143,6 +148,7 @@ export function buildExtensions(
     // 分页符是自定义语法（Markdown 没有分页符）：独立一行的 `<!-- pagebreak -->`，
     // 标准阅读器忽略它，导出 DOCX 时转成 Word 分页符。`---` 仍然是分隔线。
     PageBreak,
+    ParagraphKeepingImages,
     LiveImage,
     TableControls,
     Toc,
@@ -198,38 +204,18 @@ function demoteTableHeaders(slice: Slice): Slice {
 }
 
 /**
- * 剪掉剪贴板 HTML 里 `data-pm-slice` 的**表格祖先上下文**，其他上下文原样保留。
+ * 剪掉剪贴板 HTML 里 `data-pm-slice` 的表格祖先上下文，并处理选区序列化出的单格表格外壳。
  *
- * ── 用户 2026-12-16 报的 ──
+ * ProseMirror 在单元格里复制一段文字时会写
+ * `data-pm-slice="1 1 [\"table\",null,\"tableRow\",null,\"tableCell\",null]"`（记录祖先），
+ * 粘贴时 `addContext` 按这份上下文把文字重新包成 table > row > cell，于是被
+ * `handlePaste` 当成整表、挪到表格后面再落成一张表头行。去掉祖先之后文字直接
+ * 落进光标所在的单元格。整表复制的上下文里没有 table/tableRow/tableCell，不受影响。
  *
- * 「在单元格里复制内容，复制到另一个单元格里，注意不是复制单元格，而是里面的内容，
- *  内容不能复制过去，并且会在表格后面添加一个表格，且复制内容是此表格的表头」
- *
- * 三条症状同源：
- *
- * 1. 在单元格里选中一段文字复制，ProseMirror 序列化时会写
- *    `data-pm-slice="1 1 [&quot;table&quot;,null,&quot;tableRow&quot;,null,&quot;tableCell&quot;,null]"`
- *    —— 括号里记的是这段文字的**祖先节点**，不是内容本身。
- * 2. 粘贴时 `parseFromClipboard` 里的 `addContext()` 照着这份上下文，用
- *    `table > tableRow > tableCell > p` 把那段文字重新包成一张完整的表。
- * 3. 于是 `handlePaste` 的「粘的是整张表 → 挪到表外」分支被触发，新表出现在表格
- *    后面，而它唯一那一行正是被包装出来的内容，落在表头的位置。
- *
- * 把 `table` / `tableRow` / `tableCell` 这几个带 `tableRole` 的祖先从上下文里去掉，
- * 剩下的（比如 `blockquote`、列表项）继续生效。去掉之后解析出的是普通段落，文字
- * 直接落进光标所在的那一格——正是用户要的。
- *
- * ── 为什么要区分「本来就有的 table」和「被包出来的 table」──
- *
- * 真正的整表复制，剪贴板 HTML 顶层就有 `<table>`，它的 `data-pm-slice` 上下文里
- * **不含** table/tableRow/tableCell（光标的祖先里没有别的表）。所以这条规则不会
- * 影响「复制一整张表贴进来」——那种情况必须继续走 `handlePaste` 的挪位分支。
- *
- * ── 为什么在这里改 HTML 而不是改 slice ──
- *
- * `addContext` 在 `parseFromClipboard` 内部执行，`transformPasted` 拿到 slice 时表
- * 已经包好了，无从分辨它本来是不是表。`transformPastedHTML` 是唯一能改到还没解析的
- * 输入的钩子。
+ * 选区端点碰到段落边界（拖选整段 / 跨段全选）时，序列化产物不是段落而是一个单格表格
+ * 外壳（`<table><tr><td><p>…</p></td></tr></table>`，上下文含 tableRow/cell）：剪上下文
+ * 后仍是 `<table>`，会再次触发「整表挪到表外」。这种外壳单独拆成单元格内容；
+ * 真正的整表 / 整行复制（上下文不含 row/cell，或不止一格）不拆。
  */
 export function dropTableSliceContext(html: string): string {
   if (!html.includes('data-pm-slice')) return html;
@@ -251,25 +237,38 @@ export function dropTableSliceContext(html: string): string {
   if (!Array.isArray(context)) return html;
 
   const tableRoles = new Set(['table', 'tableRow', 'tableCell', 'tableHeader']);
+  const cellRoles = new Set(['tableRow', 'tableCell', 'tableHeader']);
   // 上下文是 [[type, attrs], [type, attrs], …] 的扁平数组。
   const kept: unknown[] = [];
   let removed = 0;
+  let insideCell = false;
   for (let index = 0; index + 1 < context.length; index += 2) {
     const name = context[index];
     if (typeof name === 'string' && tableRoles.has(name)) {
       removed += 1;
+      if (cellRoles.has(name)) insideCell = true;
       continue;
     }
     kept.push(context[index], context[index + 1]);
   }
   if (removed === 0) return html;
 
-  /**
-   * 去掉祖先之后 openStart/openEnd 必须跟着收窄，否则 `closeSlice` 会试图从只剩
-   * 段落的 slice 里再「打开」几层。每去掉一层祖先，就从对应一侧减一；两侧都按
-   * `min` 收，且不低于 0。openIsolating 那一项（`-N`）整段丢弃——它只描述原来那几层
-   * 隔离边界，跟随祖先一起没了。
-   */
+  if (insideCell) {
+    const top = doc.body.children.length === 1 ? doc.body.firstElementChild : null;
+    if (top && top.tagName === 'TABLE') {
+      const table = top as HTMLTableElement;
+      const rows = table.rows;
+      if (rows.length === 1 && rows[0].cells.length === 1) {
+        const cell = rows[0].cells[0];
+        const colspan = Number(cell.getAttribute('colspan') ?? '1');
+        const rowspan = Number(cell.getAttribute('rowspan') ?? '1');
+        if (colspan <= 1 && rowspan <= 1) return cell.innerHTML;
+      }
+    }
+  }
+
+  // 去掉祖先之后 openStart/openEnd 同步收窄，否则 closeSlice 会试图从只剩段落的
+  // slice 里再「打开」几层；两侧各减 min(removed, 原值)，不低于 0。
   const removedOpenStart = Math.min(Number(match[1]) || 0, removed);
   const openEndToken = match[2].split(' ')[0];
   const removedOpenEnd = Math.min(Number(openEndToken) || 0, removed);
@@ -279,6 +278,22 @@ export function dropTableSliceContext(html: string): string {
   );
 
   return `<body>${doc.body.innerHTML}</body>`;
+}
+
+/**
+ * 顶层段落以 `#`、`- `、`1. `、`|` 开头时，转义在解析时已被吃掉，序列化会把它
+ * 重新写成块语法（Word 导入保留的 `\# license_policy.yaml` 一保存就变标题）。
+ * 在序列化出口补回反斜杠；改的是副本，不进文档历史。
+ */
+export function installBlockEscapes(editor: Editor): void {
+  const base = editor.getMarkdown.bind(editor);
+  editor.getMarkdown = () => {
+    // getMarkdown() 内部忽略参数、总是序列化 editor.getJSON()；要改副本得直接走
+    // markdown manager 的 serialize。
+    const manager = (editor as unknown as { markdown?: { serialize?: (json: unknown) => string } }).markdown;
+    if (!manager || typeof manager.serialize !== 'function') return base();
+    return serializeWithBlockEscapes(editor.getJSON(), (json) => (manager.serialize as (j: unknown) => string).call(manager, json));
+  };
 }
 
 export function createEditor(
@@ -341,23 +356,9 @@ export function createEditor(
       /**
        * 把粘贴内容里的 `tableHeader` 降级成 `tableCell`。
        *
-       * ── 为什么在 `transformPasted` 而不是 `handlePaste` ──
-       *
-       * 第一版写在 `handlePaste` 里：自己重建 slice、自己 `replaceSelection`、
-       * 然后 `return true`。结果是**接管了插入过程**，把 ProseMirror 自己的
-       * 粘贴语义（openStart/openEnd、部分选区替换）丢掉了。用户 2026-12-16 报的
-       * 「选了四列一行复制到另一表格相同区域，没有完整覆盖，表格乱了」就是这么来的。
-       *
-       * `transformPasted` 是 ProseMirror 为「只想改 slice、不想改插入」提供的钩子：
-       * 它在解析之后、插入之前运行，返回新的 slice，插入仍由 PM 完成。语义全对上了。
-       *
-       * ── 为什么要降级 ──
-       *
-       * GFM 的表格只有一个表头行。拖选表格里**一整行**（那一行可能是表头）粘进另一个
-       * 表格时，`<th>` 会被原样插进去，外层表格就多了第二个表头——用户看到的
-       * 「第二个表头在表格内部」。粘贴进来的内容是**数据**，不是新的表头。
-       *
-       * 只降级、不做别的：行的合并/替换语义留给 ProseMirror。
+       * GFM 表格只有一个表头行：拖选一整行（可能含 <th>）粘进另一张表时，原样的
+       * <th> 会让外层表格出现第二个表头。粘贴内容按数据对待，只降级、不接管插入
+       * ——放在 `transformPasted` 里保留 PM 的 openStart/openEnd 与选区替换语义。
        */
       transformPasted: slice => {
         const headerType = slice.content.childCount > 0 ? findHeaderType(slice) : null;
@@ -367,16 +368,10 @@ export function createEditor(
       /**
        * 光标在表格里、而粘贴的是**整张表**时，先挪到表外再粘。
        *
-       * 这个必须留在 `handlePaste`：它不是「改 slice」，而是「换一个落点」。
-       * `replaceSelection(slice)` 把一个 table 插进另一个 table 的单元格时，外层表格
-       * 会把粘贴的行展平进来（实测形状 `HHr`：一个表格两个表头）。挪到表外后得到的是
-       * 两个独立表格，符合「再贴一张表进来」的意图。
-       *
-       * 注意只处理**整表**。行（`tableRow`）不在这里挪——用户要的是替换当前行，
-       * 行本来就该合并进去；行粘贴的表头问题由上面的 `transformPasted` 解决。
-       *
-       * 副作用防线在别处：`dropTableSliceContext` 已经保证「从单元格里复制的一段
-       * 文字」不会在解析阶段被包成表，所以这里看到的 table 都是**真的**表。
+       * 把 table 插进另一张表的单元格会被外层表格展平成第二行表头；挪到 table 之后
+       * 得到两张独立表格。这里只处理整表（含 table 节点）——行片段交给
+       * `transformPasted` 处理表头即可；单元格内复制的文字已由
+       * `dropTableSliceContext` 在解析阶段还原成普通段落。
        */
       handlePaste: (view, _event, slice) => {
         let hasWholeTable = false;
@@ -419,6 +414,7 @@ export function createEditor(
   });
 
   editor.on('update', () => callbacks.onDocumentChanged());
+  installBlockEscapes(editor);
   // Code highlighting loads on first sight of a code block; the deferred
   // stand-in refreshes the decorations once the grammars arrive.
   attachLowlightRefresh(editor);

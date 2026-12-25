@@ -135,4 +135,4 @@ export function headingNodeAtLine(roots: HeadingNode[], line: number): HeadingNo
   return match;
 }
 
-export { slugify, unescapeHeadingText } from '../../shared/headingNumbers';
+export { slugify, unescapeHeadingText, cleanHeadingDisplay } from '../../shared/headingNumbers';

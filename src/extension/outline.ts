@@ -23,7 +23,7 @@ import {
   type Heading,
   type HeadingNode,
 } from './sync/headings';
-import { computeNumbers, headingNumberLabel } from '../shared/headingNumbers';
+import { computeNumbers, headingNumberLabel, cleanHeadingDisplay } from '../shared/headingNumbers';
 
 export type { Heading, HeadingNode };
 export { buildHeadingTree, extractHeadings, headingNodeAtLine, unescapeHeadingText } from './sync/headings';
@@ -212,7 +212,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     this.labels = new Map(
       headings.map((heading, index) => [
         heading.line,
-        headingNumberLabel(unescapeHeadingText(heading.text), numbers[index] ?? null),
+        headingNumberLabel(cleanHeadingDisplay(unescapeHeadingText(heading.text)), numbers[index] ?? null),
       ])
     );
     const roots = buildHeadingTree(headings);
@@ -258,7 +258,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
   }
 
   private labelFor(node: HeadingNode): string {
-    return this.labels.get(node.heading.line) ?? unescapeHeadingText(node.heading.text);
+    return this.labels.get(node.heading.line) ?? cleanHeadingDisplay(unescapeHeadingText(node.heading.text));
   }
 
   private itemFor(node: HeadingNode): HeadingItem {

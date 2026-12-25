@@ -1,5 +1,5 @@
 /**
- * DOCX export core: script discovery, template registry, argument construction.
+ * DOCX core: script discovery, template registry, export/import argument construction.
  *
  * Deliberately free of the `vscode` import so `node --test` can pin the
  * argument shapes and the path-validation rules. The vscode layer only collects
@@ -15,6 +15,7 @@
  */
 
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type { TemplateScope } from './templateLocations';
 
 export interface SkillLocation {
@@ -92,6 +93,12 @@ export function validateTemplateName(name: string): string | null {
   if (/[:*?"<>|]/.test(trimmed)) return '名称不能包含 : * ? " < > |';
   if (trimmed.length > 60) return '名称过长（上限 60 字符）';
   return null;
+}
+
+/** Prefill for a template name: the source DOCX stem, or a safe fallback. */
+export function suggestedTemplateName(sourceDocx: string): string {
+  const stem = path.basename(sourceDocx, path.extname(sourceDocx));
+  return validateTemplateName(stem) ? '模板' : stem;
 }
 
 /** Re-exported so callers of this module do not need a second import. */
@@ -469,4 +476,204 @@ export function checkFurniture(
 /** Default output path: alongside the Markdown file, with the same stem. */
 export function defaultOutputPath(markdownPath: string): string {
   return markdownPath.replace(/\.(mdtxt|md)$/i, '') + '.docx';
+}
+
+/** Default import target: alongside the DOCX, with a Markdown extension. */
+export function defaultImportOutputPath(sourceDocx: string): string {
+  const withoutExt = /\.[^\\/]+$/.test(sourceDocx) ? sourceDocx.replace(/\.[^\\/]+$/, '') : sourceDocx;
+  return `${withoutExt}.md`;
+}
+
+export interface DocxToMarkdownRequest {
+  scriptsDir: string;
+  sourceDocx: string;
+  outputMarkdown: string;
+  /** Absolute folder for extracted images (defaults in the script to assets/ beside output). */
+  assetsDir?: string;
+  /** Intermediate build folder (the extension passes a temp dir and removes it after). */
+  buildDir?: string;
+  /** Skip writing a sibling .style.json; template import goes through the template library. */
+  noStyle?: boolean;
+}
+
+export function buildDocxToMarkdownArgs(request: DocxToMarkdownRequest): string[] {
+  const args = [
+    `${request.scriptsDir}/docx2md.mjs`,
+    request.sourceDocx,
+    request.outputMarkdown,
+  ];
+  if (request.assetsDir) args.push(`--assets=${request.assetsDir}`);
+  if (request.buildDir) args.push(`--build=${request.buildDir}`);
+  if (request.noStyle) args.push('--no-style');
+  return args;
+}
+
+/**
+ * Where imported DOCX images land (absolute). Same rules as pasted images
+ * (`assets.ts`): relative to the output Markdown file, `${projectRoot}`
+ * anchored at the workspace root, absolute paths as-is.
+ */
+export function assetsDirForImport(
+  outputMarkdownPath: string,
+  workspaceRoot: string | null,
+  folderSetting = 'assets'
+): string {
+  const docDir = path.dirname(outputMarkdownPath);
+  const folder = folderSetting || 'assets';
+  if (folder.includes('${projectRoot}')) {
+    const base = workspaceRoot ?? docDir;
+    const rel = folder.replace(/\$\{projectRoot\}/g, '').replace(/^[\\/]+/, '');
+    return path.join(base, rel);
+  }
+  if (path.isAbsolute(folder)) return folder;
+  return path.join(docDir, folder);
+}
+
+/**
+ * 判断一次导入失败是不是「文档本身读不了/加密/受保护」，用于宿主给出更准确的错误。
+ *
+ * 真正的判定在管线脚本里（lib/zip.mjs 的 diagnoseUnreadableDocx 会读容器
+ * 魔数与内部流名），这里只按脚本已写好的中文原因做粗分类，方便调用方决定
+ * 是否需要附加一句「换一份未加密的副本再试」。
+ */
+export function classifyImportFailure(stdout: string, stderr: string): {
+  kind: 'encrypted' | 'protected' | 'unreadable' | 'other';
+  reason: string;
+} {
+  const text = `${stdout || ''}\n${stderr || ''}`;
+  if (/encrypted-package|EncryptedPackage|打开密码|用密码进行加密/.test(text)) {
+    return { kind: 'encrypted', reason: extractFailureReason(text) };
+  }
+  if (/encrypted-irm|DRMEncryptedDataSpace|RMS \/ IRM|敏感度标签/.test(text)) {
+    return { kind: 'encrypted', reason: extractFailureReason(text) };
+  }
+  if (/legacy-doc|Word 97-2003/.test(text)) {
+    return { kind: 'unreadable', reason: extractFailureReason(text) };
+  }
+  if (/documentProtection|writeProtection|编辑保护|只读编辑保护/.test(text)) {
+    return { kind: 'protected', reason: extractFailureReason(text) };
+  }
+  if (/无法读取 DOCX|无法从 DOCX 抽取|不是有效的 zip|未找到 EOCD|not-docx/.test(text)) {
+    return { kind: 'unreadable', reason: extractFailureReason(text) };
+  }
+  return { kind: 'other', reason: '' };
+}
+
+function extractFailureReason(text: string): string {
+  const line = text.split(/\r?\n/).map(line => line.trim()).find(line =>
+    /无法读取 DOCX|无法从 DOCX 抽取|打开密码|RMS \/ IRM|Word 97-2003|不是有效的 zip|未找到 EOCD|documentProtection/.test(line)
+  );
+  return line || '';
+}
+
+/** Options offered after picking a DOCX: template library depends on project state. */
+export type TemplateImportChoice =
+  | { action: 'discard'; label: string; description: string }
+  | { action: 'save'; scope: TemplateScope; label: string; description: string };
+
+export function templateImportChoices(hasProjectLibrary: boolean): TemplateImportChoice[] {
+  const choices: TemplateImportChoice[] = [];
+  if (hasProjectLibrary) {
+    choices.push({
+      action: 'save',
+      scope: 'project',
+      label: '$(folder-library) 存到项目模板库（本地）',
+      description: '只属于当前工作区，可随仓库提交',
+    });
+  }
+  choices.push({
+    action: 'save',
+    scope: 'global',
+    label: '$(globe) 存到全局模板库',
+    description: hasProjectLibrary
+      ? '所有项目共享'
+      : '当前是单文件（未打开工作区），模板只能存到全局库',
+  });
+  choices.push({
+    action: 'discard',
+    label: '$(circle-slash) 丢弃模板，只导入 Markdown',
+    description: '不抽取 Word 的样式、页眉、页脚与背景',
+  });
+  return choices;
+}
+
+export interface ListDocxOptions {
+  /** 是否递归子目录。 */
+  recursive: boolean;
+  /** 绝对目录路径，遍历时跳过（例如目的地就在源目录里面）。 */
+  excludeDir?: string | null;
+}
+
+/**
+ * 列出一个目录下的 .docx 文件，返回相对源目录的 POSIX 路径（按名称排序）。
+ *
+ * 跳过 Office 的 `~$` 临时锁文件；不跟符号链接（防止环）；递归时跳过的
+ * `excludeDir` 会在进入其子项前剪枝。
+ */
+export function listDocxFiles(sourceDir: string, options: ListDocxOptions): string[] {
+  const root = path.resolve(sourceDir);
+  const exclude = options.excludeDir ? path.resolve(options.excludeDir) : null;
+  // Windows 路径大小写不敏感：用户从对话框选出来的目的地路径大小写可能与遍历读到的
+  // 目录项不一致，纯字符串比较会漏剪枝。
+  const samePath = (a: string, b: string): boolean =>
+    a === b || (process.platform === 'win32' && a.toLowerCase() === b.toLowerCase());
+  const found: string[] = [];
+  const walk = (dir: string, relDir: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!options.recursive) continue;
+        if (exclude && samePath(abs, exclude)) continue;
+        walk(abs, relDir ? `${relDir}/${entry.name}` : entry.name);
+      } else if (entry.isFile()) {
+        if (/^~\$/i.test(entry.name)) continue;
+        if (!/\.docx$/i.test(entry.name)) continue;
+        found.push(relDir ? `${relDir}/${entry.name}` : entry.name);
+      }
+    }
+  };
+  walk(root, '');
+  return found.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
+}
+
+/**
+ * 批量导入时某份 .docx 的输出 Markdown 路径：保留相对目录结构，扩展名换成 .md。
+ * 拒绝 `..` 之类的相对路径，避免写到目的地目录之外。
+ */
+export function batchImportOutputPath(destinationDir: string, relativeDocxPath: string): string {
+  const normalized = relativeDocxPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const parts = normalized.split('/').filter(part => part.length > 0 && part !== '.');
+  if (parts.length === 0 || parts.some(part => part === '..')) {
+    throw new Error(`非法的相对路径：${relativeDocxPath}`);
+  }
+  const file = parts[parts.length - 1];
+  const mdName = /\.[^./]+$/.test(file) ? file.replace(/\.[^./]+$/, '.md') : `${file}.md`;
+  return path.join(destinationDir, ...parts.slice(0, -1), mdName);
+}
+
+/**
+ * 批量导入时每份文档的图片目录：在既有的 imageFolder 规则下按文档再分一层，
+ * 避免同一个输出目录里多份文档都写出 `fig-00-1.png` 互相覆盖。
+ *   - 相对 imageFolder：各输出文档的 assets 目录本来就在各自输出目录下，按文档名再分一层；
+ *   - `${projectRoot}` / 绝对路径：整批共用同一个根，用相对源目录的路径（含文档名）区分。
+ */
+export function batchAssetsDirForImport(
+  outputMarkdownPath: string,
+  relativeDocxPath: string,
+  workspaceRoot: string | null,
+  folderSetting = 'assets'
+): string {
+  const base = assetsDirForImport(outputMarkdownPath, workspaceRoot, folderSetting);
+  const folder = folderSetting || 'assets';
+  const relNoExt = relativeDocxPath.replace(/\\/g, '/').replace(/\.docx$/i, '');
+  const parts = relNoExt.split('/').filter(part => part.length > 0 && part !== '.' && part !== '..');
+  if (parts.length === 0) return base;
+  const sharedRoot = folder.includes('${projectRoot}') || path.isAbsolute(folder);
+  return path.join(base, ...(sharedRoot ? parts : [parts[parts.length - 1]]));
 }

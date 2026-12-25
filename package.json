@@ -2,7 +2,7 @@
   "name": "mdman",
   "displayName": "MDMan Editor",
   "description": "WYSIWYG Markdown editing in VS Code, without rewriting the parts of your file you did not touch.",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "private": true,
   "license": "MIT",
   "icon": "icon/icon-256.png",
@@ -89,6 +89,14 @@
       {
         "command": "mdman.docx.createTemplate",
         "title": "MDMan: 新建 Word 模板（从 .docx 抽取）"
+      },
+      {
+        "command": "mdman.docx.importMarkdown",
+        "title": "MDMan: 从 Word 导入 Markdown…"
+      },
+      {
+        "command": "mdman.docx.importFolder",
+        "title": "MDMan: 从目录批量导入 Word 为 Markdown…"
       },
       {
         "command": "mdman.docx.manageTemplates",
@@ -333,6 +341,16 @@
       ],
       "explorer/context": [
         {
+          "command": "mdman.docx.importMarkdown",
+          "group": "navigation@1",
+          "when": "resourceExtname == .docx"
+        },
+        {
+          "command": "mdman.docx.importFolder",
+          "group": "navigation@0",
+          "when": "explorerResourceIsFolder"
+        },
+        {
           "command": "mdman.docx.createTemplate",
           "group": "navigation@2",
           "when": "resourceExtname == .docx"
@@ -408,6 +426,7 @@
     "@tiptap/extension-image": "3.35.0",
     "@tiptap/extension-link": "3.35.0",
     "@tiptap/extension-list": "3.35.0",
+    "@tiptap/extension-paragraph": "3.35.0",
     "@tiptap/extension-mathematics": "3.35.0",
     "@tiptap/extension-table": "3.35.0",
     "@tiptap/markdown": "3.35.0",

@@ -29,6 +29,14 @@ import assert from 'node:assert/strict';
 import { installDom } from './fixtures/jsdom.mjs';
 
 const dom = installDom();
+if (!globalThis.ClipboardEvent) {
+  globalThis.ClipboardEvent = class ClipboardEvent extends dom.window.Event {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.clipboardData = init.clipboardData ?? { types: [], getData: () => '', setData: () => true, files: [], items: [] };
+    }
+  };
+}
 
 const { dropTableSliceContext } = await import('../dist/test/realEditor.js');
 
@@ -42,6 +50,64 @@ function readSlice(html) {
   assert.ok(match, `data-pm-slice 格式不对：${raw}`);
   return { openStart: Number(match[1]), openEnd: Number(match[2]), context: JSON.parse(match[3]), raw };
 }
+
+test('选区碰到段落边界：单格表格外壳被拆掉，内容变回普通块', () => {
+  // 拖选一整段（或跨多段选中）时 serializeForClipboard 的 openStart/openEnd 不再相等，
+  // ProseMirror 会把内容包成 <table><tr><td>… 的「单格表格外壳」。只剪上下文，外壳还在，
+  // 粘进另一个单元格时会被当成整表挪到表格后面（用户 2026-12-24 报的 bug）。
+  const html =
+    '<table data-pm-slice="2 1 -3 [&quot;table&quot;,null,&quot;tableRow&quot;,null]"><tbody><tr><td><p>格内容</p></td></tr></tbody></table>';
+  const out = dropTableSliceContext(html);
+  assert.ok(!/<table|<td|<tr/i.test(out), `单格外壳应拆掉：${out}`);
+  assert.match(out, /<p>格内容<\/p>/, '内容不能丢');
+
+  const multi =
+    '<table data-pm-slice="2 2 -3 [&quot;table&quot;,null,&quot;tableRow&quot;,null]"><tbody><tr><td><p>第一段</p><p>第二段</p></td></tr></tbody></table>';
+  const outMulti = dropTableSliceContext(multi);
+  assert.ok(!/<table|<td|<tr/i.test(outMulti), `多段内容同样拆外壳：${outMulti}`);
+  assert.match(outMulti, /<p>第一段<\/p><p>第二段<\/p>/);
+});
+
+test('真正的整行/整表复制仍是表格（上下文没有行/格，或不止一格）', () => {
+  const row =
+    '<table data-pm-slice="3 3 -2 [&quot;table&quot;,null]"><tbody><tr><td><p>格内容</p></td><td><p>第二格</p></td></tr></tbody></table>';
+  const outRow = dropTableSliceContext(row);
+  assert.match(outRow, /<table[\s>]/, '整行复制必须保持表格');
+
+  const twoCellsInCellCtx =
+    '<table data-pm-slice="1 1 -2 []"><tbody><tr><td><p>甲</p></td><td><p>乙</p></td></tr></tbody></table>';
+  assert.match(dropTableSliceContext(twoCellsInCellCtx), /<table[\s>]/, '两格外壳不能拆');
+
+  const whole = '<table><tbody><tr><th>甲</th></tr><tr><td>1</td></tr></tbody></table>';
+  assert.equal(dropTableSliceContext(whole), whole, '没有 data-pm-slice 的整表一字不改');
+});
+
+test('最终拼出的 HTML 粘进另一个单元格后：仍是原表格，不多出表格', async () => {
+  // 端到端回归：选区 = 单元格里一整段文字（触发单格表格外壳）。
+  const { createEditor } = await import('../dist/test/realEditor.js');
+  const editor = createEditor(
+    document.createElement('div'),
+    { mermaidTheme: 'default', mermaidLook: 'classic' },
+    { onDocumentChanged: () => {}, onLinkClick: () => {} }
+  );
+  editor.commands.setContent('| 甲 | 乙 |\n|---|---|\n| 第一格内容 | 目标格 |\n', { contentType: 'markdown', emitUpdate: false });
+  let from = -1, tgt = -1;
+  editor.state.doc.descendants((n, pos) => {
+    if (from < 0 && n.isText && n.text.includes('第一格内容')) from = pos;
+    if (tgt < 0 && n.isText && n.text.includes('目标格')) tgt = pos + 2;
+  });
+  editor.commands.setTextSelection({ from: from - 1, to: from + '第一格内容'.length + 1 });
+  const raw = editor.view.serializeForClipboard(editor.state.selection.content()).dom.innerHTML;
+  assert.ok(raw.includes('<table'), `前提：这个选区确实产出表格外壳：${raw}`);
+  editor.commands.setTextSelection(tgt);
+  editor.view.pasteHTML(raw);
+  let tables = 0;
+  editor.state.doc.descendants(n => { if (n.type.name === 'table') tables += 1; });
+  assert.equal(tables, 1, `不能多出表格：${editor.getMarkdown()}`);
+  const md = editor.getMarkdown();
+  assert.ok(md.includes('目标第一格内容格'), `内容要落进目标单元格：${md}`);
+  editor.destroy();
+});
 
 test('单元格里复制文字：表格祖先被剪掉，内容变回段落', () => {
   const html =

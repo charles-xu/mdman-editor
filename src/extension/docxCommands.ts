@@ -20,13 +20,13 @@ import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  defaultOutputPath, parseTemplateKey, templateKey, validateTemplateName,
+  defaultOutputPath, parseTemplateKey, suggestedTemplateName, templateKey, validateTemplateName,
   type TemplateInfo,
 } from './docxCore';
 import type { TemplateScope } from './templateLocations';
 import { openWithOs } from './openExternal';
 import {
-  exportBlocker,
+  docxBlocker,
   performExport,
   scriptsDirFor,
   type ExportOutcome,
@@ -45,6 +45,7 @@ import {
   removeTemplate,
 } from './docxTemplates';
 import { resolveDocument } from './activeDocument';
+import { importDocxToMarkdown, importFolderToMarkdown } from './docxImport';
 import type {
   ExportDialogMessage,
   ExportDialogState,
@@ -68,14 +69,6 @@ async function pickTemplateSource(): Promise<string | null> {
     filters: { 'Word 文档': ['docx'] },
   });
   return picked && picked.length > 0 ? picked[0].fsPath : null;
-}
-
-/** Prefill for the name field: the source file's stem. */
-function suggestedTemplateName(sourceDocx: string): string {
-  const stem = path.basename(sourceDocx, path.extname(sourceDocx));
-  // The name becomes a file name, so a source called "报告(1).docx" would
-  // otherwise prefill something the validator rejects.
-  return validateTemplateName(stem) ? '模板' : stem;
 }
 
 /**
@@ -325,7 +318,7 @@ export function registerDocxCommands(
 
   async function openDialog(document: vscode.TextDocument): Promise<void> {
     const settings = readSettings(document.uri, context.extensionUri, context.globalStorageUri);
-    const blocked = (await exportBlocker(settings)) ?? undefined;
+    const blocked = (await docxBlocker(settings)) ?? undefined;
     const state: ExportDialogState = {
       ...buildDialogState(document, settings, remembered(), bumpRevision(document.uri.toString())),
       blocked,
@@ -480,10 +473,10 @@ export function registerDocxCommands(
     // Blocked is re-checked here: the environment can change while the dialog is
     // open, and the form should not even have been shown then.
     //
-    // 一次就够：`exportBlocker` 已经把「脚本在不在」和「pandoc 通不通」都问了。
+    // 一次就够：`docxBlocker` 已经把「脚本在不在」和「pandoc 通不通」都问了。
     // 这里原来还单独再问一遍 `scriptsDirFor` 与 `pandocAvailable`，后者是同步
     // `spawnSync`（实测 70~160ms），于是按一次「导出」扩展宿主会白卡两次。
-    const blockedNow = await exportBlocker(settings);
+    const blockedNow = await docxBlocker(settings);
     if (blockedNow) {
       post({ type: 'export.dialog.result', ok: false, message: `${blockedNow.title}，无法导出。` });
       return;
@@ -562,7 +555,7 @@ export function registerDocxCommands(
     const settings = readSettings(document.uri, context.extensionUri, context.globalStorageUri);
     const scriptsDir = scriptsDirFor(settings);
     if (!scriptsDir) {
-      const blocked = await exportBlocker(settings);
+      const blocked = await docxBlocker(settings);
       void vscode.window.showErrorMessage(`MDMan: 无法导出 Word — ${blocked?.title ?? '依赖缺失'}`);
       return;
     }
@@ -622,6 +615,12 @@ export function registerDocxCommands(
       runExport(target, true)
     ),
     vscode.commands.registerCommand('mdman.docx.createTemplate', () => createTemplate(readSettings(undefined, context.extensionUri, context.globalStorageUri))),
+    vscode.commands.registerCommand('mdman.docx.importMarkdown', (target?: vscode.Uri) =>
+      importDocxToMarkdown(context, target)
+    ),
+    vscode.commands.registerCommand('mdman.docx.importFolder', () =>
+      importFolderToMarkdown(context)
+    ),
     vscode.commands.registerCommand('mdman.docx.manageTemplates', async () => {
       const settings = readSettings(undefined, context.extensionUri, context.globalStorageUri);
       const libraries = readTemplateLibraries(settings);

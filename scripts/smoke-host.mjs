@@ -261,6 +261,8 @@ assert.deepEqual(commands.sort(), [
   'mdman.docx.createTemplate',
   'mdman.docx.export',
   'mdman.docx.exportAgain',
+  'mdman.docx.importFolder',
+  'mdman.docx.importMarkdown',
   'mdman.docx.manageTemplates',
   'mdman.openSource',
   'mdman.openWith',
@@ -269,7 +271,7 @@ assert.deepEqual(commands.sort(), [
   'mdman.wordCountDetails',
 ]);
 // DOCX 导出依赖技能脚本，四个命令必须注册，否则用户根本找不到入口。
-for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates']) {
+for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates', 'mdman.docx.importMarkdown', 'mdman.docx.importFolder']) {
   assert.ok(commands.includes(need), `缺命令 ${need}`);
 }
 assert.equal(trees.length, 1, 'the outline tree view must be registered');

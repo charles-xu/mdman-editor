@@ -19,13 +19,16 @@
 // 边框粗细（1/8 磅）。改错会把边框一起改粗改细，而 Word 不会报任何错。
 import fs from 'node:fs';
 import { readZip, writeZip } from './zip.mjs';
+import { footnoteSizeOf } from './docx-style.mjs';
 
 /** `<w:sz w:val="24"/>` / `<w:szCs w:val="24"/>`，容忍空元素斜杠前的空格。 */
 const SZ_ELEMENT = /<w:(?:sz|szCs)\b[^>]*\/>/g;
 const SZ_VAL = /(\bw:val=")(-?\d+)(")/;
 
 /** 正文族样式：改字号/西文字体时这些都要跟着改。 */
-const BODY_STYLE_IDS = ['Normal', 'BodyText', 'FirstParagraph', 'Compact', 'BlockText', 'FootnoteText', 'FootnoteBlockText'];
+const BODY_STYLE_IDS = ['Normal', 'BodyText', 'FirstParagraph', 'Compact', 'BlockText'];
+/** 脚注样式：字体跟着正文，字号按 Word 惯例比正文小一档（推导见 footnoteSizeOf）。 */
+const FOOTNOTE_STYLE_IDS = ['FootnoteText', 'FootnoteBlockText'];
 /** 标题族样式：`Heading1`…`Heading9`（pandoc 只用到 1-6，多写不亏）。 */
 const HEADING_STYLE_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `Heading${n}`);
 
@@ -132,6 +135,7 @@ export function styleOverrideDocx(docxPath, options) {
       }
     };
     applyTo(BODY_STYLE_IDS, { font: bodyFont, latin: latinFont, size: bodySize });
+    applyTo(FOOTNOTE_STYLE_IDS, { font: bodyFont, latin: latinFont, size: bodySize ? footnoteSizeOf(bodySize) : null });
     applyTo(HEADING_STYLE_IDS, { font: headingFont, size: headingSize });
 
     if (changed) parts.set('word/styles.xml', Buffer.from(styles, 'utf8'));
