@@ -418,7 +418,9 @@
     "probe:reveal": "node scripts/probe/reveal-center.mjs",
     "probe:search-edit": "node scripts/probe/search-edit-keeps-panel.mjs",
     "probe:paste-table": "node scripts/probe/paste-table-header.mjs",
-    "test:close-revert": "node scripts/regress-close-revert.mjs"
+    "test:close-revert": "node scripts/regress-close-revert.mjs",
+    "probe:fill-width": "node scripts/probe/fill-width.mjs",
+    "probe:diagram-toolbar": "node scripts/probe/diagram-toolbar.mjs"
   },
   "dependencies": {
     "@tiptap/core": "3.35.0",

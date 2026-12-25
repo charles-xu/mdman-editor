@@ -53,6 +53,7 @@ import {
 import type { SelfTestDeps } from './selfTests';
 import { createImagePipeline } from './imagePipeline';
 import { computeStats } from './wordCount';
+import { applyFillWidth, isFillWidthOn } from './fillWidth';
 
 interface VscodeApi {
   postMessage(message: unknown): void;
@@ -328,8 +329,13 @@ function topVisibleSourceLine(): number | undefined {
   // pane stayed wherever it had been.
   const contentRect = (editor.view.dom as HTMLElement).getBoundingClientRect();
   const probeTop = Math.max(hostRect.top + 1, contentRect.top + 1);
+  // 探针取内容根的横向中心，而不是写死的 820 窄栏中心：平铺模式下正文撑满
+  // 可用宽度，820 中心会偏到左半边，那一处的 `posAtCoords` 可能落在段落之外。
+  const probeLeft = contentRect.width > 0
+    ? contentRect.left + contentRect.width / 2
+    : hostRect.left + Math.min(hostRect.width, 820) / 2;
   const pos = editor.view.posAtCoords({
-    left: hostRect.left + Math.min(hostRect.width, 820) / 2,
+    left: probeLeft,
     top: probeTop,
   })?.pos;
   if (pos === undefined) return undefined;
@@ -898,7 +904,7 @@ function buildToolbarGroups(): ToolbarGroup[] {
     },
     {
       name: '视图',
-      buttons: [tbSpell(), tbHeadingNumbering(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
+      buttons: [tbSpell(), tbHeadingNumbering(), tbFillWidth(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
     },
   ];
 }
@@ -1020,6 +1026,33 @@ function tbHeadingNumbering(): ToolbarButton {
     isDisabled: () => !editor,
     run: () => setHeadingNumbering(!headingNumberingOn()),
   };
+}
+
+/**
+ * 平铺显示开关（按文件记住，默认关）：正文撑满可用宽度并保留 16px 呼吸边距，
+ * 表格 / 图片 / Mermaid 图随之变宽；关闭回到默认的居中窄栏。
+ */
+function fillWidthOn(): boolean {
+  return isFillWidthOn(vscode.getState<unknown>());
+}
+
+function tbFillWidth(): ToolbarButton {
+  return {
+    id: 'fill-width-toggle',
+    label: '平铺',
+    hint: '撑满窗口宽度',
+    isActive: () => fillWidthOn(),
+    isDisabled: () => !editor,
+    run: () => setFillWidth(!fillWidthOn()),
+  };
+}
+
+function setFillWidth(on: boolean): void {
+  // 状态写进共享的 webview state 袋，与其他键（选区/滚动、缩放、拼写）合并。
+  void vscode.setState(mergeState(vscode.getState<unknown>(), { fillWidth: on }));
+  applyFillWidth(editorHost, on);
+  toolbar?.refresh();
+  toast(on ? '平铺显示已开启' : '平铺显示已关闭');
 }
 
 /** 插入分页符（自定义标记 `<!-- pagebreak -->`，导出 DOCX 时另起一页）。 */
@@ -1385,6 +1418,8 @@ editor.on('transaction', ({ transaction }) => {
 // 编辑器就绪后再建工具栏：TYPORA_BINDINGS / editor 都已初始化（模块提升顺序，
 // 见 buildToolbarGroups 注释），避免加载期 "Cannot read properties of undefined"。
 setupToolbar();
+// 平铺显示状态（按文件记住）：渲染器重建后、第一次渲染前恢复，按钮与版式一起就位。
+applyFillWidth(editorHost, fillWidthOn());
 // 格式化工具栏的激活态跟随当前选区：光标进了加粗段，按钮就点亮。
 editor.on('selectionUpdate', () => toolbar.refresh());
 editor.on('transaction', () => toolbar.refresh());
@@ -1424,6 +1459,7 @@ window.addEventListener('message', event => {
       applyTypography();
       applySpellOptions();
       applyHeadingNumbering();
+      applyFillWidth(editorHost, fillWidthOn());
       toolbar?.refresh();
       sync.applyFromHost(message.content, message.documentVersion, applyContent);
       documentVersion = message.documentVersion;

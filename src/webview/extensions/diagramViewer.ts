@@ -17,6 +17,8 @@
  *     happens by accident.
  */
 
+import { copyDiagramImage } from './diagramCopy';
+
 export interface ViewerHandle {
   close(): void;
 }
@@ -87,7 +89,18 @@ function restoreEditorFocus(host: HTMLElement | null, scrollTop: number): void {
 export interface ViewerOptions {
   /** Deletes the diagram; the NodeView owns how (node + fence together). */
   onDelete?: () => void;
+  /** 退出查看并回到该图的源码编辑态；由 NodeView 负责把面板展开、光标落进去。 */
+  onEdit?: () => void;
 }
+
+/**
+ * 查看层的按钮都收在顶部居中的一条工具条里。
+ *
+ * 原来「删除图表」钉在左上角、关闭 × 钉在右上角，眼睛在图中心、按钮在两头，
+ * 用户要满屏找（而且两个角离得远，误点退出就看不到图）。收成一个居中的
+ * 工具条后：编辑 / 复制 / 删除 / 退出排成一排、紧挨着视线落点，危险动作
+ * （删除）用红色、退出放在最右并加分隔线，位置一眼可辨。
+ */
 
 /**
  * Show `svg` centred in a full-window overlay. The SVG passed in is the live
@@ -136,20 +149,66 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   const closeButton = document.createElement('button');
   closeButton.type = 'button';
   closeButton.className = 'mle-diagram-close';
-  closeButton.textContent = '×';
-  closeButton.title = '关闭 (Esc)';
-  closeButton.setAttribute('aria-label', '关闭');
+  closeButton.textContent = '退出';
+  closeButton.title = '退出查看 (Esc)';
+  closeButton.setAttribute('aria-label', '退出查看');
+
+  /**
+   * 顶部居中工具条里的按钮。每颗都用同一个 `mle-diagram-btn` 基础样式，
+   * 只有动作语义不同（编辑 / 复制普通色，删除危险红，退出带左边分隔线）。
+   */
+  const button = (className: string, label: string, title: string): HTMLButtonElement => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `mle-diagram-btn ${className}`;
+    el.textContent = label;
+    el.title = title;
+    return el;
+  };
+
+  /** 编辑：退出查看并回到源码编辑（与双击图同一目的地，只是入口可见）。 */
+  let editButton: HTMLButtonElement | null = null;
+  if (options.onEdit) {
+    editButton = button('mle-diagram-edit', '编辑', '退出查看并编辑图源码（等同双击图）');
+    editButton.setAttribute('aria-label', '编辑图源码');
+    editButton.addEventListener('click', () => {
+      options.onEdit?.();
+      close();
+    });
+  }
+
+  // 复制：把当前图（PNG 优先、SVG 文本兜底）写进剪贴板。复制期间按钮禁用，
+  // 完成后在按钮上就地反馈——不在屏幕角落弹提示，用户的眼睛本来就在这。
+  const copyButton = button('mle-diagram-copy', '复制', '复制图片到剪贴板');
+  copyButton.setAttribute('aria-label', '复制图片');
+  let copyResetTimer: number | undefined;
+  copyButton.addEventListener('click', () => {
+    if (copyButton.disabled) return;
+    copyButton.disabled = true;
+    copyButton.textContent = '复制中…';
+    void copyDiagramImage(clone).then(outcome => {
+      copyButton.textContent = outcome === 'png' ? '已复制' : outcome === 'svg' ? '已复制 SVG' : '复制失败';
+      copyButton.title = outcome === 'failed'
+        ? '浏览器没有允许写剪贴板，可改用「导出 Word」或截图'
+        : '复制图片到剪贴板';
+      window.clearTimeout(copyResetTimer);
+      copyResetTimer = window.setTimeout(() => {
+        copyResetTimer = undefined;
+        if (copyButton.isConnected) {
+          copyButton.disabled = false;
+          copyButton.textContent = '复制';
+          copyButton.title = '复制图片到剪贴板';
+        }
+      }, 1600);
+    });
+  });
 
   // Deleting from the viewer: the diagram is the thing being looked at, so the
   // action belongs here rather than only on the right-click menu behind it.
-  // `data-danger` gives it the theme's destructive colour.
   let deleteButton: HTMLButtonElement | null = null;
   if (options.onDelete) {
-    deleteButton = document.createElement('button');
-    deleteButton.type = 'button';
-    deleteButton.className = 'mle-diagram-delete';
-    deleteButton.textContent = '删除图表';
-    deleteButton.title = '删除这张图（含 ``` 围栏）';
+    deleteButton = button('mle-diagram-delete', '删除', '删除这张图（含 ``` 围栏）');
+    deleteButton.setAttribute('aria-label', '删除图表');
     deleteButton.dataset.danger = 'true';
     deleteButton.addEventListener('click', () => {
       options.onDelete?.();
@@ -160,6 +219,10 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   /** Viewer chrome: presses here belong to the buttons, not to "click outside". */
   const chrome = document.createElement('div');
   chrome.className = 'mle-diagram-chrome';
+  chrome.setAttribute('role', 'toolbar');
+  chrome.setAttribute('aria-label', '查看工具');
+  if (editButton) chrome.appendChild(editButton);
+  chrome.appendChild(copyButton);
   if (deleteButton) chrome.appendChild(deleteButton);
   chrome.appendChild(closeButton);
   overlay.append(stage, hint, chrome);
@@ -280,6 +343,11 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   const close = (): void => {
     if (done) return;
     done = true;
+    // 复制按钮的「已复制 / 复制失败」自动复位定时器：查看层关了就不用再跑。
+    if (copyResetTimer !== undefined) {
+      window.clearTimeout(copyResetTimer);
+      copyResetTimer = undefined;
+    }
     overlay.removeEventListener('wheel', onWheel);
     overlay.removeEventListener('mousedown', onMouseDown);
     overlay.removeEventListener('dblclick', onDoubleClick);

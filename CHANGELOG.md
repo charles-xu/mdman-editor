@@ -1889,3 +1889,59 @@ Markdown 规范没有分页符，`---` 是主题分隔线（`<hr>`）。此前�
 验证：新增 `test/pageBreak.test.mjs` 8 条（解析/往返、`---` 仍为分隔线、普通注释不受影响、
 编辑区显示、手敲输入规则、字数统计、`replacePageBreaks` 代码围栏、真实导出 DOCX 检查
 `<w:br w:type="page"/>` 与横线）；往返测试加入「分页符与分隔线」样本。
+
+### 平铺显示：正文撑满窗口宽度（2026-12-25 续七十六）
+
+工具栏「视图」组新增「平铺」按钮（默认关，按文件记在 webview state 的 `fillWidth` 键里）：
+开启后正文不再被 820px 的居中窄栏限制，撑满滚动容器的可用宽度，左右只留 16px 呼吸边距，
+表格 / 图片 / Mermaid 图随正文一起变宽；纵向排版（段距、行高、字体）完全不变。关闭即回到
+默认的居中窄栏。
+
+- **只加覆盖规则**（`src/webview/theme.css`）：`.mle-host.is-fill-width` 左右 padding 16px，
+  `.mle-content` 在该类下 `max-width: none`、`margin-left/right: 0`；不改默认 `.mle-content`
+  （820px 居中）的任何一条，开关纯靠宿主类（`src/webview/fillWidth.ts` 的
+  `applyFillWidth` / `isFillWidthOn`，常量 `FILL_WIDTH_PAD = 16` / `FILL_WIDTH_CLASS`）。
+- **状态与恢复**：按钮与「编号」「拼写」同一套（`tbFillWidth` / `setFillWidth`）；
+  `setupToolbar()` 之后、以及 `init` 消息里都按 `fillWidthOn()` 对齐一次类，切标签回来保持。
+- **中心点口径**：`zoomController.ts` 的缩放锚点与 `main.ts` 的视口采样原来写死
+  `min(host.width, 820) / 2`，平铺时会偏到左半边；改成取内容根实际中心
+  （`contentRect.left + contentRect.width / 2`），默认与平铺两种模式都成立。
+- **不碰文档**：不改 Markdown、不进撤销栈、不触发写回；只是显示开关。
+
+验证：typecheck 干净；新增 `test/fillWidth.test.mjs` 6 条（常量、默认关的容错读取、
+类开/关/幂等、CSS 宿主 16px 与 `FILL_WIDTH_PAD` 同值、平铺态 `max-width: none` 与
+margin 归零、默认窄栏仍在）；`npm run build` 后探针 `npm run probe:fill-width` 13 条在
+无头 Chrome 真布局下全过（默认 820 居中窄栏 → 平铺后宿主 padding 16、内容根宽 =
+宿主宽 − 32、gapL/gapR 均为 16、表格宽 952 > 820 → 再点回到 820 居中）；
+`npm test` 758 条单元 + 宿主 smoke 全绿。
+
+### Mermaid 放大查看层：顶部居中工具条（编辑 / 复制 / 删除 / 退出）（2026-12-25 续七十七）
+
+用户 2026-12-25：「mermaid 图片放大的时候，能不能增加复制 mermaid 图片的能力？应该有退出、复制、
+删除的按钮，放最上面两角，感觉操作不是很方便，看能不能优化下」，随后追加「可以再加个编辑按钮，
+然后退回 mermaid 编辑状态」。
+
+- **居中工具条**（`webview/extensions/diagramViewer.ts` + `theme.css`）：原来「删除图表」钉在左上角、
+  「×」钉在右上角（两个对角，离图中心远）；改为 `.mle-diagram-chrome` 固定在顶部 14px 水平居中，
+  按钮按 **编辑 → 复制 → 删除 → 退出** 一排（同一套 `.mle-diagram-btn` 基础样式；删除用
+  `errorForeground` 红、退出左侧加分隔线并放最右）。新增 `mle-diagram-edit` / `mle-diagram-copy`；
+  退出的类名仍是 `.mle-diagram-close`（文案由 × 改成「退出」，title「退出查看 (Esc)」）。
+- **复制**（新 `webview/extensions/diagramCopy.ts`）：把查看层显示的那份 SVG 克隆 → 补 `xmlns`、
+  写死像素宽高、去掉 `style`（防 `max-width` 把它缩回编辑区宽）→ `2x` 画布、**白底** PNG →
+  `navigator.clipboard.write([ClipboardItem({ 'image/png': Blob })])`；白底是因为 redux-color
+  主题节点底色是白、文字深色，透明底贴到深色窗口会看不清字。PNG 路径失败（无 canvas /
+  无 ClipboardItem / 权限被拒）退回 `navigator.clipboard.writeText(SVG 文本)`；两条都失败返回
+  `'failed'`，不抛错。按钮就地反馈：复制中… →「已复制」/「已复制 SVG」/「复制失败」，1.6s 后复位；
+  查看层关闭时清掉定时器。
+- **编辑**：`ViewerOptions.onEdit` → `mermaid.ts` 里 `setMode(true); schedule();` —— 退出查看层、
+  展开源码面板、光标落进源码，与双击图同一目的地；现在入口是可见的按钮。
+- **不改文档**：复制只读克隆出来的 SVG；编辑按钮与双击等价；按钮点击走 `chrome.contains` 分支，
+  mousedown 不会提前关掉查看层。
+
+验证：typecheck 干净；新增 `test/diagramCopy.test.mjs` 7 条（像素尺寸 / SVG 文本去 style 补 xmlns /
+PNG 路径 2x 与 image/png / 失败退回 SVG / 两条都失败 / 无 ClipboardItem 走文本 / CSS 居中工具条与
+旧两角规则已移除）、`test/diagramViewer.test.mjs` 补 2 条（工具条按钮顺序、点编辑关闭查看层并触发
+onEdit）；`npm run build` 后探针 `npm run probe:diagram-toolbar` 9 条在无头 Chrome 真布局 + 真实
+CDP 点击下全过（居中 top=14、中心 592=窗口中心、四按钮一排；CDP 真实点击「复制」终态「已复制」=
+PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退出」只关层不进编辑态）；`npm test`
+767 条单元 + 宿主 smoke 全绿。

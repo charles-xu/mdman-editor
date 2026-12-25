@@ -58,6 +58,8 @@ const builds = [
   // 测试里不能 `import '@tiptap/pm/...'`（那是 tiptap 的裸模块名，node 解析不到）。
   { ...shared, entryPoints: ['node_modules/prosemirror-history/dist/index.js'], outfile: 'dist/test/history-shim.js' },
   { ...shared, entryPoints: ['src/webview/extensions/diagramViewer.ts'], outfile: 'dist/test/diagramViewer.js' },
+  // 图形查看层的「复制图片」：纯工具函数，可在 jsdom 下注入 env 测状态机。
+  { ...shared, entryPoints: ['src/webview/extensions/diagramCopy.ts'], outfile: 'dist/test/diagramCopy.js' },
   { ...shared, entryPoints: ['src/webview/extensions/deferredLowlight.ts'], outfile: 'dist/test/deferredLowlight.js' },
   { ...shared, entryPoints: ['src/webview/tableBarPlacement.ts'], outfile: 'dist/test/tableBarPlacement.js' },
   { ...shared, entryPoints: ['src/webview/extensions/tableControls.ts'], outfile: 'dist/test/tableControls.js' },
@@ -73,6 +75,8 @@ const builds = [
   { ...shared, entryPoints: ['src/extension/fileAssociation.ts'], outfile: 'dist/test/fileAssociation.js' },
   { ...shared, entryPoints: ['src/shared/textStats.ts'], outfile: 'dist/test/textStats.js' },
   { ...shared, entryPoints: ['src/webview/wordCount.ts'], outfile: 'dist/test/wordCount.js' },
+  // 平铺显示：开关状态读取 + 宿主类切换（CSS 规则体由 fillWidth.test 按 theme.css 断言）。
+  { ...shared, entryPoints: ['src/webview/fillWidth.ts'], outfile: 'dist/test/fillWidth.js' },
 ];
 
 for (const build of builds) {
