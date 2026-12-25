@@ -1,5 +1,5 @@
 /**
- * 表格操作的两条入口：控制条（常驻、贴表格上沿）与右键菜单（Typora 的主路径）。
+ * 表格操作的两条入口：控制条（常驻、贴表格上沿）与右键菜单（主路径）。
  *
  * 这里钉住五件事：
  *  1. 两份入口共用同一张动作表 —— 「菜单里有的、控制条里没有」这种漂移不该出现；
@@ -63,9 +63,10 @@ function caretCellText(editor) {
 
 const fakeEditor = () => ({ chain: () => ({ focus: () => ({ run: () => true }) }) });
 
-test('控制条与右键菜单共用同一张动作表', () => {
+test('控制条与右键菜单共用同一张动作表（不含无效的表头切换）', () => {
   const labels = tableMenuItems(fakeEditor()).filter(i => !i.separator).map(i => i.label);
   assert.deepEqual(labels, TABLE_ACTIONS.map(a => a.menuLabel));
+  assert.ok(!TABLE_ACTIONS.some(a => a.id === 'header'), 'Markdown 只允许第一行做表头，不应提供切换表头行动作');
 });
 
 test('每个动作都有短标签与菜单标签，且短标签不更长', () => {
@@ -92,7 +93,7 @@ test('破坏性动作带 danger，非破坏性不带', () => {
   for (const id of ['rowDelete', 'colDelete', 'delete']) {
     assert.equal(byId[id].danger, true, `${id} 应带 danger`);
   }
-  for (const id of ['rowAbove', 'rowBelow', 'colLeft', 'colRight', 'header', 'alignLeft']) {
+  for (const id of ['rowAbove', 'rowBelow', 'colLeft', 'colRight', 'alignLeft']) {
     assert.ok(!byId[id].danger, `${id} 不该带 danger`);
   }
 });
@@ -149,11 +150,34 @@ test('selectTableCellAt：表格外的正文段落返回 false', () => {
   editor.destroy();
 });
 
+test('表格控制条第一个按钮是「隐藏」，隐藏后点击表格重新显示', () => {
+  const editor = openTable();
+  putCaret(editor, textPos(editor, '第一行 A'));
+  const bar = [...document.querySelectorAll('.mle-table-bar')].pop();
+  assert.ok(bar, '应出现表格控制条');
+  assert.equal(bar.style.display, 'flex');
+  const first = bar.querySelector('button');
+  assert.equal(first.dataset.action, 'hide', '第一个按钮必须是隐藏');
+  assert.equal(first.textContent, '隐藏');
+
+  first.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  assert.equal(bar.style.display, 'none', '点隐藏后控制条收起');
+
+  // 点击表格：真实浏览器里 mousedown 会把选区放回单元格；jsdom 没有布局，
+  // 用同样的选区更新模拟这一步。
+  const cell = editor.view.dom.querySelector('td, th');
+  assert.ok(cell, '找不到表格单元格');
+  cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  putCaret(editor, textPos(editor, '第一行 A'));
+  assert.equal(bar.style.display, 'flex', '点击表格后控制条应重新显示');
+  editor.destroy();
+});
+
 /* ------------------------------------------------------------------ *
  * 本列对齐。
  *
- * 曾经每一列都算成第 0 列（取 `$anchor.index(tableDepth + 2)`，那是段落在单元格里的
- * 下标，恒为 0），于是「本列居中」永远只作用于第一列。这几条按列钉住它。
+ * 本列对齐必须按单元格所在列号定位，不能固定作用于第 0 列（段落在单元格里的下标恒为 0）。
+ * 这几条按列钉住它。
  * ------------------------------------------------------------------ */
 
 /** markdown 的分隔行（`| :--- | ---: |`）。 */

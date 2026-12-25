@@ -5,9 +5,9 @@
  *
  * The bundled docx pipeline's convention is that section numbers live IN THE
  * HEADING TEXT (`## 6.9 数据备份流程`), and its reference template deliberately
- * turns OFF Heading auto-numbering so Word does not add a second set. Typora's
- * "Auto Numbering" behaves the same way - the docs say the numbers "are part of
- * the Markdown, they appear in exports and in other editors".
+ * turns OFF Heading auto-numbering so Word does not add a second set. Writing
+ * numbers into the heading text behaves the same way: the numbers are part of
+ * the Markdown and therefore appear in exports and in other editors.
  *
  * So numbering is applied to a TEMPORARY copy of the markdown at export time.
  * The user's .md file is never rewritten, and Word shows real numbers.

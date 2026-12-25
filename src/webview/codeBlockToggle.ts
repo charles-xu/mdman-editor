@@ -5,7 +5,7 @@
  *
  * ── 1. Ctrl+A 之后代码块关不掉 ────────────────────────────────────────────
  *
- * `Ctrl+A` 选中文档，再按 `Ctrl+Shift+K`，**再也关不掉**：每按一次就多一个空
+ * `Ctrl+A` 选中文档，再按 `Ctrl+J`，**再也关不掉**：每按一次就多一个空
  * 代码块。根因不在 CodeBlock 命令，而在它用的活跃判定：
  *
  *     toggleCodeBlock → toggleNode('codeBlock', 'paragraph')

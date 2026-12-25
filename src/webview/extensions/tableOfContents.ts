@@ -1,13 +1,13 @@
 /**
- * `[toc]` — Typora's auto-updating table of contents.
+ * `[toc]` — auto-updating table of contents.
  *
  * Two designs were tried; only this one survives contact with other tools.
  *
  * Keeping `[toc]` as a plain paragraph is byte-honest in one direction only:
  * TipTap's serializer escapes it to `\[toc\]` because `[toc]` looks like a
  * shortcut reference link. `\[toc\]` renders identically in HTML - so the
- * equivalence guard happily writes it - but Pandoc, VS Code and Typora all
- * look for the literal `[toc]`, so the marker silently stops working.
+ * equivalence guard happily writes it - but Pandoc, VS Code and other Markdown
+ * tools all look for the literal `[toc]`, so the marker silently stops working.
  * Measured: `# 手册\n\n[toc]` came back as `# 手册\n\n\[toc\]`.
  *
  * So `[toc]` is its own block node whose serializer emits the marker verbatim.

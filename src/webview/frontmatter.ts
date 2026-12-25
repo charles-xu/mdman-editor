@@ -2,7 +2,7 @@
  * YAML front matter is kept OUTSIDE the ProseMirror document.
  *
  * A rich-text schema has no place for it, and letting the serializer invent one
- * is exactly how Typora-lookalikes destroy metadata. So we split it off before
+ * is exactly how naive editors destroy metadata. So we split it off before
  * parsing and re-attach the original bytes on serialization: untouched front
  * matter stays byte-identical.
  */

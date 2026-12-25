@@ -136,12 +136,12 @@ body {
   z-index: 95;
   min-width: 300px;
   max-width: min(520px, 90vw);
-  padding: 8px;
-  background: var(--vscode-menu-background, #252526);
+  padding: 6px;
+  background: var(--vscode-editorWidget-background, var(--vscode-menu-background, #252526));
   color: var(--vscode-menu-foreground, #cccccc);
-  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, #454545));
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
   border-radius: 6px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size, 13px);
 }
@@ -162,9 +162,10 @@ body {
   flex: 1 1 auto;
   min-width: 180px;
   padding: 4px 6px;
-  background: var(--vscode-input-background, #3c3c3c);
-  color: var(--vscode-input-foreground, #cccccc);
-  border: 1px solid var(--vscode-input-border, transparent);
+  background: #ffffff;
+  color: #1f1f1f;
+  caret-color: #111111;
+  border: 1px solid var(--vscode-widget-border, #444);
   border-radius: 3px;
   font-family: inherit;
   font-size: inherit;
@@ -173,6 +174,11 @@ body {
 
 .mle-prompt-input:focus {
   border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.mle-prompt-input::selection {
+  background: #add6ff;
+  color: #000000;
 }
 
 .mle-prompt-ok,
@@ -551,8 +557,10 @@ body {
  * 同一条虚线分隔、同一个 `.mle-source-bar`）。
  */
 .mle-content .tiptap-mathematics-render[data-type='block-math'].is-editing {
-  border: 1px solid var(--vscode-focusBorder, #007fd4);
+  /* 与表头同一套底色和边框（.mle-content th）：浅灰浮起感，不深不闷，也不与页面底色混在一起。 */
+  border: 1px solid var(--vscode-widget-border, #444);
   border-radius: 6px;
+  background: var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16));
   overflow: hidden;
   text-align: left;
 }
@@ -565,6 +573,7 @@ body {
 .mle-math-source {
   display: none;
   border-top: 1px dashed var(--vscode-widget-border, #444);
+  background: transparent;
   font-size: 0.85em;
   text-align: left;
 }
@@ -575,11 +584,13 @@ body {
   box-sizing: border-box;
   resize: none;
   overflow: hidden;
-  padding: 0.5em 0.6em;
-  border: 1px solid var(--vscode-input-border, transparent);
+  padding: 0.45em 0.55em;
+  /* 输入区白底 + 深色字：与表头底色的编辑面板拉开层次，一眼看出哪里能输入。 */
+  border: 1px solid var(--vscode-widget-border, #444);
   border-radius: 3px;
-  background: var(--vscode-input-background, #3c3c3c);
-  color: var(--vscode-input-foreground, #cccccc);
+  background: #ffffff;
+  color: #1f1f1f;
+  caret-color: #111111;
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 0.9em;
   line-height: 1.5;
@@ -588,6 +599,11 @@ body {
 
 .mle-math-input:focus {
   border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.mle-math-input::selection {
+  background: #add6ff;
+  color: #000000;
 }
 
 /* 源码面板的可见性由模式类驱动，和 mermaid 用同一套 is-preview / is-editing。 */
@@ -1588,10 +1604,7 @@ body {
  * 居中在 820px 的窄栏里，2K/4K 屏上两者隔着一大片空白，每次点格式都要把视线和
  * 鼠标从左边缘拉回来。
  *
- * 为什么不是给 `.mle-toolbar` 加 `justify-content: center`：收起按钮的
- * `margin-left: auto` 会先吃掉全部剩余空间，`justify-content` 直接失效（按钮仍
- * 然贴左）；把收起按钮一起居中，它又会把整排按钮挤偏。所以拆成两层：
- * `.mle-tb-row` 独占剩余宽度并居中按钮，收起按钮留在行外、贴最右。
+ * 整排按钮（含最后一个「隐藏」按钮）都放进居中的 `.mle-tb-row` 里。
  */
 .mle-tb-row {
   flex: 1 1 auto;
@@ -1658,13 +1671,11 @@ body {
  * 只设了 `position: relative` 而没有 `::after` 的旧版本是死代码——属性写了、
  * 提示一次都没出现过；这里补上真正的呈现。
  */
-.mle-tb-btn[data-tooltip],
-.mle-tb-toggle[data-tooltip] {
+.mle-tb-btn[data-tooltip] {
   position: relative;
 }
 
-.mle-tb-btn[data-tooltip]::after,
-.mle-tb-toggle[data-tooltip]::after {
+.mle-tb-btn[data-tooltip]::after {
   content: attr(data-tooltip);
   position: absolute;
   top: calc(100% + 6px);
@@ -1688,16 +1699,14 @@ body {
 }
 
 .mle-tb-btn[data-tooltip]:hover::after,
-.mle-tb-btn[data-tooltip]:focus-visible::after,
-.mle-tb-toggle[data-tooltip]:hover::after,
-.mle-tb-toggle[data-tooltip]:focus-visible::after {
+.mle-tb-btn[data-tooltip]:focus-visible::after {
   opacity: 1;
   visibility: visible;
 }
 
 /*
  * 夹取：居中会让首尾按钮的提示溢出工具栏（甚至撑出横向滚动条）。
- * 每组第一个靠左对齐、最后一个靠右对齐，右侧的收起按钮同理。
+ * 每组第一个靠左对齐、最后一个靠右对齐。
  */
 .mle-tb-group > .mle-tb-btn[data-tooltip]:first-child::after {
   left: 0;
@@ -1710,27 +1719,225 @@ body {
   transform: none;
 }
 
-.mle-tb-toggle[data-tooltip]::after {
-  left: auto;
-  right: 0;
-  transform: none;
+/* 列编辑（Alt + 拖选）：独立高亮层，不吃鼠标事件。 */
+.mle-col-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
 }
 
-.mle-tb-toggle {
-  /* 收起按钮刻意留在居中行**外面**：`margin-left: auto` 只在它不参与居中时
-     才有意义。若把它放进 .mle-tb-row，这个 auto 会吃掉全部剩余空间、
-     justify-content: center 失效，按钮又贴回左边。 */
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 3px 8px;
+.mle-col-rect {
+  position: fixed;
+  pointer-events: none;
+  /* 半透明 + 只描边：不透明的选区色盖在文字上会让字看不清。 */
+  background: rgba(64, 128, 255, 0.22);
+  background: color-mix(in srgb, var(--vscode-editor-selectionBackground, #264f78) 32%, transparent);
+  box-shadow: inset 0 0 0 1px rgba(64, 128, 255, 0.55);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 75%, transparent);
+  border-left: 2px solid var(--vscode-focusBorder, #007fd4);
+  border-radius: 2px;
+}
+
+/* 列编辑就地输入条：光标与输入文字都在这里，输入法/粘贴走原生输入框。 */
+.mle-col-editor {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+}
+
+.mle-col-input {
+  width: 190px;
+  min-height: 24px;
+  padding: 2px 6px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  caret-color: var(--vscode-editorCursor-foreground, var(--vscode-foreground, #ffffff));
+  border: 1px solid var(--vscode-input-border, #3c3c3c);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.mle-col-input:focus {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.mle-col-editor button {
+  min-height: 24px;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.mle-col-editor button:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+/* 快捷键设置面板：与公式编辑窗同一套轻量浮层语言。 */
+.mle-shortcut-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.mle-shortcut-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 92vw);
+  max-height: min(680px, 86vh);
+  padding: 10px 12px 12px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.mle-shortcut-head h2 {
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.mle-shortcut-close {
   border: none;
   background: transparent;
-  color: var(--vscode-foreground, #aaaaaa);
-  font-size: 13px;
-  cursor: pointer;
+  color: var(--vscode-foreground, #cccccc);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
   border-radius: 4px;
+  cursor: pointer;
 }
 
-.mle-tb-toggle:hover {
+.mle-shortcut-close:hover {
   background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.mle-shortcut-hint {
+  margin: 0 0 8px;
+  font-size: 0.86em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-shortcut-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 14px;
+}
+
+.mle-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.mle-shortcut-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mle-shortcut-input {
+  flex: 0 0 auto;
+  width: 128px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+  border-radius: 3px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.92em;
+  text-align: center;
+  outline: none;
+  cursor: pointer;
+}
+
+.mle-shortcut-input:focus {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.mle-shortcut-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.22));
+}
+
+.mle-shortcut-error {
+  color: var(--vscode-errorForeground, #f48771);
+  font-size: 0.86em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mle-shortcut-spacer {
+  flex: 1 1 auto;
+}
+
+.mle-shortcut-foot button {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+}
+
+.mle-shortcut-foot button:hover {
+  background: var(--vscode-button-secondaryHoverBackground, #45494e);
+}
+
+.mle-shortcut-foot .mle-shortcut-save {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+}
+
+.mle-shortcut-foot .mle-shortcut-save:hover {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+@media (max-width: 520px) {
+  .mle-shortcut-list {
+    grid-template-columns: 1fr;
+  }
 }

@@ -7,7 +7,8 @@
  * `code: true` block means:
  *   - parsing keeps every byte (no tag is interpreted);
  *   - serialization emits exactly what was stored;
- *   - the user can still edit the markup in place, like Typora's HTML block.
+ *   - the user can still edit the markup in place, as with HTML blocks in other
+ *     Markdown editors.
  *
  * TOKEN NAME WARNING: the renderer parses with **marked**, whose block token is
  * `html`. markdown-it calls the same thing `html_block`. The host-side modules

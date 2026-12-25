@@ -54,6 +54,44 @@ const entries = new Set<SourceEditEntry>();
 /** Most recently opened, used when the selection is not inside any of them. */
 let lastOpened: SourceEditEntry | null = null;
 
+/**
+ * 所有带源码面板的 NodeView 的「打开」入口（无论当前开没开）。
+ *
+ * `entries` 只装**已经打开**的面板，供 Esc / 计数使用；插入节点后要主动展开
+ * 编辑区时面板还没开，所以另登记一份。按 view + kind + 节点位置查找。
+ */
+export interface SourceEditOpener {
+  kind: SourceEditKind;
+  view: EditorView;
+  getPos: () => number | undefined;
+  nodeSize: () => number;
+  open: () => void;
+}
+
+const openers = new Set<SourceEditOpener>();
+
+export function registerSourceEditOpener(opener: SourceEditOpener): void {
+  openers.add(opener);
+}
+
+export function unregisterSourceEditOpener(opener: SourceEditOpener): void {
+  openers.delete(opener);
+}
+
+/** 展开指定位置上那个节点的源码面板；没找到返回 false。 */
+export function openSourceEditAt(view: EditorView, kind: SourceEditKind, pos: number): boolean {
+  for (const opener of openers) {
+    if (opener.view !== view || opener.kind !== kind) continue;
+    const start = opener.getPos();
+    if (typeof start !== 'number') continue;
+    if (pos >= start && pos <= start + opener.nodeSize()) {
+      opener.open();
+      return true;
+    }
+  }
+  return false;
+}
+
 export function registerSourceEdit(entry: SourceEditEntry): void {
   entries.add(entry);
   lastOpened = entry;

@@ -8,7 +8,7 @@
  *    body:
  *        |        |        |      <- empty header, pure noise
  *        | 术语   | 定义   |
- *    Promoting the first row to `<th>` matches what Typora does and loses
+ *    Promoting the first row to `<th>` matches what most Markdown editors do and loses
  *    nothing, because the row is already visually distinct in the source.
  *
  * 2. `rowspan` / `colspan` cannot exist in GFM. The content survives but the

@@ -23,7 +23,7 @@
  * extension so files round-trip byte-for-byte identically.
  */
 import { InputRule, Node, mergeAttributes } from '@tiptap/core';
-import type { JSONContent, MarkdownToken } from '@tiptap/core';
+import type { Editor, JSONContent, MarkdownToken } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import { Selection } from '@tiptap/pm/state';
@@ -35,7 +35,11 @@ import {
   buildSourceBar,
   createSourcePanel,
   editingSourceCount,
+  openSourceEditAt,
+  registerSourceEditOpener,
   sourceEditEscapePlugin,
+  unregisterSourceEditOpener,
+  type SourceEditOpener,
   type SourcePanel,
 } from './sourceEdit';
 
@@ -119,7 +123,7 @@ function findInlineMathTyped(
  *
  *   - `$$…$$` completed on one line, anywhere in the paragraph (the mid-line
  *     case splits the paragraph, exactly as re-opening the file would);
- *   - `$$` + Enter on a line of its own - Typora's gesture.
+ *   - `$$` + Enter on a line of its own - the common block-math gesture.
  *
  * Both used to be unreachable. The block rule demanded FIVE dollar signs
  * (`/^\$\$\$([^$]+)\$\$\$$/`, inherited from upstream) and was anchored to the
@@ -207,6 +211,39 @@ function replaceWithCaretAfter(tr: Transaction, from: number, to: number, node: 
 /** Test seam: how many formulas are showing their source panel right now. */
 export function editingMathCount(): number {
   return editingSourceCount('math');
+}
+
+/** 工具栏「公式」按钮插入的示例公式。 */
+export const EXAMPLE_BLOCK_MATH = 'y = \\sin(x)';
+
+/**
+ * 插入一个块公式；`openEdit` 为 true 时立刻展开它的源码面板。
+ *
+ * 工具栏按钮走这里：插入示例公式后直接进入编辑态，不用再双击一次。
+ */
+export function insertBlockMath(editor: Editor, latex: string, openEdit = false): boolean {
+  const inserted = editor
+    .chain()
+    .focus()
+    .insertContent({ type: 'blockMath', attrs: { latex } })
+    .run();
+  if (!inserted) return false;
+  if (!openEdit) return true;
+
+  // 插入块节点后选区通常是新节点上的 NodeSelection；找不到时再按范围兜底。
+  const { selection, doc } = editor.state;
+  let pos: number | null = null;
+  const selected = doc.nodeAt(selection.from);
+  if (selected?.type.name === 'blockMath') {
+    pos = selection.from;
+  } else {
+    doc.forEach((node, offset) => {
+      if (pos !== null || node.type.name !== 'blockMath') return;
+      if (offset < selection.from && selection.from < offset + node.nodeSize) pos = offset;
+    });
+  }
+  if (pos !== null) openSourceEditAt(editor.view, 'math', pos);
+  return true;
 }
 
 /**
@@ -368,6 +405,7 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
         let enterEdit: (() => void) | null = null;
         /** Hoisted out of the block-only branch: `destroy` has to unregister it. */
         let self: SourcePanel | null = null;
+        let opener: SourceEditOpener | null = null;
         let sourceEl: HTMLElement | null = null;
 
         if (variant.kind === 'block') {
@@ -421,6 +459,14 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
             else panel.close();
           };
           enterEdit = () => setMode(true);
+          opener = {
+            kind: 'math',
+            view: editor.view,
+            getPos: () => getPos() as number | undefined,
+            nodeSize: () => current.nodeSize,
+            open: () => setMode(true),
+          };
+          registerSourceEditOpener(opener);
 
           input = document.createElement('textarea');
           input.className = 'mle-math-input';
@@ -577,6 +623,7 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
             // to close a panel whose `getPos()` is undefined, which reads to the
             // user as "Esc does nothing".
             self?.destroy();
+            if (opener) unregisterSourceEditOpener(opener);
           },
         };
       };

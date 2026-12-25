@@ -29,8 +29,10 @@ import { FootnoteDef, FootnoteRef, FootnoteSyntax } from './extensions/footnotes
 import { MermaidNormalize } from './extensions/mermaidNormalize';
 import { TableHeaderNormalize } from './extensions/tableHeaderNormalize';
 import { Spellcheck, DEFAULT_SPELL_STATE, type SpellState } from './extensions/spellcheck';
-import { dispatchShortcut, type HostBridge, type ShortcutContext } from './shortcuts';
+import { dispatchShortcut, configureShortcuts, type HostBridge, type ShortcutContext } from './shortcuts';
 import { transformOfficeHtml } from './pasteNormalize';
+import { insertPlainText } from './plainPaste';
+import { ColumnEdit } from './columnEdit';
 import { TableControls } from './extensions/tableControls';
 import { Toc } from './extensions/tableOfContents';
 import { createSlashMenu } from './slashMenu';
@@ -45,6 +47,7 @@ import { serializeWithBlockEscapes } from './markdownEscape';
 // 测试要断言「几张公式正开着源码面板」——那个计数在 math 模块里，而测试只 import
 // 这个入口（`dist/test/realEditor.js`）。与 `editingMermaidCount` 同样从这里转出去。
 export { editingMathCount } from './extensions/math';
+export { insertBlockMath, EXAMPLE_BLOCK_MATH } from './extensions/math';
 export { refreshHeadingNumbers } from './extensions/headingNumbering';
 
 export interface EditorSettings {
@@ -54,6 +57,8 @@ export interface EditorSettings {
   headingNumberingEnabled?: () => boolean;
   /** 自动配对括号与引号开关（mdman.autoPair）；缺省 = 开启。 */
   autoPairEnabled?: () => boolean;
+  /** 自定义快捷键（mdman.shortcuts，动作 ID → 组合键）；缺省 = 全部默认。 */
+  shortcuts?: Record<string, string>;
 }
 
 export interface EditorCallbacks {
@@ -65,6 +70,7 @@ export interface EditorCallbacks {
   host?: HostBridge;
   toggleFocusMode?: () => void;
   toggleTypewriterMode?: () => void;
+  toggleToolbar?: () => void;
   /** Something about pasted content the user should be told about. */
   onPasteWarning?: (warning: string) => void;
   /** Spelling-check state (ignored words). Defaults to empty; missing = no ignore list. */
@@ -138,6 +144,7 @@ export function buildExtensions(
     // 预览；这一层把它归一成 mermaid 节点。
     MermaidNormalize,
     TableHeaderNormalize,
+    ColumnEdit,
     HeadingNumbering.configure({
       enabled: settings.headingNumberingEnabled ?? (() => false),
     }),
@@ -302,14 +309,23 @@ export function createEditor(
   callbacks: EditorCallbacks
 ): Editor {
   configureMermaid({ theme: settings.mermaidTheme, look: settings.mermaidLook });
+  configureShortcuts(settings.shortcuts);
 
   const noopHost: HostBridge = {
     editLink: () => {},
     insertImage: () => {},
     toggleSourceMode: () => {},
-    focusOutline: () => {},
     toggleSidebar: () => {},
   };
+
+  /**
+   * 下一次 paste 事件是否走「粘贴为纯文本」。
+   *
+   * Ctrl+Shift+V 在 keydown 里只打标记、不 preventDefault：让浏览器照常派发
+   * 原生 paste 事件，再由 handlePaste 从 clipboardData 取 text/plain 插入。
+   * 这样不用申请剪贴板读取权限，也不和图片粘贴的 paste 监听打架。
+   */
+  let plainPastePending = false;
 
   const editor = new Editor({
     element,
@@ -325,8 +341,16 @@ export function createEditor(
         'aria-label': 'Markdown live editor',
       },
       handleKeyDown: (view, event) => {
+        // Ctrl+Shift+V：只打标记、放行原生 paste 事件（见 plainPastePending）。
+        const key = event.key.toLowerCase();
+        if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === 'v') {
+          plainPastePending = true;
+          return false;
+        }
+        // 别的键先清掉上一次没等到 paste 的标记，避免下一次普通粘贴被误判。
+        plainPastePending = false;
         // 源码面板（mermaid / 公式）自己的按键先处理：那是**本扩展画的 UI**，
-        // 与 Typora 键位开不开无关。Tab / Enter 在这里必须被认领 ——
+        // 与快捷键方案无关。Tab / Enter 在这里必须被认领 ——
         // contenteditable 的两个默认行为都会把源码编辑弄坏：
         //   - Tab 把焦点移到下一个可聚焦元素（也就是「完成」按钮）；
         //   - Enter 让 ProseMirror 切开当前文本块（图被切成两块，第二块掉到围栏外）。
@@ -337,6 +361,7 @@ export function createEditor(
           host: callbacks.host ?? noopHost,
           toggleFocusMode: callbacks.toggleFocusMode ?? (() => {}),
           toggleTypewriterMode: callbacks.toggleTypewriterMode ?? (() => {}),
+          toggleToolbar: callbacks.toggleToolbar ?? (() => {}),
         };
         return dispatchShortcut(event as KeyboardEvent, ctx);
       },
@@ -373,7 +398,14 @@ export function createEditor(
        * `transformPasted` 处理表头即可；单元格内复制的文字已由
        * `dropTableSliceContext` 在解析阶段还原成普通段落。
        */
-      handlePaste: (view, _event, slice) => {
+      handlePaste: (view, event, slice) => {
+        if (plainPastePending) {
+          plainPastePending = false;
+          event.preventDefault();
+          const text = event.clipboardData?.getData('text/plain') ?? '';
+          if (text) insertPlainText(view, text);
+          return true;
+        }
         let hasWholeTable = false;
         slice.content.descendants(node => {
           if (node.type.name === 'table') hasWholeTable = true;

@@ -58,7 +58,7 @@ test('表格中间单元格 Tab 只移动光标，不加行', () => {
   assert.equal(rowsOf(markdown), before, `Tab 不该加行:\n${markdown}`);
 });
 
-test('最后一个单元格 Tab 自动加一行（Typora 行为）', () => {
+test('最后一个单元格 Tab 自动加一行', () => {
   const editor = openTable();
   editor.commands.setTextSelection(cellPos(editor, 1, 1) + 1);
   const before = rowsOf(editor.getMarkdown());

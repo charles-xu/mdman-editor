@@ -109,7 +109,7 @@ export async function run() {
   await tocDoc.save();
   const tocOnDisk = new TextDecoder().decode(await vscode.workspace.fs.readFile(tocUri));
   // The whole point: the marker must stay literal, because Pandoc, VS Code and
-  // Typora all look for `[toc]` and an escaped form silently stops working.
+  // other Markdown tools look for `[toc]` and an escaped form silently stops working.
   assert.ok(tocOnDisk.includes('[toc]'), `[toc] 丢了:\n${tocOnDisk}`);
   assert.ok(!tocOnDisk.includes('\\[toc\\]'), `[toc] 被转义了:\n${tocOnDisk}`);
   assert.ok(tocOnDisk.includes('|----|----|'), `未编辑的表格分隔行被重排:\n${tocOnDisk}`);
@@ -250,7 +250,7 @@ export async function run() {
       steps: [{ key: 'u', ctrl: true }],
       expectContains: ['<u>原始文本</u>'],
     },
-    // 下面这几条是本轮新对齐的 Typora 键位，之前全部落在 TipTap 默认上。
+    // 下面这几条是默认快捷键的行为对齐。
     {
       label: 'Ctrl+1 标题 1',
       content: '原始文本',
@@ -262,7 +262,7 @@ export async function run() {
       label: 'Ctrl+Shift+Q 引用',
       content: '原始文本',
       selectAll: true,
-      steps: [{ key: 'Q', ctrl: true, shift: true }],
+      steps: [{ key: 'q', ctrl: true, shift: true }],
       expectContains: ['> 原始文本'],
       // 切换块类型后，全选语义仍在同一块上。
       expectSelected: '原始文本',
@@ -271,14 +271,14 @@ export async function run() {
       label: 'Ctrl+Shift+[ 有序列表',
       content: '原始文本',
       selectAll: true,
-      steps: [{ key: '{', ctrl: true, shift: true }],
+      steps: [{ key: '[', ctrl: true, shift: true }],
       expectContains: ['1. 原始文本'],
     },
     {
       label: 'Ctrl+Shift+` 行内代码',
       content: '原始文本',
       selectAll: true,
-      steps: [{ key: '~', ctrl: true, shift: true }],
+      steps: [{ key: '`', ctrl: true, shift: true }],
       expectContains: ['`原始文本`'],
     },
     {

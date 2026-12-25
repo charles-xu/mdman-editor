@@ -1,5 +1,5 @@
 /**
- * Auto-pair brackets and quotes (Typora's "Auto pair brackets and quotes").
+ * Auto-pair brackets and quotes.
  *
  * Input-level only: the paired characters are real document text, so they go
  * through ordinary ProseMirror transactions and undo like typing. The pair set

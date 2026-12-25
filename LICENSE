@@ -26,4 +26,4 @@ Design and semantics of the document-sync and file-fidelity layers follow the
 MIT-licensed work of concretios/markdown-for-humans. DOCX export delegates to
 the docx-markdown skill (MIT). See README.md for details.
 
-This project is not affiliated with, nor does it contain code from, Typora.
+This project is not affiliated with any third-party Markdown editor and does not contain code from one.

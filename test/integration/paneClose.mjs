@@ -78,6 +78,26 @@ export async function run() {
     await delay(800);
   }
 
+  // ---- 1b. two panes, close the RAW source pane -----------------------
+  {
+    const { uri, document } = await setup(api, 'close-source-pane', { withRawPane: true });
+    const before = panesOf(uri).length;
+    const raw = panesOf(uri).find(p => p.viewType !== 'mdman.editor');
+    check('1b 找到源码窗格', !!raw, panesOf(uri).map(p => p.viewType).join(','));
+    if (raw) {
+      await vscode.window.tabGroups.close(raw.tab, true);
+      await delay(2000);
+      const disk = await readDisk(uri);
+      check('1b 关闭源码窗格后编辑区内容还在', has(document.getText(), '新内容'), document.getText().replace(/\n/g, '\\n'));
+      check('1b 没有背着用户存盘', !has(disk, '新内容'), disk.replace(/\n/g, '\\n'));
+      check('1b 缓冲区仍是未保存', document.isDirty);
+      check('1b 窗格数 2 -> 1', panesOf(uri).length === 1 && before === 2);
+      for (const pane of panesOf(uri)) await vscode.window.tabGroups.close(pane.tab, true);
+      await delay(1500);
+      check('1b 关闭最后一个窗格时提示生效（缓冲区回到已保存内容）', !has(document.getText(), '新内容'));
+    }
+  }
+
   // ---- 2. two panes, close one, then the last --------------------------
   {
     const { uri, document } = await setup(api, 'close-both', { withRawPane: true });

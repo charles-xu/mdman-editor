@@ -10,7 +10,7 @@
  * The node keeps the diagram SOURCE as its text content, so serialization is a
  * plain fenced block and the round-trip cannot lose anything.
  */
-import { Node, mergeAttributes, type NodeViewRendererProps } from '@tiptap/core';
+import { Node, mergeAttributes, type Editor, type NodeViewRendererProps } from '@tiptap/core';
 import { isMermaidLanguage } from './mermaidNormalize';
 import { showDiagramViewer } from './diagramViewer';
 import { sanitizeSvg } from './svgSanitize';
@@ -133,12 +133,25 @@ export interface MermaidOptions extends MermaidRenderOptions {
   debounce: number;
   /**
    * Render failures must reach the host. Silently leaving the preview blank is
-   * how "mermaid doesn't render" becomes undebuggable - Typora at least shows a
-   * syntax error, and we additionally report it into diagnostics.
+   * how "mermaid doesn't render" becomes undebuggable - the preview should show
+   * a syntax error, and we additionally report it into diagnostics.
    */
   onRenderError?: (source: string, message: string) => void;
   /** Called just before the viewer's delete button removes the node. */
   onBeforeDelete?: () => void;
+}
+
+/** 插入一个带示例内容的 Mermaid 图块（工具栏、快捷键与 `/` 菜单共用）。 */
+export function insertMermaid(editor: Editor): boolean {
+  return editor
+    .chain()
+    .focus()
+    .insertContent({
+      type: 'mermaid',
+      attrs: { language: 'mermaid' },
+      content: [{ type: 'text', text: 'graph LR\n  草稿 --> 评审 --> 发布' }],
+    })
+    .run();
 }
 
 export const Mermaid = Node.create<MermaidOptions>({
@@ -223,7 +236,7 @@ export const Mermaid = Node.create<MermaidOptions>({
         message: 'NODEVIEW-CREATED',
       });
       const dom = document.createElement('div');
-      // 默认只看图。Typora 也是这个约定：图是内容，源码是细节，需要时才展开。
+      // 默认只看图：图是内容，源码是细节，需要时才展开。
       dom.className = 'mle-mermaid-wrap is-preview';
       const preview = document.createElement('div');
       preview.className = 'mle-mermaid-preview';
