@@ -53,6 +53,8 @@ export interface EditorOptions {
   headingNumbering: 'off' | 'auto';
   /** 自动配对括号与引号（`mdman.autoPair`），只影响键入，不改已有内容。 */
   autoPair: boolean;
+  /** 自定义快捷键（`mdman.shortcuts`）：动作 ID → 组合键；未列出的用默认。 */
+  shortcuts?: Record<string, string>;
   /**
    * User word list (`mdman.spell.words`): words treated as correctly spelled.
    * Project terms, product names, jargon. Merged into the dictionary lookup.
@@ -497,6 +499,12 @@ export interface HeadingNumberingSetMessage {
   enabled: boolean;
 }
 
+/** 渲染层「快捷键设置」面板保存：宿主写入 `mdman.shortcuts`。 */
+export interface ShortcutsSetMessage {
+  type: 'shortcuts.set';
+  shortcuts: Record<string, string>;
+}
+
 export type HostToWebview =
   | InitMessage
   | SyncMessage
@@ -535,6 +543,7 @@ export type WebviewToHost =
   | HostRequestMessage
   | ExportDialogMessage
   | HeadingNumberingSetMessage
+  | ShortcutsSetMessage
   | StatsMessage;
 
 /**
@@ -633,7 +642,6 @@ export interface HostRequestMessage {
   request:
     | 'insertImage'
     | 'toggleSourceMode'
-    | 'focusOutline'
     | 'toggleSidebar'
     | 'docx.exportDialog'
     | 'docx.exportAgain'

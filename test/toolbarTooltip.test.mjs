@@ -1,10 +1,6 @@
 /**
- * 工具栏悬停提示必须带上快捷键，且必须真的会显示出来。
- *
- * 回归：旧版只写了 `.mle-tb-btn[data-tooltip] { position: relative }`，
- * **没有 `::after`** —— 属性设了、样式写了，提示一次都没出现过。工具栏的全部
- * 意义是「让新手边点边学快捷键」，提示不出现等于这个功能不存在，而且静态检查
- * 也看不出来（属性在、类名在），只有断言「提示文本真的渲染」才抓得住。
+ * 工具栏悬停提示必须带上快捷键，并且真的渲染出来：仅有 data-tooltip 属性和
+ * `position: relative` 不够，CSS 必须提供 `::after` 的可见呈现。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,29 +58,25 @@ test('首尾按钮的提示会被夹取，不溢出工具栏', () => {
     '每组最后一个按钮的提示需要靠右对齐');
 });
 
-test('收起按钮也走同一套提示（不再用 title，避免两套出现速度/外观）', () => {
+test('隐藏按钮也走同一套提示（不再用 title，避免两套出现速度/外观）', () => {
   const handle = build([{ id: 'bold', label: '加粗', hint: 'Ctrl+B', isActive: () => false, run: () => {} }]);
-  const toggle = handle.el.querySelector('.mle-tb-toggle');
-  assert.ok(toggle, '找不到收起按钮');
-  assert.ok(toggle.getAttribute('data-tooltip'), '收起按钮也必须有 data-tooltip');
-  assert.equal(toggle.getAttribute('title'), null, '不该同时留 title（两套提示会打架）');
-  assert.match(css, /\.mle-tb-toggle\[data-tooltip\]::after/, '收起按钮的提示样式缺失');
+  const hide = handle.el.querySelector('.mle-tb-hide');
+  assert.ok(hide, '找不到隐藏按钮');
+  assert.ok(hide.classList.contains('mle-tb-btn'), '隐藏按钮复用 .mle-tb-btn 的提示样式');
+  assert.ok(hide.getAttribute('data-tooltip'), '隐藏按钮也必须有 data-tooltip');
+  assert.match(hide.getAttribute('data-tooltip') ?? '', /Ctrl\+Alt\+H/, '提示里要带切换快捷键');
+  assert.equal(hide.getAttribute('title'), null, '不该同时留 title（两套提示会打架）');
   handle.dispose();
 });
 
 /**
- * 用户报「工具栏在左侧，大屏幕的时候不怎么方便」。修法是「居中行 + 行尾控件」
- * 两层结构，而且**两层缺一不可**：`justify-content: center` 写在
- * `.mle-toolbar` 上会被收起按钮的 `margin-left: auto` 完全抵消（auto 先吃掉全部
- * 剩余空间），按钮依旧贴左。所以这里同时钉住「行居中」与「收起按钮在行外」。
+ * 整排按钮（含最后一个隐藏按钮）都在居中的 `.mle-tb-row` 里。
  */
-test('CSS：居中行真的居中，且收起按钮留在行外贴右', () => {
+test('CSS：居中行真的居中，隐藏按钮放在行内最后', () => {
   const row = ruleBody('.mle-tb-row');
   assert.ok(row, '缺少 .mle-tb-row 规则');
-  assert.match(row, /justify-content:\s*center/, '按钮行必须居中，否则大屏上仍贴左侧');
+  assert.match(row, /justify-content:\s*center/, '按钮行必须居中');
   // min-width: 0 让这一行在窄窗口里可以被压缩，而不是把工具栏撑出横向滚动条。
   assert.match(row, /min-width:\s*0/, '居中行必须允许收缩');
-  const toggle = ruleBody('.mle-tb-toggle');
-  assert.ok(toggle, '缺少 .mle-tb-toggle 规则');
-  assert.match(toggle, /margin-left:\s*auto/, '收起按钮要在最右（它必须留在居中行外面才成立）');
+  assert.equal(ruleBody('.mle-tb-toggle'), null, '不应存在独立的行尾收起按钮样式');
 });

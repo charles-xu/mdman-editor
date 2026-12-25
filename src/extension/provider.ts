@@ -2,7 +2,7 @@
  * CustomTextEditorProvider that owns the "do not rewrite what you did not edit"
  * contract.
  *
- * Authority split (the part most Typora-lookalikes get wrong):
+ * Authority split (the part most naive Markdown editors get wrong):
  *   - the editable Markdown source is always the VS Code TextDocument;
  *   - the webview only PROPOSES serializations;
  *   - every mutation goes through `WorkspaceEdit`, so save / dirty / Git stay native.
@@ -101,6 +101,14 @@ const docKey = (uri: vscode.Uri): string => uri.toString();
 const RESTORE_ECHO_SOURCE = 'restore-revert-buffer';
 
 /**
+ * 窗格关闭后多久内发生的「回滚到磁盘」视为关闭提示的「不保存」。
+ *
+ * 关闭一个窗格时，VS Code 可能先把页签从 tabGroups 移除、再对共享缓冲区执行
+ * revert；此时剩余页签数已经是 1，不能只看页签数判断，需要这段短窗口识别刚发生的关闭。
+ */
+const PANE_CLOSE_REVERT_WINDOW_MS = 2000;
+
+/**
  * Explicit non-goal: remote (SSH / WSL / Codespaces) and virtual workspaces.
  * `untitled` is allowed because a fresh buffer has no remote filesystem to fail
  * on. See `capabilities` in package.json and the README section.
@@ -185,6 +193,10 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
    * ordinary content change. See `restoreRevertedBuffer`.
    */
   private readonly lastGoodText = new Map<string, string>();
+  /** 最近关闭过窗格的文档：关闭提示选「不保存」造成的回滚只在这个短窗口内还原。 */
+  private readonly paneClosedAt = new Map<string, number>();
+  /** 正在还原回滚缓冲区的文档：并发触发时只应用一次 WorkspaceEdit。 */
+  private readonly restoring = new Set<string>();
   /** Panels refused because their scheme is unsupported. */
   private readonly unsupported = new Map<string, vscode.WebviewPanel>();
   /** Set by registerDocxCommands: drives the in-webview export dialog. */
@@ -257,11 +269,26 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       post: (view, message) => this.post(view, message),
       onViewportLine: (document, fileLine) => this.hooks.onViewportLine?.(document, fileLine),
       updateWatch: (document, view) => this.updateViewportWatch(document, view),
-      onPaneClosed: (document, view) => {
-        void this.restoreRevertedBuffer(document, new Set([view]));
+      onPaneClosed: document => {
+        this.paneClosedAt.set(docKey(document.uri), Date.now());
+        void this.restoreRevertedBuffer(document);
       },
     });
     context.subscriptions.push(
+      vscode.window.tabGroups.onDidChangeTabs(event => {
+        for (const tab of event?.closed ?? []) {
+          const uri = (tab.input as { uri?: vscode.Uri } | undefined)?.uri;
+          if (!uri) continue;
+          const key = docKey(uri);
+          if (this.views.has(key)) this.paneClosedAt.set(key, Date.now());
+        }
+      }),
+      vscode.workspace.onDidCloseTextDocument(document => {
+        const key = docKey(document.uri);
+        this.lastGoodText.delete(key);
+        this.paneClosedAt.delete(key);
+        this.restoring.delete(key);
+      }),
       vscode.workspace.onDidChangeTextDocument(event => this.onDocumentChanged(event)),
       vscode.workspace.onDidSaveTextDocument(document => this.onDocumentSaved(document)),
       vscode.workspace.onDidChangeConfiguration(event => {
@@ -411,6 +438,12 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         this.hooks.onHeadingNumbering?.(document, message.enabled);
         return;
       }
+      if (message.type === 'shortcuts.set') {
+        await vscode.workspace
+          .getConfiguration('mdman')
+          .update('shortcuts', message.shortcuts, vscode.ConfigurationTarget.Global);
+        return;
+      }
       if (message.type === 'stats') {
         this.hooks.onStats?.(document, message);
         return;
@@ -471,6 +504,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       // Our own echo: `lastApplied` still matches the file, so the renderer is
       // what produced it and must not be rebuilt (that resets the caret).
       if (this.lastApplied.get(key) === text) return;
+      // 关闭提示的回滚正在还原：磁盘旧文本不能先推给渲染层，否则渲染层被刷回旧内容。
+      if (this.isRevertPending(document, key)) return;
       this.pushSync(view, text, document.version, 'external');
     });
 
@@ -483,7 +518,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         this.coordinators.delete(key);
         this.lastApplied.delete(key);
         this.lastAppliedSource.delete(key);
-        this.lastGoodText.delete(key);
+        // lastGoodText 留给「关闭一个窗格、另一个页签还在」的回滚还原；
+        // 文档真正关闭时由 onDidCloseTextDocument 清理。
       }
       // The rich view and the raw source pane are two TABS onto ONE
       // TextDocument. VS Code's "save before closing?" is per tab and is
@@ -636,14 +672,15 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
 
   private onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
     const key = docKey(event.document.uri);
-    const views = this.views.get(key);
-    if (!views || views.size === 0) return;
+    const views = this.views.get(key) ?? new Set<ViewState>();
+    // 富文本视图关掉后源码页签可能还在：最近刚关过窗格时仍要处理它的回滚还原。
+    if (views.size === 0 && !this.hasRecentPaneClose(key)) return;
     // Pure dirty-state transitions (save / autosave) carry no content change.
     // A close-prompt revert can arrive either way; it is recognised by
     // `handleContentChange` comparing against the last GOOD text, so nothing
     // needs deciding here.
     if (event.contentChanges.length === 0) {
-      if (!event.document.isDirty) void this.restoreRevertedBuffer(event.document, views);
+      if (!event.document.isDirty) void this.restoreRevertedBuffer(event.document);
       return;
     }
 
@@ -661,39 +698,26 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
    *  - a **user undo that lands on the saved state**: also clean, also equal to
    *    disk - but that is the user's own decision and must be respected.
    *
-   * The discriminator is the OTHER pane: a revert is only undone when another
-   * tab for the same document still exists. A lone pane has no "other pane" to
-   * protect, so an undo there is never touched (and closing that pane gets the
-   * native prompt, which is the behaviour asked for).
+   * The discriminator is the OTHER tab/pane: a revert is only undone when
+   * another tab for the same document still exists after the close. A lone
+   * pane has no other tab to protect, so closing the last tab respects
+   * "Don't Save" (and an explicit Revert File there is never touched).
    */
   private async handleContentChange(
     event: vscode.TextDocumentChangeEvent,
     views: Set<ViewState>
   ): Promise<void> {
     /**
-     * 先判断这是不是「关窗格选不保存」造成的回滚，**再**决定要不要刷新基线。
-     *
-     * 原来的顺序反了：第 717 行无条件用 `event.document.getText()` 覆盖
-     * `lastGoodText`，而回滚后那个文本正是磁盘上的旧内容。于是：
-     *   1. 回滚 → `lastGoodText` 被写成磁盘内容；
-     *   2. `restoreRevertedBuffer` 拿「已知 = 磁盘」去比对，判定「没有东西要还原」，
-     *      直接返回；
-     *   3. 用户的修改**静默丢失**，富文本区还收到一次 sync（用户看到的「刷新了一下」）。
-     *
-     * 所以先认回滚，认出来就直接还原缓冲区并推回原内容，不做任何同步。
+     * 先判断这是不是「关窗格选不保存」造成的回滚，再决定是否刷新基线：
+     * 回滚后的文本正是磁盘上的旧内容，若先写进 `lastGoodText`，已知内容就会被
+     * 覆盖成磁盘文本，`restoreRevertedBuffer` 判定「没有东西要还原」而静默丢失修改。
      */
     const key = docKey(event.document.uri);
-    if (!event.document.isDirty && this.paneCountFor(event.document) >= 2) {
-      const known = this.lastGoodText.get(key);
-      const current = event.document.getText();
-      if (known !== undefined && !sameText(known, current)) {
-        const onDisk = await this.diskText(event.document);
-        // 当前缓冲区正好等于磁盘 = 这是回滚，不是用户自己撤销到保存点。
-        if (onDisk !== undefined && sameText(onDisk, current)) {
-          await this.restoreRevertedBuffer(event.document, views);
-          if (event.document.isDirty) return;
-        }
-      }
+    if (!event.document.isDirty && this.shouldRestoreAfterRevert(event.document, key)) {
+      // restoreRevertedBuffer 返回 true 表示已识别为关闭提示回滚（含另一条事件正在还原）：
+      // 此时绝不能刷新基线或把磁盘旧文本推给渲染层，否则编辑区会被刷回旧内容。
+      const handled = await this.restoreRevertedBuffer(event.document);
+      if (handled) return;
     }
 
     const text = event.document.getText();
@@ -739,6 +763,39 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     );
   }
 
+  private hasRecentPaneClose(key: string): boolean {
+    const at = this.paneClosedAt.get(key);
+    return at !== undefined && Date.now() - at <= PANE_CLOSE_REVERT_WINDOW_MS;
+  }
+
+  /**
+   * 是否把这次「缓冲区回到磁盘」当成关闭提示的「不保存」并还原。
+   *
+   * 至少还要有一个页签显示这份文档；两个及以上页签沿用原有判定；只剩一个页签时，
+   * 只有刚发生过窗格关闭才还原（关闭源码窗格时共享缓冲区先被 revert、页签数已经是 1）。
+   * 最后一个页签关闭后页签数为 0，不会触发还原，用户对整份文件的「不保存」保持有效。
+   */
+  private shouldRestoreAfterRevert(document: vscode.TextDocument, key: string): boolean {
+    const panes = this.paneCountFor(document);
+    if (panes < 1) return false;
+    return panes >= 2 || this.hasRecentPaneClose(key);
+  }
+
+  /**
+   * 回滚还原是否正在进行（或已识别为关闭提示回滚、等待还原）。
+   *
+   * 用于拦截 `onDidChangeViewState` 之类的旁路：它们若在还原完成前把磁盘旧文本
+   * 推给渲染层，渲染层会先被刷回旧内容；而真实输入路径下 `lastProposed` 等于
+   * 还原后的文本，echo 分支会跳过回推，渲染层就永远停在旧内容。
+   */
+  private isRevertPending(document: vscode.TextDocument, key: string): boolean {
+    if (this.restoring.has(key)) return true;
+    if (document.isDirty) return false;
+    if (!this.shouldRestoreAfterRevert(document, key)) return false;
+    const known = this.lastGoodText.get(key);
+    return known !== undefined && !sameText(known, document.getText());
+  }
+
   /**
    * Undo a "Don't Save" that took the buffer away from another pane.
    *
@@ -754,29 +811,30 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
    * on every save. When the reverted buffer equals disk that is exactly the
    * text the user would otherwise lose.
    *
-   * Gated on another pane still existing. When this was the last pane, the
-   * revert IS the user's decision and must be left alone - and closing that
-   * last pane will correctly ask again, because re-applying the text makes the
-   * buffer dirty.
+   * Gated on another tab still showing the document. When this was the last
+   * tab, the revert IS the user's decision and must be left alone - and closing
+   * that last tab will correctly ask again, because re-applying the text makes
+   * the buffer dirty.
+   *
+   * Returns true when the change was recognized as a close-prompt revert (even
+   * if another restore is already in flight), so the caller must not treat the
+   * disk bytes as external content and push them to the renderer.
    */
-  private async restoreRevertedBuffer(
-    document: vscode.TextDocument,
-    views: Set<ViewState>
-  ): Promise<void> {
-    if (document.isClosed) return;
-    if (document.uri.scheme !== 'file') return;
-    // Another TAB must still show this document. Counting tabs (not editors)
-    // is what keeps the last close honest: with one tab left, "Don't Save" is
-    // a decision about the file and must be respected.
-    if (this.paneCountFor(document) < 2) return;
+  private async restoreRevertedBuffer(document: vscode.TextDocument): Promise<boolean> {
+    if (document.isClosed) return false;
+    if (document.uri.scheme !== 'file') return false;
     const key = docKey(document.uri);
+    if (!this.shouldRestoreAfterRevert(document, key)) return false;
     const known = this.lastGoodText.get(key);
-    if (known === undefined) return;
+    if (known === undefined) return false;
     const current = document.getText();
-    if (sameText(known, current)) return;
+    if (sameText(known, current)) return false;
+    // 已有一次还原在进行：告诉调用方「这是回滚，别推旧文本」，由进行中的那次完成还原。
+    if (this.restoring.has(key)) return true;
     const onDisk = await this.diskText(document);
-    if (onDisk === undefined || !sameText(onDisk, current)) return;
-    if (![...views].some(view => view.ready)) return;
+    if (onDisk === undefined || !sameText(onDisk, current)) return false;
+    if (this.restoring.has(key)) return true;
+    this.restoring.add(key);
     const edit = new vscode.WorkspaceEdit();
     edit.replace(
       document.uri,
@@ -799,16 +857,21 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       this.lastApplied.set(key, known);
       this.lastAppliedSource.set(key, RESTORE_ECHO_SOURCE);
       await vscode.workspace.applyEdit(edit);
+      this.paneClosedAt.delete(key);
       this.logger?.appendLine(
         '[close] 关闭一个窗格时共享缓冲区被回滚，已恢复另一个窗格的内容（仍未保存）'
       );
       void vscode.window.showInformationMessage(
         'MDMan: 关闭窗格时的「不保存」被撤销——另一个窗格还在编辑这份文档，内容已恢复且仍未保存。'
       );
+      return true;
     } catch {
       // Nothing more to do; the remaining pane shows the reverted text and the
       // user's next save would write it. Say nothing rather than nag: the
       // reverted state is visible.
+      return false;
+    } finally {
+      this.restoring.delete(key);
     }
   }
 
@@ -921,7 +984,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   /**
-   * Things only the host can do, requested by a Typora-style shortcut.
+   * Things only the host can do, requested by an editor shortcut.
    * The webview cannot show a native input box or a file dialog.
    */
   private async handleHostRequest(
@@ -958,9 +1021,6 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       }
       case 'toggleSourceMode':
         await this.sourcePanes.open(document, message.line ?? this.sourcePanes.lineOf(view), view);
-        return;
-      case 'focusOutline':
-        await vscode.commands.executeCommand('mdman.outline.focus');
         return;
       case 'toggleSidebar':
         await vscode.commands.executeCommand('workbench.action.toggleSidebarVisibility');
@@ -1301,6 +1361,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       paragraphSpacing: cfg.get<number>('paragraphSpacing', 0),
       headingNumbering: cfg.get<EditorOptions['headingNumbering']>('headingNumbering', 'off'),
       autoPair: cfg.get<boolean>('autoPair', true),
+      shortcuts: cfg.get<Record<string, string>>('shortcuts', {}),
       spellWords: cfg.get<string[]>('spell.words', []),
       spellFlag: cfg.get<string[]>('spell.flag', []),
       minimalEditThreshold: cfg.get<number>('minimalEditThreshold', 32768),

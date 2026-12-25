@@ -1,4 +1,4 @@
-// scripts/check-privacy.mjs —— 隐私检查：本机路径 / 用户名 / IP / 邮箱 / 令牌 / 不该入库的文件
+// scripts/check-privacy.mjs —— 隐私检查：本机路径 / 主机名 / 用户名 / IP / 邮箱 / 手机号 / 身份证号 / 令牌 / 不该入库的文件
 //
 // 提交前预检的一环（scripts/preflight.mjs 调用），也可以单独跑：npm run check:privacy
 // 扫描范围：所有已跟踪 + 未跟踪但未被 .gitignore 忽略的文件（也就是“可能被提交的东西”）。
@@ -19,13 +19,24 @@ const SKIP_FILES = new Set(['resources/docx-pipeline/vendor/mermaid.min.js']);
 const ALLOWED_EMAIL_DOMAINS = /@(example\.(com|org|net)|users\.noreply\.github\.com)$/i;
 
 const user = os.userInfo().username;
+const host = os.hostname();
+const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const validChineseId = value => {
+  const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+  const checks = ['1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'];
+  const sum = weights.reduce((acc, weight, index) => acc + Number(value[index]) * weight, 0);
+  return checks[sum % 11] === value[17].toUpperCase();
+};
 const rules = [
   {
     name: '本机绝对路径',
-    re: /(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]|\/Users\/[A-Za-z][^/\s"'`]*\/|\/home\/[A-Za-z0-9._-]+\/|[A-Za-z]:[\\/]project[\\/]|AppData[\\/]Local[\\/]|\\\\[A-Za-z0-9._$-]+\\[A-Za-z0-9._$-]+)/,
+    re: /(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]|\/Users\/[A-Za-z][^/\s"'`]*\/|\/home\/[A-Za-z0-9._-]+\/|\/mnt\/[a-z]\/Users\/[^/\s]+\/|[A-Za-z]:[\\/]project[\\/]|AppData[\\/]Local[\\/]|\\\\[A-Za-z0-9._$-]+\\[A-Za-z0-9._$-]+)/i,
   },
   ...(user && user.length >= 4
-    ? [{ name: '当前系统用户名', re: new RegExp(`(^|[^A-Za-z0-9])${user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Za-z0-9]|$)`, 'i') }]
+    ? [{ name: '当前系统用户名', re: new RegExp(`(^|[^A-Za-z0-9])${escapeRe(user)}([^A-Za-z0-9]|$)`, 'i') }]
+    : []),
+  ...(host && host.length >= 4
+    ? [{ name: '当前主机名', re: new RegExp(`(^|[^A-Za-z0-9-])${escapeRe(host)}([^A-Za-z0-9-]|$)`, 'i') }]
     : []),
   {
     name: 'IP 地址',
@@ -43,6 +54,15 @@ const rules = [
     name: '邮箱地址',
     re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
     allow: (m) => ALLOWED_EMAIL_DOMAINS.test(m[0]),
+  },
+  {
+    name: '手机号',
+    re: /(?<!\d)1[3-9]\d{9}(?!\d)/,
+  },
+  {
+    name: '身份证号',
+    re: /(?<![0-9A-Za-z])[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![0-9A-Za-z])/,
+    allow: m => !validChineseId(m[0]),
   },
   {
     name: '令牌 / 私钥',
@@ -109,4 +129,4 @@ if (problems.length) {
   if (problems.length > 30) console.error(`  ……还有 ${problems.length - 30} 处`);
   process.exit(1);
 }
-console.log(`隐私检查通过：扫描 ${scanned} 个文本文件，未发现本机路径 / 用户名 / IP / 邮箱 / 令牌，无禁止入库文件`);
+console.log(`隐私检查通过：扫描 ${scanned} 个文本文件，未发现本机路径 / 主机名 / 用户名 / IP / 邮箱 / 手机号 / 身份证号 / 令牌，无禁止入库文件`);

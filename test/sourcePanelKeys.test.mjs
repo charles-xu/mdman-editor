@@ -234,7 +234,7 @@ test('Enter 的换行写回 Markdown 后仍是同一个围栏', () => {
 });
 
 test('Ctrl+T 之类的组合键不被源码面板抢走', () => {
-  // 面板只认裸 Tab / Shift+Tab / Enter。Mod+Enter 在 Typora 里是「表格下方加行」，
+  // 面板只认裸 Tab / Shift+Tab / Enter。Mod+Enter 是「表格下方加行」的快捷键，
   // 抢掉它等于把别处的键位一起改坏。
   const editor = open();
   caretAt(editor, 0);

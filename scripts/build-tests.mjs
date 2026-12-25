@@ -75,6 +75,9 @@ const builds = [
   { ...shared, entryPoints: ['src/extension/fileAssociation.ts'], outfile: 'dist/test/fileAssociation.js' },
   { ...shared, entryPoints: ['src/shared/textStats.ts'], outfile: 'dist/test/textStats.js' },
   { ...shared, entryPoints: ['src/webview/wordCount.ts'], outfile: 'dist/test/wordCount.js' },
+  { ...shared, entryPoints: ['src/webview/plainPaste.ts'], outfile: 'dist/test/plainPaste.js' },
+  { ...shared, entryPoints: ['src/webview/columnEdit.ts'], outfile: 'dist/test/columnEdit.js' },
+  { ...shared, entryPoints: ['src/webview/shortcutDialog.ts'], outfile: 'dist/test/shortcutDialog.js' },
   // 平铺显示：开关状态读取 + 宿主类切换（CSS 规则体由 fillWidth.test 按 theme.css 断言）。
   { ...shared, entryPoints: ['src/webview/fillWidth.ts'], outfile: 'dist/test/fillWidth.js' },
 ];

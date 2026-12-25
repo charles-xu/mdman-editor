@@ -1,14 +1,12 @@
 /**
  * Floating table controls.
  *
- * Typora puts handles on the table edges; a webview does better with a small
- * bar above the table, because every action here maps to a real Markdown
- * construct EXCEPT column width, which Markdown cannot express.
+ * A webview does better with a small bar above the table than edge handles,
+ * because every action here maps to a real Markdown construct EXCEPT column
+ * width, which Markdown cannot express.
  *
- * 位置：贴着**光标所在那张表**的上沿（与 Typora 的 table tooltip 一致）。
- * 曾经试过跟随鼠标放在指针下方，被用户否掉了——控制条浮在单元格上，正打字时挡住
- * 正在看的那一行。增删行列这类高频操作改走右键菜单（见 `TABLE_ACTIONS`），控制条
- * 只当发现性入口。
+ * 位置：贴着**光标所在那张表**的上沿。增删行列这类高频操作走右键菜单
+ * （见 `TABLE_ACTIONS`），控制条只当发现性入口。
  *
  * That is why dragging columns is deliberately not offered: it would change the
  * view without changing the file - exactly the silent divergence this extension
@@ -186,19 +184,11 @@ export const TABLE_ACTIONS: Action[] = [
     run: e => e.chain().focus().deleteColumn().run(),
   },
   {
-    id: 'header',
-    label: '表头',
-    menuLabel: '切换表头行',
-    title: '切换表头行',
-    group: 2,
-    run: e => e.chain().focus().toggleHeaderRow().run(),
-  },
-  {
     id: 'alignLeft',
     label: '左',
     menuLabel: '本列左对齐',
     title: '本列左对齐（写入 :---）',
-    group: 3,
+    group: 2,
     run: e => setColumnAlign(e, 'left'),
   },
   {
@@ -206,7 +196,7 @@ export const TABLE_ACTIONS: Action[] = [
     label: '中',
     menuLabel: '本列居中对齐',
     title: '本列居中对齐（写入 :---:）',
-    group: 3,
+    group: 2,
     run: e => setColumnAlign(e, 'center'),
   },
   {
@@ -214,7 +204,7 @@ export const TABLE_ACTIONS: Action[] = [
     label: '右',
     menuLabel: '本列右对齐',
     title: '本列右对齐（写入 ---:）',
-    group: 3,
+    group: 2,
     run: e => setColumnAlign(e, 'right'),
   },
   {
@@ -222,7 +212,7 @@ export const TABLE_ACTIONS: Action[] = [
     label: '删表',
     menuLabel: '删除整个表格',
     title: '删除整个表格',
-    group: 4,
+    group: 3,
     danger: true,
     run: e => e.chain().focus().deleteTable().run(),
   },
@@ -235,8 +225,7 @@ export const TABLE_ACTIONS: Action[] = [
  * 改变 ProseMirror 的选区（它只 endComposition 一下就完了）。所以「光标在别处的
  * 段落里、右键点了表格中的某一格」是常态，此时 `isActive('table')` 为 false，
  * 而增删行列那些命令又会作用在**旧光标**所在的格子上——删掉一行跟右键的地方无关，
- * 比不响应还糟。Typora 也是先选中右键的那一格（官方文档：right click on a table
- * cell and, in the Context menu…）。
+ * 比不响应还糟。所以右键菜单先选中右键的那一格，再执行命令。
  *
  * `pos` 来自 `posAtCoords`，可能落在单元格边框、行间隙这些**不是行内位置**的地方；
  * 直接 `TextSelection.create` 在那儿会抛 `RangeError`。所以走 `Selection.near`，
@@ -280,11 +269,9 @@ export interface TableMenuItem {
 }
 
 /**
- * 单元格右键菜单的表格项：增删行列、表头、整列对齐、删表。
+ * 单元格右键菜单的表格项：增删行列、整列对齐、删表。
  *
- * 这是 Typora 的主路径（官方文档：加行 Ctrl+Enter 或右键；加删列「right click on a
- * table cell and, in the Context menu」）。菜单出现在鼠标处、选完即走，不像常驻
- * 控制条那样占着版面。
+ * 菜单出现在鼠标处、选完即走，不像常驻控制条那样占着版面。
  *
  * 动作分组之间插分隔线，组序与 `TABLE_ACTIONS` 的 `group` 一致。
  */
@@ -342,7 +329,7 @@ export const TableControls = Extension.create({
   name: 'tableControls',
 
   /**
-   * Tab in the LAST cell must add a row, like Typora.
+   * Tab in the LAST cell must add a row.
    *
    * prosemirror-tables' `goToNextCell` returns false there, so Tab falls
    * through and the caret leaves the table. TipTap's own Tab binding runs first
@@ -361,7 +348,7 @@ export const TableControls = Extension.create({
           .addRowAfter()
           .command(({ state, dispatch, view }) => {
             // The caret is in the old last cell; its next cell is the new row's
-            // first cell, which is exactly where Typora leaves you.
+            // first cell, which is the natural place for the caret to continue.
             return goToNextCell(1)(state, dispatch, view);
           })
           .run();
@@ -372,12 +359,31 @@ export const TableControls = Extension.create({
   addProseMirrorPlugins() {
     const editor = this.editor;
     let bar: HTMLElement | null = null;
+    /** 控制条上的「隐藏」被点击：在重新点击表格前不再自动弹出。 */
+    let dismissed = false;
 
     const ensureBar = (): HTMLElement => {
       if (bar) return bar;
       const element = document.createElement('div');
       element.className = 'mle-table-bar';
       element.setAttribute('role', 'toolbar');
+
+      // 第一个按钮：隐藏表格控制条（点击表格会重新显示）。
+      const hideButton = document.createElement('button');
+      hideButton.type = 'button';
+      hideButton.textContent = '隐藏';
+      hideButton.title = '隐藏表格工具栏（点击表格重新显示）';
+      hideButton.dataset.action = 'hide';
+      hideButton.addEventListener('mousedown', event => event.preventDefault());
+      hideButton.addEventListener('click', () => {
+        dismissed = true;
+        hide();
+      });
+      element.appendChild(hideButton);
+
+      const hideSep = document.createElement('span');
+      hideSep.className = 'mle-table-sep';
+      element.appendChild(hideSep);
 
       let group = -1;
       for (const action of TABLE_ACTIONS) {
@@ -428,6 +434,11 @@ export const TableControls = Extension.create({
      */
     const sync = (): void => {
       if (!editor.isActive('table')) {
+        dismissed = false;
+        hide();
+        return;
+      }
+      if (dismissed) {
         hide();
         return;
       }
@@ -499,16 +510,26 @@ export const TableControls = Extension.create({
       if (bar && bar.style.display !== 'none') sync();
     };
 
+    /** 点击表格任意位置：控制条若处于隐藏状态则重新显示。 */
+    const onTableClick = (event: Event): void => {
+      const target = event.target as Element | null;
+      if (!target?.closest?.('table')) return;
+      dismissed = false;
+      sync();
+    };
+
     return [
       new Plugin({
         view: () => {
           // 登记滚动监听要在 view() 里，而不是插件构造时：插件可能在编辑器挂到
           // 文档之前就建好，那时 window 上的监听虽然能加，但 destroy 时机不对齐。
           window.addEventListener('scroll', onScroll, true);
+          editor.view.dom.addEventListener('mousedown', onTableClick, true);
           return {
             update: sync,
             destroy: () => {
               window.removeEventListener('scroll', onScroll, true);
+              editor.view.dom.removeEventListener('mousedown', onTableClick, true);
               bar?.remove();
               bar = null;
             },

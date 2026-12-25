@@ -23,9 +23,9 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 /**
  * Fences we treat as Mermaid. `flowchart` is accepted because people write it,
  * and re-serializing keeps the user's own tag. `flow` and `sequence` are NOT
- * included: in Typora those are separate engines (flowchart.js /
- * js-sequence-diagrams) with incompatible syntax, so feeding them to mermaid
- * would produce a confusing error instead of a diagram.
+ * included: those are separate engines (flowchart.js / js-sequence-diagrams)
+ * with incompatible syntax, so feeding them to mermaid would produce a confusing
+ * error instead of a diagram.
  */
 export const MERMAID_LANGUAGES = ['mermaid', 'flowchart'];
 

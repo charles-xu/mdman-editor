@@ -35,7 +35,7 @@ test('从二级标题开始的文档照样从 1 起', () => {
   assert.deepEqual(numbers, ['1', '1.1', '2']);
 });
 
-test('跳级写 0，与 Typora 一致', () => {
+test('跳级写 0，编号连续', () => {
   const numbers = computeNumbers([
     H(1, 'A', 0),
     H(3, 'C', 2),

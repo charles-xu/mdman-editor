@@ -197,6 +197,14 @@
           "default": "assets",
           "description": "Image save folder, relative to the Markdown file. Use ${projectRoot}/assets to anchor at the workspace root."
         },
+        "mdman.shortcuts": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "自定义编辑区快捷键（动作 ID → 组合键，如 `\"bulletList\": \"Ctrl+Alt+B\"`；也接受 `Mod+Alt+B`；留空字符串 = 禁用该快捷键）。未列出的动作使用默认键位；与本插件其他动作重复、或与系统 / 浏览器 / 编辑器默认快捷键（复制、粘贴、撤销、查找、替换、保存等）冲突的项会被忽略并保留默认。动作 ID：`bold`、`italic`、`underline`、`strike`、`inlineCode`、`link`、`insertImage`、`clearFormat`、`heading1`、`heading2`、`heading3`、`heading4`、`heading5`、`heading6`、`paragraph`、`promoteHeading`、`demoteHeading`、`insertTable`、`tableAddRow`、`tableDeleteRow`、`moveColumnLeft`、`moveColumnRight`、`moveBlockUp`、`moveBlockDown`、`blockMath`、`mermaid`、`codeBlock`、`blockquote`、`bulletList`、`orderedList`、`taskList`、`indent`、`outdent`、`selectWord`、`selectSentence`、`selectScope`、`selectBlock`、`sourceMode`、`focusMode`、`typewriterMode`、`toggleToolbar`、`sidebar`。也可以在编辑器正文右键 →「快捷键设置…」里直接按键修改。"
+        },
         "mdman.blankLines": {
           "type": "string",
           "enum": [
@@ -263,7 +271,7 @@
           "default": 0,
           "minimum": 0,
           "maximum": 3,
-          "description": "段落之间的悬空距离（em）。0 = 用默认 0.7（与 Typora 观感接近）。"
+          "description": "段落之间的悬空距离（em）。0 = 用默认 0.7（与常见 Markdown 编辑器观感接近）。"
         },
         "mdman.headingNumbering": {
           "type": "string",
@@ -394,6 +402,7 @@
   },
   "scripts": {
     "build": "node scripts/build-spell.mjs && node esbuild.mjs",
+    "check:arch": "node scripts/check-architecture.mjs",
     "check:dist": "node scripts/check-dist.mjs",
     "check:privacy": "node scripts/check-privacy.mjs",
     "preflight": "node scripts/preflight.mjs",
@@ -477,8 +486,7 @@
     "docx",
     "footnote",
     "spell",
-    "spellcheck",
-    "typora"
+    "spellcheck"
   ],
   "homepage": "https://github.com/charles-xu/mdman-editor#readme"
 }

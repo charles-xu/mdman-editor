@@ -1,13 +1,13 @@
 # MDMan Editor · 变更日志
 
-Typora 式的**即时渲染** Markdown 编辑体验，跑在 VS Code 里，但比 Typora 多做一件关键的事：
+即时渲染式的 Markdown 编辑体验，跑在 VS Code 里，并多做一件关键的事：
 
 > **只改你真正编辑过的块。没动的块，字节不变。**
 
 这条不是口号，`npm test` 与真机集成测试会量给你看。
 
 状态：源文件安全、交互层、拼写检查、DOCX 导出、查找替换均已完成。
-697 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
+791 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
 
 本文只保留「为什么这么做」和结论。逐文件的改动清单看 git 历史，逐条实现细节看代码注释。
 
@@ -18,7 +18,7 @@ Typora 式的**即时渲染** Markdown 编辑体验，跑在 VS Code 里，但�
 ```bash
 npm install
 npm run build          # dist/extension.js + dist/webview.js + dist/webview.css
-npm test               # 697 个测试 + 宿主 smoke，约 45 秒
+npm test               # 791 个测试 + 宿主 smoke，约 45 秒
 ```
 
 在本目录按 `F5`（`.vscode/launch.json` 已配好）。或：
@@ -126,7 +126,7 @@ DocumentSyncController        ── edit ──▶  EditCoordinator（每文档
 **已做**：即时渲染；标题/列表/任务列表/引用/代码块（lowlight）/表格（控制条增删行列、表头、
 整列对齐、Tab 移动）/KaTeX 行内与块级/Mermaid 双栏/HTML 块与注释原样保留/`[toc]` 目录；
 `/` 斜杠菜单 18 项；大纲 TreeView（真层级，点击跳转）；图片粘贴与拖拽落盘；链接 Ctrl+Click
-交宿主；行内 HTML 丢失告警横幅；**Focus / Typewriter 模式**；Typora 对齐快捷键；**内置英文
+交宿主；行内 HTML 丢失告警横幅；**Focus / Typewriter 模式**；经典键位对齐快捷键；**内置英文
 拼写检查**；**DOCX 导出 + 模板库**（内置管线，独立安装可导出）；**脚注**；主题跟随 VS Code
 CSS 变量；nonce CSP 且**零 CDN**；不抢默认编辑器。
 
@@ -142,7 +142,7 @@ MIT。核心机制的设计取自 [concretios/markdown-for-humans](https://githu
 `docs/ARCHITECTURE.md`；`minimalEdit.ts`、`blockStitch.ts`、`presentationState.ts` 的语义
 按其实现重写并标注来源。渲染层为 [TipTap 3](https://tiptap.dev)（`@tiptap/*` 整族钉死 3.35.0）。
 
-与 Typora 无任何关联，不使用其名称、代码或主题。Typora 闭源，本项目是独立实现。
+与任何第三方 Markdown 编辑器无关联，不使用其名称、代码或主题；本项目是独立实现。
 
 ---
 
@@ -175,11 +175,11 @@ applyEdit 内部就发变更事件，守卫漏判 → 整篇 `setContent` 重建
 用户第一次 Ctrl+Z 撤的是「上一个外部状态」。抽出 `externalContent.ts`，用
 `setMeta('addToHistory', false)`，产品与测试共用同一函数。
 
-### 快捷键对齐 Typora（2026-11-25）
+### 快捷键对齐经典键位表（2026-11-25）
 
-`shortcuts.ts` 把 Typora 键位表实现成显式映射，落在 `editorProps.handleKeyDown`（ProseMirror
-的 `someProp` 先查它再遍历插件，所以有第一优先拒绝权）。**与 Typora 一致 15/15**
-（仅 `Ctrl+B/I/U` 时是 3/15）。新增设置 `mdman.typoraShortcuts`。
+`shortcuts.ts` 把经典键位表实现成显式映射，落在 `editorProps.handleKeyDown`（ProseMirror
+的 `someProp` 先查它再遍历插件，所以有第一优先拒绝权）。**与经典键位表一致 15/15**
+（仅 `Ctrl+B/I/U` 时是 3/15）。新增设置 `mdman.shortcuts` 的前身开关。
 
 三个实现要点：Shift 会改变标点字符本身（`Ctrl+Shift+[` 送来的是 `{`），所以按物理键匹配；
 `Ctrl+Shift+P`、`Ctrl+P`、`Ctrl+W` 等 11 个 chord 列进放行名单，webview 是按键孤岛，必须显式让路；
@@ -257,7 +257,7 @@ marked 会把 `[^b]` 变成带 link mark 的假链接 → `collectRefReplacement
 「任意扩展名」：VS Code 的 `customEditors.selector` 只支持 glob、没有按 `languageId` 匹配的能力，
 所以 selector 放宽到 `*`（`priority: "option"` 不抢默认打开方式），运行时按 `languageId` 把关。
 
-mermaid 改成 Typora 约定：默认只显示图，**双击**展开源码，`Esc` 收起。`contentDOM` 必须一直
+mermaid 改成经典约定：默认只显示图，**双击**展开源码，`Esc` 收起。`contentDOM` 必须一直
 留在 DOM 里（PM 靠它渲染节点内容），用 `display:none` 切换而不是移除。
 
 ### 带模板导出误报失败（2026-11-26）
@@ -292,7 +292,7 @@ pandoc 给独立图片段落套 `BodyText`，模板若左对齐或带首行缩�
 
 ### 工具栏 + 「启动类型错误」根因（2026-11-27）
 
-工具栏组在 `main.ts` **模块顶层**构造，而构造回调读 `TYPORA_BINDINGS`；esbuild 折叠后它的
+工具栏组在 `main.ts` **模块顶层**构造，而构造回调读 `SHORTCUT_BINDINGS`；esbuild 折叠后它的
 `var` 初始化在文件较后位置 → 模块顶层执行时还是 `undefined` → 加载期抛 `TypeError`，
 整个 webview 崩溃。改成惰性 `buildToolbarGroups()`。
 **教训**：webview 主文件的模块顶层不能碰任何跨模块依赖做即时初始化。
@@ -398,13 +398,13 @@ detach 的，失败只以模态框出现，而且 `openExternal` **永远 resolv
 
 滚轮缩放用 CSS `zoom` 而不是 `font-size`（改 `font-size` 只带动文字，mermaid 的 SVG 是
 `width="100%"`，容器不变就一像素不动）；套在内容根而不是滚动容器；锚点用「先缩放、再量一次、
-补偿一次」而不是推导公式。**不加键盘快捷键**（`Ctrl+=`/`-`/`0` 已是 Typora 的标题级别语义）。
+补偿一次」而不是推导公式。**不加键盘快捷键**（`Ctrl+=`/`-`/`0` 已是经典键位的标题级别语义）。
 
 顺带修真丢数据的缺陷：`vscode.setState` 是一个共享袋子，而 `parsePresentationState` 遇到未知
 顶层键就**整份拒绝**——用户点过一次「忽略此词」，下次切回选区与滚动位置就全丢。改成
 「顶层宽松、字段严格」，并让所有写入方走 `mergeState()`。
 
-### 表格操作入口改成 Typora 那样（2026-11-29 续七）
+### 表格操作入口对齐经典编辑器（2026-11-29 续七）
 
 先把控制条锚点从「表格」改到「指针」，**用户当场否掉**——控制条浮在单元格上挡视线。
 **教训：「离手近」不等于「不碍事」。** 最终方案：高频写操作（增删行列）走**右键菜单**，
@@ -915,9 +915,9 @@ false 且不报错，所以两个缩进键同样是空操作；而 `sinkListItem
 **教训**：`isActive` 的假阴性**不带任何错误**。凡是「按了没反应」的键，先量
 `isActive` 到底说了什么，再怀疑命令本身。另外：全选式测试测不出这个 bug —— 全选时
 选区覆盖整篇，守卫恒不成立，命令会走「不是标题 → 设成 H1」那条分支而"看起来成功"。
-所以回归测试必须把光标**放进标题里**（`test/shortcuts.typora.test.mjs` 新增的两条）。
+所以回归测试必须把光标**放进标题里**（`test/shortcuts.test.mjs` 新增的两条）。
 
-**How to apply:** 改这一类守卫，跑 `node --test test/shortcuts.typora.test.mjs`；
+**How to apply:** 改这一类守卫，跑 `node --test test/shortcuts.test.mjs`；
 新写 `isActive` 一律用两参形式 `isActive('name', { attrs })`，不要用单对象形式。
 
 ### 缩进宽度自己看出来，设置项撤掉；Tab 在空行上不再空转（2026-12-09 续五十）
@@ -1191,16 +1191,16 @@ Ctrl+S 与关闭窗格都少一次往返回合。
 
 ### 设置项与快捷键审计：三个假选项、两个静默空操作（2026-12-14 续五十七）
 
-用户问：「检查设置项是否有真的意义，比如 typoraShortcuts，没有第二种快捷方式了吧？
+用户问：「检查设置项是否有真的意义，比如旧的快捷键开关，没有第二种快捷方式了吧？
 检查快捷键是否有真的意义和实现，没用的删除。」逐条查完，结论是**三个设置值根本没有
 实现，两个快捷键是静默空操作**。
 
-**① `mdman.typoraShortcuts` 删掉。** 它的说明写着「关掉则回到 TipTap 默认与 VS Code
+**① 旧的快捷键开关删掉。** 它的说明写着「关掉则回到 TipTap 默认与 VS Code
 键位」，实测不成立：关掉之后只剩编辑器自带的 Ctrl+B / I / U / E（其中 Ctrl+E 还是
 TipTap 自己的行内代码），Ctrl+1~6、Ctrl+Shift+Q、Ctrl+/ 等**全部变成空操作** ——
 webview 是按键孤岛，自定义绑定停用后这些键不会「落到 VS Code」，而是谁都不管。
 既然本扩展只有一套键位、关掉只有一个「全都没有」的结果，这个开关就是纯负债：删掉选项、
-连同 `EditorOptions.typoraShortcuts`、`editor.ts` 里的短路分支、探针里的占位字段一起删。
+连同 `EditorOptions` 里的旧开关字段、`editor.ts` 里的短路分支、探针里的占位字段一起删。
 
 **② `mdman.mermaid.look` 的枚举里两个值不存在。** mermaid 12 的 `LOOKS` 集合是
 `classic` / `handDrawn` / `neo`，而枚举里写的是 `classic` / `neo` / `neobrutalism` /
@@ -1236,7 +1236,7 @@ Ctrl+Enter、非标题上的 Ctrl+-、非列表里的 Ctrl+]）按键**已经被
 （改完 ⑤ 之后不再用）。
 
 验证：typecheck 干净；**552 个测试 + 宿主 smoke 全绿**（新增 2 条：表格换列两方向、
-绑定拒绝时放行按键；替换了原来那条 `typoraShortcuts` 开关测试）。
+绑定拒绝时放行按键；替换了原来那条快捷键开关测试）。
 
 ### 关窗格的两条契约 + mermaid 只转第一张（2026-12-14 续五十八）
 
@@ -1769,7 +1769,7 @@ HTML 形状全部「通过」——那反而不对。后来发现第一次能复
 > `test/fixtures/vscode-stub.mjs`，在打包期解析掉。以后给 host 侧模块写测试都会遇到。
 ### 标题自动编号：编辑区、大纲、导出统一（2026-12-20 续七十一）
 
-Typora 的「标题自动编号」能在编辑区、大纲和导出里看到同一套 `1 / 1.1 / 1.1.1`；
+经典编辑器的「标题自动编号」能在编辑区、大纲和导出里看到同一套 `1 / 1.1 / 1.1.1`；
 mdman 之前只有导出 Word 时加号，编辑区和大纲不显示。现在三处统一：
 
 - **一份规则**：编号规则抽到 `src/shared/headingNumbers.ts`（`computeNumbers` /
@@ -1804,7 +1804,7 @@ setext、转义已编号 3 条。
 
 ### 自动配对：括号与引号（2026-12-20 续七十二）
 
-Typora 的「自动配对括号和引号」mdman 之前没有。现在补上，默认开启（`mdman.autoPair`）：
+经典编辑器的「自动配对括号和引号」mdman 之前没有。现在补上，默认开启（`mdman.autoPair`）：
 
 - **新建 `AutoPair` 扩展**（`src/webview/extensions/autoPair.ts`），只做输入层：
   配对出来的括号/引号是真实文档文本，走普通事务，撤销和打字一样。
@@ -1823,7 +1823,7 @@ Typora 的「自动配对括号和引号」mdman 之前没有。现在补上，�
 
 ### 字数统计：字数 / 字符 / 行数与选中范围（2026-12-20 续七十三）
 
-状态栏实时显示当前 MDMan 文档的统计，Typora 式的「字数统计」补上：
+状态栏实时显示当前 MDMan 文档的统计，「字数统计」补上：
 
 - **计数规则**（`src/shared/textStats.ts`，宿主与渲染层共用）：字数按中文逐字、
   英文/数字按词（词内撇号与连字符不拆，`don't` / `well-known` = 1）；字符不计换行
@@ -1945,3 +1945,125 @@ onEdit）；`npm run build` 后探针 `npm run probe:diagram-toolbar` 9 条在�
 CDP 点击下全过（居中 top=14、中心 592=窗口中心、四按钮一排；CDP 真实点击「复制」终态「已复制」=
 PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退出」只关层不进编辑态）；`npm test`
 767 条单元 + 宿主 smoke 全绿。
+
+### 清除格式按钮、表格控制条移到右侧、快捷键功能修订（2026-12-25）
+
+- **清除格式按钮**：工具栏「格式」组新增「清除格式」按钮，复用已有的 `Ctrl+\` 绑定
+  （`clearNodes().unsetAllMarks()`：去掉字符样式并回到段落）。
+- **快捷键功能修订（合并记录：默认键位、自定义、冲突校验、主菜单提示、命名清理）**：
+  - **最终默认键位**：格式 `Ctrl+B/I/U`、删除线 `Ctrl+Shift+5`、行内代码 `Ctrl+Shift+\``、清除格式 `Ctrl+\`；
+    标题 `Ctrl+1`…`Ctrl+6` / 段落 `Ctrl+0`、升降级 `Ctrl+=` / `Ctrl+-`；列表有序 `Ctrl+Shift+[`、
+    无序 `Ctrl+Shift+]`、任务 `Ctrl+Shift+X`，缩进 `Ctrl+[` / `Ctrl+]`；代码块 `Ctrl+Shift+K`、
+    公式块 `Ctrl+Shift+N`、图表 `Ctrl+Shift+M`、引用 `Ctrl+Shift+Q`、表格 `Ctrl+T`；链接 `Ctrl+K`、
+    插入图片 `Ctrl+Shift+I`；表格内 `Ctrl+Enter` 加行、`Ctrl+Shift+Backspace` 删行、`Alt+←/→` 移列、
+    `Alt+↑/↓` 移行/移块；选择 `Ctrl+D/L/E/Alt+P`；源码 `Ctrl+/`、专注 `F8`、打字机 `F9`、
+    工具栏 `Ctrl+Alt+H`、侧栏 `Ctrl+Shift+L`（独立大纲快捷键与侧栏结果重叠，已合并去重并移除
+    `outline` 动作 ID）。`Ctrl+Shift+S` 保持保存拦截，`Ctrl+X` 剪切与 `Ctrl+[` / `Ctrl+]` 缩进不被占用。
+  - **自定义与面板**：新增 `mdman.shortcuts`（动作 ID → 组合键，空 = 禁用）与右键「快捷键设置…」面板
+    （列出全部动作、按键录入、恢复默认、清空禁用、保存只写覆盖项）；`shortcuts.set` 写入宿主全局配置，
+    `options` 消息热更新并重建工具栏。
+  - **冲突校验**：面板保存与配置解析都拒绝与本插件其他动作重复、以及与系统 / 浏览器 / 编辑器默认快捷键
+    冲突的键位（复制、粘贴、剪切、全选、撤销/重做、查找、替换、保存/另存、打开/新建/关闭、标签切换、
+    开发者工具、光标移动与选择等）；非法/冲突项忽略并保留默认，配置警告写入输出通道。
+  - **主菜单提示**：工具栏所有按钮（含「公式」按钮、隐藏工具栏按钮）的悬停提示都取当前生效快捷键；
+    自定义快捷键保存后重建工具栏并刷新提示。
+  - **命名清理**：移除全部第三方编辑器名称引用（代码、注释、文档、脚本、测试与文件名）；绑定常量改名
+    `SHORTCUT_BINDINGS`、字段改名 `shortcut`，测试文件改名 `test/shortcuts.test.mjs`。
+  - README 快捷键表、`mdman.shortcuts` 配置说明（动作 ID 与冲突规则）、快捷键设置面板与测试全部同步。
+- **Mermaid 图表块入口**：工具栏「插入」组新增「图表」按钮；插入逻辑抽成
+  `insertMermaid()`，工具栏、快捷键与 `/` 菜单共用同一份示例内容。
+- **粘贴为纯文本**：新增 `Ctrl+Shift+V`（右键菜单也有「粘贴为纯文本」）。只取剪贴板的
+  `text/plain`，不解析 Markdown、不继承光标处的加粗等样式，按换行切成普通段落；
+  keydown 只打标记放行原生 paste 事件，不需要额外剪贴板权限。实现见 `webview/plainPaste.ts`。
+- **公式按钮**：工具栏「插入」组新增「公式」按钮，插入示例公式 `y = \sin(x)` 并直接展开
+  源码编辑区；`sourceEdit.ts` 增加「打开入口」注册表 `openSourceEditAt()`，`math.ts` 暴露
+  `insertBlockMath(editor, latex, openEdit)`（工具栏与测试共用）。
+- **表工具栏与行列移动**：移除「表头 / 切换表头行」动作（Markdown 只允许第一行做表头，
+  `TableHeaderNormalize` 会把切换结果抵消，按钮实际无效）；`Alt+↑ / Alt+↓` 支持移动当前行或
+  选中的多行：表格内整组移动多行（保持多行选区），正文里按「同级兄弟」移动顶层块 / 列表项 /
+  引用里的段落（选区跟着走）；`Alt+← / Alt+→` 继续移动当前列；顺手修复 `moveBlock` 顶层块
+  偏移从 1 起算导致表格外 Alt+↑/↓ 静默失效的旧 bug。
+- **表格控制条隐藏按钮**：表格上沿控制条的第一个按钮改为「隐藏」，点击后收起控制条；
+  再次点击表格（选区回到表格）会重新显示。
+- **主工具栏隐藏按钮与快捷键**：主工具栏最后一个按钮改为「隐藏」（`.mle-tb-hide`，与其他按钮
+  一起居中），右键编辑器「显示编辑工具栏」保持不变；快捷键 `Ctrl+Alt+H` 见上。
+- **架构与注释清理**：列编辑收敛为单一 `replaceColumn`（空文本即删除），移除未使用的多光标退格分支；
+  删除已无调用方的 `focusOutline` 宿主桥接、协议分支与 mock；代码/测试注释统一改为只描述当前设计与约束，
+  不记录变更历史（历史只保留在本文件）；README 去除历史对比表述。
+- **公式输入区白底**：块公式 `.mle-math-input` 与 anchored prompt 输入框改为白底深字 + 显式光标色/选区色，
+  与表头底色的编辑面板形成明确层次，输入区一眼可见。
+- **模式说明**：`F8` / `F9` 切换时弹出简短提示（专注模式只突出当前段落；打字机模式把当前段落保持在视口中间）；
+  README 增补专注模式、打字机模式、`Ctrl+E` 选中样式域的作用说明。
+- **公式编辑窗样式**：块公式编辑态底色与边框直接复用表头同一套
+  （`--vscode-editor-hoverHighlightBackground` + `1px solid --vscode-widget-border`），预览与源码区同底色、
+  虚线分隔，不深也不与页面混在一起；输入框聚焦时 1px 细边框、显式 `caret-color`（编辑器光标色）与
+  选区配色，光标清晰可见；行内公式等 anchored prompt 同步减淡背景、细边框、透明输入框与光标色。
+- **列编辑模式**：按住 `Alt` 拖选正文，按字符矩形计算每视觉行的同列文字范围并高亮（独立高亮层
+  `.mle-col-overlay`，半透明底色 + 细描边 + 每行左缘光标线，不遮文字）；松手后在选区旁弹出
+  **就地输入条**并自动聚焦（原生 `<input>`，光标与输入文字清晰可见，中文输入法 / 粘贴完整可用），
+  `Enter` /「替换」整列替换，`Delete` 按钮 / 留空回车 / 空输入框 `Backspace` 整列删除，
+  `Esc` /「取消」/ 普通点击退出；输入条自动聚焦，松开 Alt（包括先松鼠标再松 Alt）时多拍确认焦点
+  回到输入框，blur 被系统菜单抢走也会自动拉回；点输入条与编辑器之外退出。
+  旧版把输入绑在 window keydown / composition 上自己写回文档，
+  出现「选中输入无反应、光标不知道在哪」的问题，已整体替换。实现见 `webview/columnEdit.ts`。
+
+验证：typecheck 干净；快捷键测试与
+集成脚本更新为新键位；新增 `test/plainPaste.test.mjs` 4 条（纯文本片段、忽略 HTML、多行分段、
+不继承加粗）；`test/math.test.mjs` 增补公式按钮插入示例并展开编辑区 1 条；快捷键测试增补
+表格内 Alt+↑/↓ 移行、表外移块与多块/多行/列表项整组移动 2 条；表格菜单测试增补控制条隐藏/点击表格重显 1 条；
+快捷键测试增补 `Ctrl+Alt+H` 切换工具栏 1 条、键位无重复且 README 全部记录 1 条、自定义快捷键覆盖/禁用/拒绝系统默认键与重复键 2 条；新增 `test/shortcutDialog.test.mjs` 4 条（列表与按键录入、拒绝复制/粘贴/查找/保存等系统键、拒绝插件内重复、清空禁用）；`test/columnEdit.test.mjs` 6 条（视觉行合并、
+整列替换/空文本删除与结果光标、Alt 拖选弹出输入条回车替换、删除按钮/空输入框 Backspace、Esc 取消、
+松开 Alt 后焦点回到输入框）；工具栏测试增补隐藏按钮提示随自定义快捷键变化 1 条；快捷键测试增补每个绑定都有语义动作 ID 且 README / package.json 全部记录 1 条；`npm run preflight`
+全绿（791 测试 + 宿主 smoke + 隐私 + 冗余 + 卫生）。
+
+### 关闭源码窗格选「不保存」不再丢失编辑区修改（2026-12-26）
+
+- **现象**：编辑区有未保存修改 → 打开源码窗格 → 关闭源码窗格 → 提示选「不保存」后，编辑区修改丢失。
+- **原因**：关闭源码页签时 VS Code 先移除页签、再对共享 `TextDocument` 执行 revert，此时剩余页签数已经是 1；
+  原有回滚还原逻辑要求「另一个页签还在」按 `paneCountFor >= 2` 判断，于是跳过还原，还把
+  `lastGoodText` 覆盖成磁盘旧文本并向富文本区推送 `sync`，修改被冲掉。
+- **修复**（`src/extension/provider.ts`）：
+  - 通过 `tabGroups.onDidChangeTabs`（closed 页签）与源码窗格 `onPaneClosed` 记录最近关闭窗格的文档
+    （2 秒窗口）；`shouldRestoreAfterRevert` 在「仍有至少 1 个页签显示文档」且「页签 ≥ 2 或刚关闭过窗格」时
+    判定为关闭提示回滚，还原 `lastGoodText` 并保持未保存；最后一个页签关闭后页签数为 0，不触发还原，
+    用户对整份文件的「不保存」保持有效；单页签下显式 Revert File 也不会被误还原。
+  - `lastGoodText` 在富文本视图关闭但源码页签仍显示文档时保留，文档真正关闭时由
+    `onDidCloseTextDocument` 清理；`onDocumentChanged` 在无富文本视图但刚关闭过窗格时仍处理回滚。
+  - 新增 `restoring` 并发保护，避免多个事件同时触发重复 `WorkspaceEdit`（消除 VS Code
+    "has changed in the meantime" 日志）；`restoreRevertedBuffer` 移除未使用的 `views` 参数。
+- **竞态根因（渲染层仍被刷回旧内容）**：revert 会先后触发 content change 与 dirty-state 两条事件，
+  两条事件并发进入还原；还原进行中时后续事件落入普通同步分支，把磁盘旧文本 `sync` 给渲染层并覆盖
+  `lastGoodText`。真实输入路径下渲染层的 `lastProposed` 等于还原后的文本，还原后的 echo 分支因此跳过
+  回推，编辑区就停在旧内容；集成脚本用外部 `WorkspaceEdit` 改文档，`lastProposed` 为空反而收到回推，
+  掩盖了这个问题。
+- **补全修复**：`restoreRevertedBuffer` 改为返回布尔值，识别为关闭提示回滚（含另一条还原正在进行）时
+  返回 true，调用方绝不刷新基线或推送磁盘旧文本；新增 `isRevertPending` 拦住 `onDidChangeViewState`
+  旁路在还原完成前推送旧文本；普通编辑事件在还原判定返回 false 时继续刷新 `lastGoodText`，不再因
+  事件期间 `isDirty` 翻转而提前返回。
+- **测试**：`test/integration/paneClose.mjs` 新增场景 1b（关闭源码窗格后编辑区内容保留、磁盘未改写、
+  缓冲区仍未保存，随后关闭最后一个窗格时「不保存」正常回滚）；`scripts/smoke-host.mjs` 新增宿主级回归，
+  走真实渲染层 `edit` 消息路径（设置 `lastProposed`）并模拟页签关闭、revert 与面板可见性变化，断言
+  共享缓冲区恢复且没有任何磁盘旧文本 `sync` 发给渲染层；真实 VS Code 集成探针全部 PASS；
+  `npm run preflight` 全绿（791 测试 + 宿主 smoke + 隐私 + 冗余 + 卫生）。
+
+- **引用与行内代码快捷键调整**：引用块由 `Ctrl+Q` 改为 `Ctrl+Shift+Q`（避免与系统 / 其他快捷键冲突）；
+  行内代码由 `Ctrl+\`` 改为 `Ctrl+Shift+\``；工具栏提示、README、快捷键设置默认值与测试同步。
+
+### 提交前预检升级：类型 / 架构 / 注释历史 / 隐私（2026-12-26）
+
+- **类型与未使用符号**：`tsconfig.json` 启用 `noUnusedLocals` / `noUnusedParameters`，预检新增
+  `npm run typecheck` 关卡；顺手清理 `provider.ts` 中 `onPaneClosed` 未使用的 `view` 参数。
+- **架构检查**：新增 `scripts/check-architecture.mjs`（`npm run check:arch`），扫描 `src/**/*.ts`
+  的相对 import：校验 `src/shared` 只依赖 shared、`extension` 不依赖 `webview`、`webview`
+  不依赖 `extension`，并用 DFS 拦截循环依赖。
+- **隐私检查增强**：`scripts/check-privacy.mjs` 在原有本机路径 / 用户名 / IP / 邮箱 / 令牌之外，
+  新增当前主机名、WSL 路径（`/mnt/<drive>/Users/...`）、中国大陆手机号与带校验位的 18 位身份证号；
+  保持回环地址与示例邮箱域名放行。
+- **变更卫生增强**（`scripts/preflight.mjs`）：
+  - 检查范围：提交时检查暂存区 diff；手动 `npm run preflight` 时检查工作区 diff 与未跟踪文本文件。
+  - 新增注释规则（`src/`、`test/`、`scripts/` 下的 ts/mjs/js/css）：禁止注释记录变更历史
+    （中英文历史措辞如「曾经 / 原来 / 旧实现 / 上一版 / 已改为 / 回归 / previously / used to / old
+    implementation / was changed / regression」等）、禁止注释掉的代码、禁止相邻重复注释；
+    另检测相邻重复代码行。原有 `debugger` / `.only` / `src` 调试输出 / 空白错误 / 待办标记提醒保留。
+  - 预检汇总输出更新为：构建、类型、架构、用例、隐私、冗余与代码卫生。
+- **文档与约定**：`.githooks/pre-commit` 注释与项目记忆同步更新；`package.json` 增加 `check:arch`。

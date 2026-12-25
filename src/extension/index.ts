@@ -238,7 +238,7 @@ function activateInner(
       // the reveal line to it, since only the renderer knows the viewport.
       const document = activeMarkdownDocument() ?? vscode.window.activeTextEditor?.document;
       if (!document) return;
-      // Typora's Source Code Mode equivalent: the same TextDocument, raw,
+      // Raw source mode: the same TextDocument, raw,
       // beside - at the place the rich view is showing, not at line 1.
       // `openSourceFor` is async, so it must be awaited: `!promise` is always
       // false, which silently made the fallback below unreachable.

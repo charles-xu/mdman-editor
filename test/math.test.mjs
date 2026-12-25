@@ -16,7 +16,7 @@ import { installDom } from './fixtures/jsdom.mjs';
 
 const dom = installDom();
 
-const { createEditor } = await import('../dist/test/realEditor.js');
+const { createEditor, insertBlockMath, EXAMPLE_BLOCK_MATH } = await import('../dist/test/realEditor.js');
 const { serializeDocument } = await import('../dist/test/roundtripHarness.js');
 
 const editRequests = [];
@@ -55,8 +55,7 @@ test('货币形状的 $100$ 写入后字节不变', () => {
   assert.equal(serializeDocument(source).trim(), source.trim());
 });
 
-test('双击公式块展开就地源码面板（与 mermaid 同一套手势）', () => {
-  editRequests.length = 0;
+test('双击公式块展开就地源码面板（与 mermaid 同一套手势）', () => {  editRequests.length = 0;
   const editor = open('前文\n\n$$\na = b\n$$\n');
   const dom = editor.view.dom.querySelector('[data-type="block-math"]');
   assert.ok(dom, '公式块没有渲染出节点');
@@ -222,7 +221,7 @@ test('敲完块公式后继续打字，公式不能被吃掉', () => {
   assert.match(markdown, /xy/, `后续输入没落到文档里：${JSON.stringify(markdown)}`);
 });
 
-test('$$ + 回车 → 空块公式（Typora 手势）', () => {
+test('$$ + 回车 → 空块公式', () => {
   const editor = openForTyping();
   typeChars(editor, '$$');
   const consumed = editor.view.someProp('handleKeyDown', rule =>
@@ -274,4 +273,20 @@ test('段落中间敲 $$ 再回车不算公式（只有整段是 $$ 才算）', 
   // 结果必须是普通段落加一段新文本，而不是公式块。
   assert.ok(!types.includes('blockMath'), `不该产生公式块：${JSON.stringify(types)}`);
   assert.match(markdown, /\$\$/, `$$ 应原样留着：${JSON.stringify(markdown)}`);
+});
+
+test('工具栏公式按钮：插入示例 y=sin(x) 后立刻展开源码编辑区', async () => {
+  const { editingMathCount } = await import('../dist/test/realEditor.js');
+  const editor = open('前文\n');
+  editor.commands.focus('end');
+  const before = editingMathCount();
+  assert.equal(insertBlockMath(editor, EXAMPLE_BLOCK_MATH, true), true);
+  assert.match(editor.getMarkdown(), /\$\$\ny = \\sin\(x\)\n\$\$/);
+  assert.equal(editingMathCount(), before + 1, '插入后应多展开一个公式源码面板');
+  const dom = editor.view.dom.querySelector('[data-type="block-math"]');
+  assert.ok(dom.classList.contains('is-editing'), '公式节点应处于编辑态');
+  const input = dom.querySelector('.mle-math-input');
+  assert.ok(input, '应展开 LaTeX 输入框');
+  assert.equal(input.value, EXAMPLE_BLOCK_MATH, '输入框预填示例公式');
+  editor.destroy();
 });

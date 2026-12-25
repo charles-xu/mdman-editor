@@ -18,12 +18,15 @@ import { undoChangeFromTransaction, blockPosAt } from './undoHighlight';
 import { applyExternalContent } from './externalContent';
 import { mapBlocksToSourceLines, normalizeForAnchor } from './sourceAnchor';
 import { createSearchBridge } from './searchBridge';
+import { insertPlainText } from './plainPaste';
+import { EXAMPLE_BLOCK_MATH, insertBlockMath } from './extensions/math';
 import { createViewportReporter } from './viewportReporter';
 import { setUndoFlash } from './extensions/searchHighlight';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostToWebview, type LossReportDto } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';
-import { TYPORA_BINDINGS } from './shortcuts';
+import { SHORTCUT_BINDINGS, configureShortcuts, shortcutLabelFor } from './shortcuts';
+import { openShortcutDialog, shortcutDialogOpen } from './shortcutDialog';
 import { attachContextMenu, contextMenuOpen, showContextMenu, type ContextMenuItem } from './contextMenu';
 import { closePrompt, promptOpen, showPrompt } from './anchoredPrompt';
 import { selectTableCellAt, tableMenuItems } from './extensions/tableControls';
@@ -131,6 +134,7 @@ let options: EditorOptions = {
   paragraphSpacing: 0,
   headingNumbering: 'off',
   autoPair: true,
+  shortcuts: {},
 };
 
 /**
@@ -788,7 +792,6 @@ function posAnchor(pos: number): { x: number; y: number } | null {
 type HostRequest =
   | 'insertImage'
   | 'toggleSourceMode'
-  | 'focusOutline'
   | 'toggleSidebar'
   | 'docx.exportDialog'
   | 'docx.exportAgain'
@@ -850,7 +853,6 @@ const hostBridge: HostBridge = {
   // 富文本视图的内部结构，只有渲染层知道用户正看着哪一块。打开后在同一个
   // 位置显示源码，用户不用再满文件找自己刚才读到哪。
   toggleSourceMode: () => requestHost('toggleSourceMode', topVisibleFileLine()),
-  focusOutline: () => requestHost('focusOutline'),
   toggleSidebar: () => requestHost('toggleSidebar'),
 };
 
@@ -866,26 +868,20 @@ function currentLinkHref(): string {
  * Formatting toolbar.
  * ------------------------------------------------------------------ */
 
-/** `Mod` → `Ctrl` for the human-readable shortcut hint in tooltips. */
-function humanShortcut(keys: string): string {
-  return keys.replace(/\bMod\b/g, 'Ctrl');
-}
-
 /** Toolbar button groups. `binding.run` is shared with the keyboard, so a mouse
  * click and the keystroke can never disagree about what a command does.
  *
  * IMPORTANT: this is a FUNCTION, not a top-level const. esbuild folds the
  * shortcut bindings into the same bundle; a top-level `toolbarGroups` would be
- * evaluated before `TYPORA_BINDINGS` is initialized (模块提升顺序), throwing
- * `Cannot read properties of undefined (reading 'Mod+B')` at load — which is
- * exactly the "类型错误" reported on startup. Building lazily after the editor
- * exists guarantees the bindings are ready.
+ * evaluated before `SHORTCUT_BINDINGS` is initialized (模块提升顺序) and throw
+ * `Cannot read properties of undefined` at load. Building lazily after the
+ * editor exists guarantees the bindings are ready.
  */
 function buildToolbarGroups(): ToolbarGroup[] {
   return [
     {
       name: '格式',
-      buttons: tbList(['Mod+B', 'Mod+I', 'Mod+U', 'Alt+Shift+5', 'Mod+Shift+`']),
+      buttons: tbList(['Mod+B', 'Mod+I', 'Mod+U', 'Mod+Shift+5', 'Mod+Shift+`', 'Mod+\\']),
     },
     {
       name: '段落',
@@ -900,7 +896,12 @@ function buildToolbarGroups(): ToolbarGroup[] {
     },
     {
       name: '插入',
-      buttons: [...tbList(['Mod+K', 'Mod+Shift+I', 'Mod+T', 'Mod+Shift+K']), tbPageBreak()],
+      buttons: [
+        ...tbList(['Mod+K', 'Mod+Shift+I', 'Mod+T', 'Mod+Shift+K']),
+        tbFormula(),
+        ...tbList(['Mod+Shift+M']),
+        tbPageBreak(),
+      ],
     },
     {
       name: '视图',
@@ -914,7 +915,7 @@ const ACTIVE_BY_BINDING: Record<string, () => boolean> = {
   'Mod+B': () => editor?.isActive('bold') ?? false,
   'Mod+I': () => editor?.isActive('italic') ?? false,
   'Mod+U': () => editor?.isActive('underline') ?? false,
-  'Alt+Shift+5': () => editor?.isActive('strike') ?? false,
+  'Mod+Shift+5': () => editor?.isActive('strike') ?? false,
   'Mod+Shift+`': () => editor?.isActive('code') ?? false,
   'Mod+0': () => editor?.isActive('paragraph') ?? false,
   'Mod+Shift+Q': () => editor?.isActive('blockquote') ?? false,
@@ -923,12 +924,13 @@ const ACTIVE_BY_BINDING: Record<string, () => boolean> = {
   'Mod+Shift+X': () => editor?.isActive('taskList') ?? false,
   'Mod+T': () => editor?.isActive('table') ?? false,
   'Mod+Shift+K': () => editor?.isActive('codeBlock') ?? false,
+  'Mod+Shift+M': () => editor?.isActive('mermaid') ?? false,
   'Mod+K': () => editor?.isActive('link') ?? false,
   'Mod+Shift+I': () => false, // 图片插入无激活态
 };
 
 function tbOf(key: string): ToolbarButton | null {
-  const binding = TYPORA_BINDINGS.find(b => b.keys === key);
+  const binding = SHORTCUT_BINDINGS.find(b => b.keys === key);
   // 找不到绑定时返回 null（上层过滤），绝不 throw——模块顶层抛错会杀死整个
   // webview，编辑器永远不 ready（真机曾以「timeout waiting for webview ready」
   // 暴露过这一类问题）。
@@ -938,11 +940,12 @@ function tbOf(key: string): ToolbarButton | null {
     host: hostBridge,
     toggleFocusMode: () => {},
     toggleTypewriterMode: () => {},
+    toggleToolbar: () => toolbar?.toggle(),
   });
   return {
     id: key.replace(/[^A-Za-z0-9]/g, '-'),
     label: binding.label,
-    hint: humanShortcut(binding.typora),
+    hint: shortcutLabelFor(binding) || '未设置',
     isActive: ACTIVE_BY_BINDING[key] ?? (() => false),
     isDisabled: () => !editor,
     // 按钮不另写命令，只调 `binding.run`——键盘与鼠标因此永远走同一条路径，
@@ -966,7 +969,7 @@ function tbOf(key: string): ToolbarButton | null {
  * document, so this is a question, not a removal.
  */
 function refocusEditorUnlessOverlay(): void {
-  if (promptOpen() || contextMenuOpen() || exportDialogOpen()) return;
+  if (promptOpen() || contextMenuOpen() || exportDialogOpen() || shortcutDialogOpen()) return;
   editor?.commands.focus();
 }
 
@@ -976,7 +979,8 @@ function tbList(keys: string[]): ToolbarButton[] {
 }
 
 function tbHeading(level: 1 | 2 | 3): ToolbarButton {
-  const hint = `Ctrl+${level}`;
+  const binding = SHORTCUT_BINDINGS.find(b => b.keys === `Mod+${level}`);
+  const hint = binding ? (shortcutLabelFor(binding) || '未设置') : `Ctrl+${level}`;
   return {
     id: `heading-${level}`,
     label: `H${level}`,
@@ -1055,6 +1059,20 @@ function setFillWidth(on: boolean): void {
   toast(on ? '平铺显示已开启' : '平铺显示已关闭');
 }
 
+/** 插入示例公式块并展开源码编辑区（对应工具栏「公式」按钮）。 */
+function tbFormula(): ToolbarButton {
+  const binding = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Shift+N');
+  const hint = binding ? shortcutLabelFor(binding) : '';
+  return {
+    id: 'formula',
+    label: '公式',
+    hint: hint || '插入示例并编辑',
+    isActive: () => false,
+    isDisabled: () => !editor,
+    run: () => { if (editor) insertBlockMath(editor, EXAMPLE_BLOCK_MATH, true); },
+  };
+}
+
 /** 插入分页符（自定义标记 `<!-- pagebreak -->`，导出 DOCX 时另起一页）。 */
 function tbPageBreak(): ToolbarButton {
   return {
@@ -1112,13 +1130,15 @@ function persistToolbarHidden(hidden: boolean): void {
   void vscode.setState(mergeState(vscode.getState<unknown>(), { toolbarHidden: hidden }));
 }
 
-// 工具栏延迟到 createEditor 之后构建：buildToolbarGroups 依赖 TYPORA_BINDINGS
+// 工具栏延迟到 createEditor 之后构建：buildToolbarGroups 依赖 SHORTCUT_BINDINGS
 // 已初始化（模块提升顺序问题，见 buildToolbarGroups 注释）。此处先声明句柄，
 // 由 createEditor 完成后的 setupToolbar() 填充。
 let toolbar: ReturnType<typeof createToolbar>;
 
 function setupToolbar(): void {
-  toolbar = createToolbar(buildToolbarGroups(), persistToolbarHidden, !toolbarHidden());
+  const toggleBinding = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Alt+H');
+  const hideShortcut = toggleBinding ? shortcutLabelFor(toggleBinding) : 'Ctrl+Alt+H';
+  toolbar = createToolbar(buildToolbarGroups(), persistToolbarHidden, !toolbarHidden(), hideShortcut);
   // 组装 DOM：banner（告警）→ toolbar → 编辑器。按钮 run 用的是闭包里的
   // editor，此时 editor 已就绪。root 在第 49-50 行已空值守卫。
   root!.insertBefore(toolbar.el, editorHost);
@@ -1126,6 +1146,15 @@ function setupToolbar(): void {
   // 100%、再跳成 110%（用户看得见的那一下闪烁）。
   zoom.restore();
   toolbar.refresh();
+}
+
+/** 快捷键改了之后重建工具栏，让悬停提示里的键位跟着更新。 */
+function rebuildToolbar(): void {
+  const visible = toolbar?.isVisible() ?? true;
+  toolbar?.dispose();
+  toolbar?.el.remove();
+  setupToolbar();
+  if (!visible) toolbar.hide();
 }
 
 /* ------------------------------------------------------------------ *
@@ -1167,6 +1196,16 @@ function blockNodeAt(x: number, y: number): { kind: 'mermaid' | 'blockMath' } | 
     return { kind: node.type.name === 'mermaid' ? 'mermaid' : 'blockMath' };
   }
   return null;
+}
+
+/** 右键菜单的「粘贴为纯文本」：菜单点击没有原生 paste 事件，只能读剪贴板文本。 */
+async function pasteAsPlainText(): Promise<void> {
+  try {
+    const text = await navigator.clipboard?.readText();
+    if (text && editor) insertPlainText(editor.view, text);
+  } catch {
+    toast('无法读取剪贴板');
+  }
 }
 
 function contextMenuItems(x: number, y: number): ContextMenuItem[] {
@@ -1258,6 +1297,22 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
     items.push({ id: 'sep-spell', label: '', separator: true });
   }
 
+  items.push({
+    id: 'shortcuts',
+    label: '快捷键设置…',
+    hint: '自定义全部快捷键',
+    run: () => {
+      openShortcutDialog(shortcuts => {
+        vscode.postMessage({ type: 'shortcuts.set', shortcuts });
+      });
+    },
+  });
+  items.push({
+    id: 'paste-plain',
+    label: '粘贴为纯文本',
+    hint: 'Ctrl+Shift+V',
+    run: () => { void pasteAsPlainText(); },
+  });
   if (!editor?.state.selection.empty) {
     items.push({
       id: 'copy',
@@ -1268,8 +1323,8 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
         void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, '\n'));
       },
     });
-    items.push({ id: 'sep-copy', label: '', separator: true });
   }
+  items.push({ id: 'sep-copy', label: '', separator: true });
   items.push(
     {
       id: 'export',
@@ -1368,6 +1423,7 @@ editor = createEditor(editorHost, {
   mermaidLook: options.mermaidLook,
   headingNumberingEnabled: () => headingNumberingOn(),
   autoPairEnabled: () => options.autoPair,
+  shortcuts: options.shortcuts ?? {},
 }, {
   onDocumentChanged: () => {
     // A local edit means the host's next push, if any, is genuinely different.
@@ -1398,12 +1454,15 @@ editor = createEditor(editorHost, {
     modes.focus = !modes.focus;
     editorHost.classList.toggle('is-focus-mode', modes.focus);
     markActiveBlock();
+    toast(modes.focus ? '专注模式已开启：只突出当前段落，其余变淡' : '专注模式已关闭');
   },
   toggleTypewriterMode: () => {
     modes.typewriter = !modes.typewriter;
     editorHost.classList.toggle('is-typewriter-mode', modes.typewriter);
     typewriterScroll();
+    toast(modes.typewriter ? '打字机模式已开启：当前段落保持在编辑区中间' : '打字机模式已关闭');
   },
+  toggleToolbar: () => toolbar?.toggle(),
 });
 
 editor.on('selectionUpdate', persistPresentationState);
@@ -1415,7 +1474,7 @@ editor.on('transaction', ({ transaction }) => {
   if (!isHistoryTransaction(transaction)) return;
   showUndoChange(transaction);
 });
-// 编辑器就绪后再建工具栏：TYPORA_BINDINGS / editor 都已初始化（模块提升顺序，
+// 编辑器就绪后再建工具栏：SHORTCUT_BINDINGS / editor 都已初始化（模块提升顺序，
 // 见 buildToolbarGroups 注释），避免加载期 "Cannot read properties of undefined"。
 setupToolbar();
 // 平铺显示状态（按文件记住）：渲染器重建后、第一次渲染前恢复，按钮与版式一起就位。
@@ -1488,15 +1547,22 @@ window.addEventListener('message', event => {
     case 'image.saved':
       imagePipeline.handleSaved(message);
       break;
-    case 'options':
+    case 'options': {
+      const prevShortcuts = JSON.stringify(options.shortcuts ?? {});
       options = message.options;
       setResourceBase(message.resourceBase);
+      const warnings = configureShortcuts(options.shortcuts ?? {});
+      if (warnings.length > 0) {
+        vscode.postMessage({ type: 'log', level: 'warn', message: `[shortcuts] ${warnings.join('; ')}` });
+      }
       applyTypography();
       // 改了自定义词表要立刻重新标一遍，否则要等下一次编辑才生效。
       applySpellOptions();
       applyHeadingNumbering();
-      toolbar?.refresh();
+      if (JSON.stringify(options.shortcuts ?? {}) !== prevShortcuts) rebuildToolbar();
+      else toolbar?.refresh();
       break;
+    }
     case 'reveal.heading':
       revealHeading(message.text, message.level);
       break;
@@ -1593,7 +1659,7 @@ window.addEventListener(
   event => {
     // Ctrl+S is ours: flush through the barrier, then let VS Code save, so the
     // dirty indicator and format-on-save stay native.
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
       event.stopPropagation();
       sync.requestSave();

@@ -143,9 +143,15 @@ const vscodeStub = {
       get: (key, fallback) =>
         key === 'globalTemplateFolder' ? SMOKE_TEMPLATES : key === 'templateFolder' ? '.mdman/templates' : fallback,
     }),
-    onDidChangeTextDocument: () => ({ dispose() {} }),
+    onDidChangeTextDocument: listener => {
+      (vscodeStub.workspace.__docChangeListeners ??= []).push(listener);
+      return { dispose() {} };
+    },
     // 文档关闭时清空大纲（2026-12-16）。缺这个桩，activate() 会抛 TypeError。
-    onDidCloseTextDocument: () => ({ dispose() {} }),
+    onDidCloseTextDocument: listener => {
+      (vscodeStub.workspace.__docCloseListeners ??= []).push(listener);
+      return { dispose() {} };
+    },
     onDidSaveTextDocument: () => ({ dispose() {} }),
     onDidChangeConfiguration: () => ({ dispose() {} }),
     workspaceFolders: [],
@@ -955,6 +961,121 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   fireTabsChanged();
   assert.equal(item.visible, true, '切回 MDMan 标签后应恢复显示');
   assert.match(item.text, /选中 2 字/, '恢复显示时保留上次的选区统计');
+}
+
+
+/**
+ * 回归：关闭源码窗格选「不保存」时，编辑区（渲染层）不能被磁盘旧文本刷回。
+ *
+ * 这里模拟的是真实输入路径：编辑由渲染层的 `edit` 消息写入（因此 view.lastProposed
+ * 等于修改后的文本），而不是像集成脚本那样从外部改文档。关闭源码页签后 VS Code 先
+ * revert 共享缓冲区，再触发面板可见性变化；旧实现会在还原完成前把磁盘旧文本 sync
+ * 给渲染层，而 echo 分支看到 lastProposed 已经是还原文本就跳过回推，编辑区永远停在旧内容。
+ */
+{
+  const provider = registered[0].provider;
+  const raceUri = Uri.file('/tmp/race-close.md');
+  const diskText = '# 标题\n\n原文\n';
+  const newText = '# 标题\n\n原文 + 新内容\n';
+  let docText = diskText;
+  const raceDoc = {
+    uri: raceUri,
+    fileName: '/tmp/race-close.md',
+    languageId: 'markdown',
+    version: 1,
+    isDirty: false,
+    isClosed: false,
+    getText: () => docText,
+    positionAt: offset => ({ line: 0, character: offset }),
+    lineCount: 3,
+  };
+  const racePosted = [];
+  let viewStateListener;
+  let disposeListener;
+  let messageHandler;
+  const racePanel = {
+    visible: true,
+    webview: {
+      options: {},
+      html: '',
+      cspSource: 'vscode-webview:',
+      asWebviewUri: uri => ({ toString: () => `https://vscode-webview/${uri.path}` }),
+      postMessage: message => { racePosted.push(message); return Promise.resolve(true); },
+      onDidReceiveMessage: handler => { messageHandler = handler; return { dispose() {} }; },
+    },
+    onDidDispose: listener => { disposeListener = listener; return { dispose() {} }; },
+    onDidChangeViewState: listener => { viewStateListener = listener; return { dispose() {} }; },
+  };
+  const prevApplyEdit = vscodeStub.workspace.applyEdit;
+  const prevReadFile = vscodeStub.workspace.fs.readFile;
+  const prevTabs = vscodeStub.window.tabGroups.all;
+  vscodeStub.workspace.fs.readFile = async () => new TextEncoder().encode(diskText);
+  const fireDocChange = contentChanges => {
+    for (const listener of vscodeStub.workspace.__docChangeListeners ?? []) {
+      listener({ document: raceDoc, contentChanges });
+    }
+  };
+  vscodeStub.workspace.applyEdit = async edit => {
+    const applied = edit.edits.at(-1)?.text ?? docText;
+    docText = applied;
+    raceDoc.version += 1;
+    raceDoc.isDirty = true;
+    fireDocChange([{ text: applied }]);
+    return true;
+  };
+  provider.resolveCustomTextEditor(raceDoc, racePanel, { isCancellationRequested: false });
+  await messageHandler({ type: 'ready', protocolVersion: 1, viewGeneration: 'gen-race' });
+  vscodeStub.window.tabGroups.all = [{
+    tabs: [
+      { isActive: true, input: { uri: raceUri, viewType: 'mdman.editor' } },
+      { isActive: false, input: { uri: raceUri, viewType: 'default' } },
+    ],
+  }];
+  racePosted.length = 0;
+
+  // 真实输入路径：渲染层提交 edit，view.lastProposed 等于修改后的文本。
+  await messageHandler({
+    type: 'edit',
+    protocolVersion: 1,
+    editId: 'race-edit-1',
+    viewGeneration: 'gen-race',
+    localRevision: 1,
+    baseDocumentVersion: 1,
+    content: newText,
+    editReason: 'typing',
+  });
+  assert.equal(docText, newText, '前置条件：编辑应写入共享缓冲区');
+  assert.equal(raceDoc.isDirty, true, '前置条件：编辑后缓冲区应为未保存');
+  racePosted.length = 0;
+
+  // 关闭源码页签：页签数变成 1，VS Code revert 共享缓冲区，随后焦点回到编辑区。
+  vscodeStub.window.tabGroups.all = [{
+    tabs: [{ isActive: true, input: { uri: raceUri, viewType: 'mdman.editor' } }],
+  }];
+  for (const listener of vscodeStub.window.__tabsListeners ?? []) {
+    listener({ closed: [{ input: { uri: raceUri, viewType: 'default' } }], opened: [], changed: [] });
+  }
+  docText = diskText;
+  raceDoc.version += 1;
+  raceDoc.isDirty = false;
+  fireDocChange([{ text: diskText }]);
+  fireDocChange([]);
+  viewStateListener({ webviewPanel: racePanel });
+  await new Promise(resolve => setTimeout(resolve, 80));
+
+  assert.equal(docText, newText, '关闭源码窗格选「不保存」后，共享缓冲区必须恢复为编辑区内容');
+  assert.equal(raceDoc.isDirty, true, '恢复后缓冲区必须仍是未保存');
+  const syncedDisk = racePosted.filter(message => message.type === 'sync' && message.content === diskText);
+  assert.equal(syncedDisk.length, 0, `磁盘旧文本不能 sync 给渲染层：${JSON.stringify(racePosted.map(m => m.type))}`);
+  assert.ok(
+    output.some(([level, message]) => level === 'info' && String(message).includes('关闭窗格时的「不保存」被撤销')),
+    '应提示用户关闭窗格的「不保存」已被撤销'
+  );
+
+  disposeListener?.();
+  vscodeStub.workspace.applyEdit = prevApplyEdit;
+  vscodeStub.workspace.fs.readFile = prevReadFile;
+  vscodeStub.window.tabGroups.all = prevTabs;
 }
 
 console.log('host smoke test OK:', {

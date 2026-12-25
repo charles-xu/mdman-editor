@@ -1,5 +1,5 @@
 /**
- * 源码窗格同步：Typora 的 Source Code Mode —— 同一个 TextDocument、原始文本、
+ * 源码窗格同步：源码模式 —— 同一个 TextDocument、原始文本、
  * 在富文本视图旁边，并且**跟着富文本视图滚**。
  *
  * 两个方向都在这里：

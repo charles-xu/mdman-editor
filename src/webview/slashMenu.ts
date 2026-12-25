@@ -1,7 +1,7 @@
 /**
  * The `/` menu.
  *
- * Typora's contract, kept exactly:
+ * Interaction contract:
  *   - typing `/` at the start of a line (or after whitespace) opens the menu;
  *   - typing filters it;
  *   - Enter applies, Esc CLOSES AND LEAVES THE `/` AS ORDINARY TEXT;
@@ -15,6 +15,7 @@ import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { Plugin as PMPlugin } from '@tiptap/pm/state';
 import { toggleCodeBlockSelection } from './codeBlockToggle';
+import { insertMermaid } from './extensions/mermaid';
 
 export type SlashGroup = '块' | '列表' | '行内' | '图表' | '插入';
 
@@ -147,16 +148,7 @@ export const SLASH_ITEMS: SlashItem[] = [
     group: '图表',
     keywords: ['mermaid', 'diagram', 'flow', 'tu'],
     hint: '```mermaid',
-    run: editor =>
-      editor
-        .chain()
-        .focus()
-        .insertContent({
-          type: 'mermaid',
-          attrs: { language: 'mermaid' },
-          content: [{ type: 'text', text: 'graph LR\n  草稿 --> 评审 --> 发布' }],
-        })
-        .run(),
+    run: editor => { insertMermaid(editor); },
   },
   {
     id: 'image',
@@ -398,7 +390,7 @@ export function createSlashMenu(items: SlashItem[] = SLASH_ITEMS): Extension {
                 return true;
               }
               if (event.key === 'Escape') {
-                // Typora leaves the "/" as ordinary text.
+                // Esc leaves the "/" as ordinary text.
                 close();
                 return false;
               }
@@ -419,8 +411,9 @@ export function createSlashMenu(items: SlashItem[] = SLASH_ITEMS): Extension {
 }
 
 /**
- * Next free footnote id. Numeric ids match what Typora produces (`1`, `2`, …)
- * and are never reused, so editing a note cannot silently re-point another one.
+ * Next free footnote id. Numeric ids (`1`, `2`, …) match common Markdown
+ * renderers and are never reused, so editing a note cannot silently re-point
+ * another one.
  */
 export function nextFootnoteId(editor: Editor): string {
   const used = new Set<string>();

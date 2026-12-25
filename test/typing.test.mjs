@@ -62,7 +62,7 @@ for (const [input, expectedBlocks, expectedMarkdown] of CASES) {
     for (const block of expectedBlocks) {
       assert.ok(found.includes(block), `块应为 ${expectedBlocks}，实际 ${JSON.stringify(found)}`);
     }
-    assert.equal(markdown, expectedMarkdown, '序列化必须与 Typora 写法一致');
+    assert.equal(markdown, expectedMarkdown, '序列化必须与预期写法一致');
   });
 }
 

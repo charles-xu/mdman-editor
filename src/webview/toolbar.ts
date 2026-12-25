@@ -60,19 +60,14 @@ const HIDDEN_CLASS = 'mle-tb-hidden';
 export function createToolbar(
   groups: ToolbarGroup[],
   onHide: (hidden: boolean) => void,
-  initiallyVisible = true
+  initiallyVisible = true,
+  hideShortcut = 'Ctrl+Alt+H'
 ): ToolbarHandle {
   const el = document.createElement('div');
   el.className = 'mle-toolbar';
   if (!initiallyVisible) el.classList.add(HIDDEN_CLASS);
 
-  // 按钮组放在一个居中的内层行里，收起按钮留在行外。
-  //
-  // 为什么不直接给 `.mle-toolbar` 加 `justify-content: center`：收起按钮上的
-  // `margin-left: auto` 会先把剩余空间全部吃掉，`justify-content` 就完全失效，
-  // 按钮仍然贴左。而把收起按钮一起居中又会让整排按钮被它挤偏。分成「居中行 +
-  // 行尾控件」两截，两个诉求才同时成立：按钮在窗口中部（大屏时正对正文），
-  // 收起按钮仍在最右——它就该待在边上，不该跟着按钮跑。
+  // 按钮组放在一个居中的内层行里；「隐藏」按钮是行内最后一个按钮。
   const row = document.createElement('div');
   row.className = 'mle-tb-row';
 
@@ -111,23 +106,32 @@ export function createToolbar(
     }
     row.append(g);
   }
-  el.append(row);
 
-  // Hide / show toggle on the far right (outside the centered row, see above).
-  const toggleBtn = document.createElement('button');
-  toggleBtn.type = 'button';
-  toggleBtn.className = 'mle-tb-toggle';
-  toggleBtn.setAttribute('aria-label', '隐藏编辑工具栏');
+  // 最后一个按钮：隐藏编辑工具栏（右键编辑器可重新显示；快捷键可自定义）。
+  const hideGroup = document.createElement('div');
+  hideGroup.className = 'mle-tb-group';
+  const hideBtn = document.createElement('button');
+  hideBtn.type = 'button';
+  hideBtn.className = 'mle-tb-btn mle-tb-hide';
+  hideBtn.setAttribute('data-id', 'hide-toolbar');
+  hideBtn.setAttribute('aria-label', '隐藏编辑工具栏');
   // 与格式按钮同一套自绘提示（CSS `::after`），所以这里也走 data-tooltip，
   // 不再用 title——两套提示的来源不同会让出现速度与外观不一致。
-  toggleBtn.setAttribute('data-tooltip', '隐藏编辑工具栏（右键编辑器可重新显示）');
-  toggleBtn.textContent = '▾';
-  toggleBtn.addEventListener('click', (event) => {
+  hideBtn.setAttribute(
+    'data-tooltip',
+    `隐藏编辑工具栏（${hideShortcut ? `${hideShortcut}，` : ''}右键编辑器可重新显示）`
+  );
+  hideBtn.textContent = '隐藏';
+  hideBtn.addEventListener('mousedown', (event) => event.preventDefault());
+  hideBtn.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
     hide();
   });
-  el.append(toggleBtn);
+  hideGroup.append(hideBtn);
+  row.append(hideGroup);
+
+  el.append(row);
 
   // Active/disabled refresh — cheap: only on demand via `refresh()`.
   const refresh = (): void => {

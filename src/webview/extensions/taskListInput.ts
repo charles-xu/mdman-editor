@@ -1,5 +1,5 @@
 /**
- * `- [ ] ` must become a checkbox, like Typora.
+ * `- [ ] ` must become a checkbox.
  *
  * TipTap's own TaskItem input rule is a `wrappingInputRule` that wraps the
  * current textblock in `taskItem` - but `taskItem` may only live inside a

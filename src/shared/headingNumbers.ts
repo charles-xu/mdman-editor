@@ -76,7 +76,7 @@ export interface NumberableHeading {
  * Compute the number for each heading (`1`, `1.1`, `1.1.1`), or null for
  * entries that must not receive one.
  *
- * Rules mirrored from Typora, and shared with the export:
+ * Rules shared with the editor decoration and the export:
  *   - levels count from the document's SHALLOWEST numbered heading, so a spec
  *     that starts at `##` still gets `1`, `1.1`;
  *   - a skipped level writes 0 (`1` then `3` -> `1`, `1.0.1`);
