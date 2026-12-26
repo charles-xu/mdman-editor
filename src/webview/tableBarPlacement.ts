@@ -6,7 +6,7 @@
  * 与 `zoom.ts` 的 `ZoomSurface` 同一个理由：把「算什么」与「量什么」分开，算的部分
  * 就能被钉住。
  *
- * 口径：**贴在表格上沿上方** —— 在表头上方，不挡正在编辑的单元格。
+ * 口径：**贴在表格上沿上方，右边缘与表格右边缘对齐** —— 在表头上方，不挡正在编辑的单元格。
  *
  * 表格操作用得最多的是增删行列，而那些在右键菜单里更顺手（见 README）。所以
  * 控制条退回固定锚点，只当发现性入口。
@@ -51,6 +51,6 @@ export function placeTableBar(input: BarPlacementInput): BarPlacement {
   const { bar, table, hostTop, viewport } = input;
   return {
     top: Math.max(hostTop + 2, table.top - bar.height - TABLE_GAP),
-    left: Math.max(EDGE_PAD, Math.min(table.left, viewport.width - bar.width - EDGE_PAD)),
+    left: Math.max(EDGE_PAD, Math.min(table.right - bar.width, viewport.width - bar.width - EDGE_PAD)),
   };
 }

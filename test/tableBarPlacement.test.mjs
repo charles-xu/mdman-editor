@@ -1,8 +1,8 @@
 /**
  * 表格控制条的摆放口径。
  *
- * **固定锚点：表格上沿上方**，在表头上方，不挡正在编辑的单元格。表格操作的主路径
- * 是右键菜单，控制条只当发现性入口。
+ * **固定锚点：表格上沿上方、右边缘对齐表格右端**，在表头上方，不挡正在编辑的单元格。
+ * 表格操作的主路径是右键菜单，控制条只当发现性入口。
  *
  * 纯几何，不需要布局引擎，所以走 esbuild 的单文件入口，不用真编辑器。
  */
@@ -25,10 +25,11 @@ const place = overrides =>
     ...overrides,
   });
 
-test('贴在表格上沿上方，左边缘与表格对齐', () => {
+test('贴在表格上沿上方，右边缘与表格对齐', () => {
   const out = place({});
   assert.equal(out.top, TABLE.top - BAR.height - TABLE_GAP);
-  assert.equal(out.left, TABLE.left);
+  assert.equal(out.left + BAR.width, TABLE.right);
+  assert.equal(out.left, TABLE.right - BAR.width);
 });
 
 test('只夹上界：表格顶滚出视口后钉在 hostTop 下方', () => {
@@ -49,9 +50,10 @@ test('表格贴右边缘时控制条夹回视口内', () => {
   assert.equal(out.left, VIEWPORT.width - BAR.width - EDGE_PAD);
 });
 
-test('表格贴左边缘时留出最小留白', () => {
+test('表格右边缘内收时控制条仍右对齐表格', () => {
   const out = place({ table: { top: 300, bottom: 500, left: -20, right: 500 } });
-  assert.equal(out.left, EDGE_PAD);
+  assert.equal(out.left + BAR.width, 500);
+  assert.equal(out.left, 200);
 });
 
 test('窄视口（比控制条还窄）不产生负数位置', () => {

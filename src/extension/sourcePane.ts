@@ -58,8 +58,8 @@ export interface SourcePaneHost<V> {
   onViewportLine(document: vscode.TextDocument, fileLine: number): void;
   /** 视图的「源窗格开着没有」可能变了，重新评估是否让渲染层上报视口。 */
   updateWatch(document: vscode.TextDocument, view: V): void;
-  /** 源窗格被用户关掉了（视图还在）。 */
-  onPaneClosed(document: vscode.TextDocument, view: V): void;
+  /** 源窗格被关掉了（视图还在）。`toggle` 表示由快捷键开关主动关闭。 */
+  onPaneClosed(document: vscode.TextDocument, view: V, reason?: 'toggle'): void;
 }
 
 export class SourcePaneSync<V extends { ready: boolean }> {
@@ -96,6 +96,49 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     state.scrollListener?.dispose();
     state.paneListener = undefined;
     state.scrollListener = undefined;
+  }
+
+  /** 源窗格开着就关掉，关着就打开（`Ctrl+/` 开关语义）。 */
+  async toggle(document: vscode.TextDocument, line: number | undefined, view: V): Promise<void> {
+    const pane = this.paneOf(view, document);
+    if (pane) {
+      await this.closePane(document, view, pane);
+      return;
+    }
+    await this.open(document, line, view);
+  }
+
+  private async closePane(document: vscode.TextDocument, view: V, pane: vscode.TextEditor): Promise<void> {
+    const uri = document.uri.toString();
+    const tab = vscode.window.tabGroups.all
+      .find(group => group.viewColumn === pane.viewColumn)
+      ?.tabs.find(candidate => (candidate.input as { uri?: vscode.Uri } | undefined)?.uri?.toString() === uri);
+    if (!tab) return;
+    // 先摘掉监听与状态，并在关页签前通知宿主：关闭可能立即触发共享缓冲区回滚，
+    // 宿主需要在此之前就知道这是快捷键主动关闭，才能静默还原而不弹提示。
+    this.forgetPane(view, document);
+    this.host.onPaneClosed(document, view, 'toggle');
+    try {
+      await vscode.window.tabGroups.close(tab, true);
+    } catch {
+      // 页签可能已被其他操作关掉；状态已经清理，不再重试。
+    }
+  }
+
+  /** 清理源窗格状态；返回是否确实清理了一个开着的窗格。 */
+  private forgetPane(view: V, document: vscode.TextDocument): boolean {
+    const state = this.state(view);
+    if (!state.pane && !state.paneListener && !state.scrollListener) return false;
+    state.pane = undefined;
+    state.drivingAt = undefined;
+    state.onLine = undefined;
+    this.cancelReveal(view);
+    state.paneListener?.dispose();
+    state.scrollListener?.dispose();
+    state.paneListener = undefined;
+    state.scrollListener = undefined;
+    this.host.updateWatch(document, view);
+    return true;
   }
 
   /**
@@ -263,13 +306,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
         return;
       }
       // Gone from every group: the user closed it. Stop following until Ctrl+/.
-      state.pane = undefined;
-      state.drivingAt = undefined;
-      state.onLine = undefined;
-      this.cancelReveal(view);
-      state.paneListener?.dispose();
-      state.paneListener = undefined;
-      this.host.updateWatch(document, view);
+      if (!this.forgetPane(view, document)) return;
       // The raw pane is gone and the rich view stays. If the user answered the
       // close prompt with "Don't Save", the shared buffer has already been
       // reverted - the host puts it back so the pane that is still open keeps
