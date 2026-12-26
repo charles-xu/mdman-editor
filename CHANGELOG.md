@@ -1951,7 +1951,7 @@ PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退�
 - **清除格式按钮**：工具栏「格式」组新增「清除格式」按钮，复用已有的 `Ctrl+\` 绑定
   （`clearNodes().unsetAllMarks()`：去掉字符样式并回到段落）。
 - **快捷键功能修订（合并记录：默认键位、自定义、冲突校验、主菜单提示、命名清理）**：
-  - **最终默认键位**：格式 `Ctrl+B/I/U`、删除线 `Ctrl+Shift+5`、行内代码 `Ctrl+Shift+\``、清除格式 `Ctrl+\`；
+  - **最终默认键位**：格式 `Ctrl+B/I/U`、删除线 `Alt+Shift+5`、行内代码 `Ctrl+Shift+\``、清除格式 `Ctrl+\`；
     标题 `Ctrl+1`…`Ctrl+6` / 段落 `Ctrl+0`、升降级 `Ctrl+=` / `Ctrl+-`；列表有序 `Ctrl+Shift+[`、
     无序 `Ctrl+Shift+]`、任务 `Ctrl+Shift+X`，缩进 `Ctrl+[` / `Ctrl+]`；代码块 `Ctrl+Shift+K`、
     公式块 `Ctrl+Shift+N`、图表 `Ctrl+Shift+M`、引用 `Ctrl+Shift+Q`、表格 `Ctrl+T`；链接 `Ctrl+K`、
@@ -2067,3 +2067,18 @@ PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退�
     另检测相邻重复代码行。原有 `debugger` / `.only` / `src` 调试输出 / 空白错误 / 待办标记提醒保留。
   - 预检汇总输出更新为：构建、类型、架构、用例、隐私、冗余与代码卫生。
 - **文档与约定**：`.githooks/pre-commit` 注释与项目记忆同步更新；`package.json` 增加 `check:arch`。
+
+### 表格控制条右对齐表格顶边（2026-12-26）
+
+- `placeTableBar` 的水平锚点从表格左边缘改为右边缘：`left = clamp(table.right - bar.width, EDGE_PAD, viewport.width - bar.width - EDGE_PAD)`，控制条贴在表格上沿上方并靠右对齐；表格右边缘内收、贴右视口或窄视口时仍夹在视口内。
+- 同步 `test/tableBarPlacement.test.mjs` 与 README 表格说明。
+- **删除线快捷键改回**：`Ctrl+Shift+5` → `Alt+Shift+5`；工具栏提示、README、快捷键设置默认值与测试同步。
+
+### `Ctrl+/` 再次按下关闭源码窗格（2026-12-26）
+
+- `SourcePaneSync` 新增 `toggle()`：源码窗格开着时通过 `tabGroups.close` 关闭对应页签，关着时打开；
+  `toggleSourceMode` 改走 `toggle()`，`mdman.openSource` 命令仍保持只打开。
+- 关闭前先摘除监听并通知宿主 `onPaneClosed(..., 'toggle')`：共享缓冲区若因关闭被回滚，宿主静默还原、
+  不弹「不保存被撤销」提示，编辑区内容与未保存状态保持不变；焦点仍留在富文本视图。
+- 右键菜单项文案改为「打开/关闭原始源码」；README 源码模式说明同步。
+- `scripts/smoke-host.mjs` 新增开关回归：打开 → 关闭源码页签 → 再打开。

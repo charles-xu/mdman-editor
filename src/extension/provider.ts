@@ -195,6 +195,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   private readonly lastGoodText = new Map<string, string>();
   /** 最近关闭过窗格的文档：关闭提示选「不保存」造成的回滚只在这个短窗口内还原。 */
   private readonly paneClosedAt = new Map<string, number>();
+  /** 由 `Ctrl+/` 主动关闭源码窗格的文档：回滚还原保持静默，不弹「不保存被撤销」提示。 */
+  private readonly silentPaneCloseAt = new Map<string, number>();
   /** 正在还原回滚缓冲区的文档：并发触发时只应用一次 WorkspaceEdit。 */
   private readonly restoring = new Set<string>();
   /** Panels refused because their scheme is unsupported. */
@@ -269,8 +271,10 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       post: (view, message) => this.post(view, message),
       onViewportLine: (document, fileLine) => this.hooks.onViewportLine?.(document, fileLine),
       updateWatch: (document, view) => this.updateViewportWatch(document, view),
-      onPaneClosed: document => {
-        this.paneClosedAt.set(docKey(document.uri), Date.now());
+      onPaneClosed: (document, _view, reason) => {
+        const key = docKey(document.uri);
+        this.paneClosedAt.set(key, Date.now());
+        if (reason === 'toggle') this.silentPaneCloseAt.set(key, Date.now());
         void this.restoreRevertedBuffer(document);
       },
     });
@@ -287,6 +291,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         const key = docKey(document.uri);
         this.lastGoodText.delete(key);
         this.paneClosedAt.delete(key);
+        this.silentPaneCloseAt.delete(key);
         this.restoring.delete(key);
       }),
       vscode.workspace.onDidChangeTextDocument(event => this.onDocumentChanged(event)),
@@ -768,6 +773,11 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return at !== undefined && Date.now() - at <= PANE_CLOSE_REVERT_WINDOW_MS;
   }
 
+  private hasRecentSilentPaneClose(key: string): boolean {
+    const at = this.silentPaneCloseAt.get(key);
+    return at !== undefined && Date.now() - at <= PANE_CLOSE_REVERT_WINDOW_MS;
+  }
+
   /**
    * 是否把这次「缓冲区回到磁盘」当成关闭提示的「不保存」并还原。
    *
@@ -857,13 +867,17 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       this.lastApplied.set(key, known);
       this.lastAppliedSource.set(key, RESTORE_ECHO_SOURCE);
       await vscode.workspace.applyEdit(edit);
+      const silent = this.hasRecentSilentPaneClose(key);
       this.paneClosedAt.delete(key);
+      this.silentPaneCloseAt.delete(key);
       this.logger?.appendLine(
         '[close] 关闭一个窗格时共享缓冲区被回滚，已恢复另一个窗格的内容（仍未保存）'
       );
-      void vscode.window.showInformationMessage(
-        'MDMan: 关闭窗格时的「不保存」被撤销——另一个窗格还在编辑这份文档，内容已恢复且仍未保存。'
-      );
+      if (!silent) {
+        void vscode.window.showInformationMessage(
+          'MDMan: 关闭窗格时的「不保存」被撤销——另一个窗格还在编辑这份文档，内容已恢复且仍未保存。'
+        );
+      }
       return true;
     } catch {
       // Nothing more to do; the remaining pane shows the reverted text and the
@@ -1020,7 +1034,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       case 'toggleSourceMode':
-        await this.sourcePanes.open(document, message.line ?? this.sourcePanes.lineOf(view), view);
+        await this.sourcePanes.toggle(document, message.line ?? this.sourcePanes.lineOf(view), view);
         return;
       case 'toggleSidebar':
         await vscode.commands.executeCommand('workbench.action.toggleSidebarVisibility');

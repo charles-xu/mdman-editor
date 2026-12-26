@@ -1078,6 +1078,92 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:h
   vscodeStub.window.tabGroups.all = prevTabs;
 }
 
+
+/**
+ * `Ctrl+/` 的 `toggleSourceMode` 是开关：第一次打开源码窗格，第二次关闭，
+ * 第三次重新打开；关闭时通过 tabGroups.close 关掉对应页签并保持焦点在富文本。
+ */
+{
+  const provider = registered[0].provider;
+  const uri = Uri.file('/tmp/toggle-source.md');
+  const doc = {
+    uri,
+    fileName: '/tmp/toggle-source.md',
+    languageId: 'markdown',
+    version: 1,
+    isDirty: false,
+    isClosed: false,
+    getText: () => '# 标题\n',
+    positionAt: offset => ({ line: 0, character: offset }),
+    lineCount: 1,
+  };
+  const postedToggle = [];
+  let messageHandler;
+  let disposeListener;
+  const togglePanel = {
+    visible: true,
+    webview: {
+      options: {},
+      html: '',
+      cspSource: 'vscode-webview:',
+      asWebviewUri: u => ({ toString: () => `https://vscode-webview/${u.path}` }),
+      postMessage: m => { postedToggle.push(m); return Promise.resolve(true); },
+      onDidReceiveMessage: handler => { messageHandler = handler; return { dispose() {} }; },
+    },
+    onDidDispose: listener => { disposeListener = listener; return { dispose() {} }; },
+    onDidChangeViewState: () => ({ dispose() {} }),
+  };
+  const prevShow = vscodeStub.window.showTextDocument;
+  const prevTabs = vscodeStub.window.tabGroups.all;
+  const prevVisible = vscodeStub.window.visibleTextEditors;
+  const prevClose = vscodeStub.window.tabGroups.close;
+  let openedCount = 0;
+  let closedTabs = [];
+  const rawTab = { input: { uri, viewType: 'default' } };
+  vscodeStub.window.tabGroups.all = [{ viewColumn: 1, tabs: [{ input: { uri, viewType: 'mdman.editor' } }] }];
+  vscodeStub.window.showTextDocument = async (target, options) => {
+    openedCount += 1;
+    const column = options?.viewColumn ?? 2;
+    const editor = { document: target, viewColumn: column, revealRange() {} };
+    vscodeStub.window.visibleTextEditors = [editor];
+    vscodeStub.window.tabGroups.all = [
+      { viewColumn: 1, tabs: [{ input: { uri, viewType: 'mdman.editor' } }] },
+      { viewColumn: column, tabs: [rawTab] },
+    ];
+    return editor;
+  };
+  vscodeStub.window.tabGroups.close = async tab => {
+    closedTabs.push(tab);
+    vscodeStub.window.tabGroups.all = [{ viewColumn: 1, tabs: [{ input: { uri, viewType: 'mdman.editor' } }] }];
+    vscodeStub.window.visibleTextEditors = [];
+    for (const listener of vscodeStub.window.__tabsListeners ?? []) {
+      listener({ closed: [tab], opened: [], changed: [] });
+    }
+    return true;
+  };
+  provider.resolveCustomTextEditor(doc, togglePanel, { isCancellationRequested: false });
+  await messageHandler({ type: 'ready', protocolVersion: 1, viewGeneration: 'gen-toggle' });
+  postedToggle.length = 0;
+
+  await messageHandler({ type: 'host.request', request: 'toggleSourceMode', line: 1 });
+  assert.equal(openedCount, 1, '第一次 Ctrl+/ 应打开源码窗格');
+  assert.equal(closedTabs.length, 0, '第一次 Ctrl+/ 不应关闭页签');
+
+  await messageHandler({ type: 'host.request', request: 'toggleSourceMode', line: 1 });
+  assert.equal(closedTabs.length, 1, '第二次 Ctrl+/ 应关闭源码页签');
+  assert.equal(closedTabs[0], rawTab, '关闭的应是源码页签');
+
+  await messageHandler({ type: 'host.request', request: 'toggleSourceMode', line: 1 });
+  assert.equal(openedCount, 2, '第三次 Ctrl+/ 应重新打开源码窗格');
+
+  disposeListener?.();
+  vscodeStub.window.showTextDocument = prevShow;
+  vscodeStub.window.tabGroups.all = prevTabs;
+  vscodeStub.window.visibleTextEditors = prevVisible;
+  if (prevClose === undefined) delete vscodeStub.window.tabGroups.close;
+  else vscodeStub.window.tabGroups.close = prevClose;
+}
+
 console.log('host smoke test OK:', {
   viewType: registered[0].viewType,
   commands,

@@ -881,7 +881,7 @@ function buildToolbarGroups(): ToolbarGroup[] {
   return [
     {
       name: '格式',
-      buttons: tbList(['Mod+B', 'Mod+I', 'Mod+U', 'Mod+Shift+5', 'Mod+Shift+`', 'Mod+\\']),
+      buttons: tbList(['Mod+B', 'Mod+I', 'Mod+U', 'Alt+Shift+5', 'Mod+Shift+`', 'Mod+\\']),
     },
     {
       name: '段落',
@@ -915,7 +915,7 @@ const ACTIVE_BY_BINDING: Record<string, () => boolean> = {
   'Mod+B': () => editor?.isActive('bold') ?? false,
   'Mod+I': () => editor?.isActive('italic') ?? false,
   'Mod+U': () => editor?.isActive('underline') ?? false,
-  'Mod+Shift+5': () => editor?.isActive('strike') ?? false,
+  'Alt+Shift+5': () => editor?.isActive('strike') ?? false,
   'Mod+Shift+`': () => editor?.isActive('code') ?? false,
   'Mod+0': () => editor?.isActive('paragraph') ?? false,
   'Mod+Shift+Q': () => editor?.isActive('blockquote') ?? false,
@@ -1340,7 +1340,7 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
       run: () => requestHost('docx.exportAgain'),
     },
     { id: 'sep-doc', label: '', separator: true },
-    { id: 'source', label: '打开原始源码', hint: '并排', run: () => requestHost('toggleSourceMode', topVisibleFileLine()) },
+    { id: 'source', label: '打开/关闭原始源码', hint: '并排', run: () => requestHost('toggleSourceMode', topVisibleFileLine()) },
     { id: 'diagnostics', label: '显示诊断', run: () => requestHost('diagnostics') }
   );
   return items;
