@@ -203,7 +203,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "markdownDescription": "自定义编辑区快捷键（动作 ID → 组合键，如 `\"bulletList\": \"Ctrl+Alt+B\"`；也接受 `Mod+Alt+B`；留空字符串 = 禁用该快捷键）。未列出的动作使用默认键位；与本插件其他动作重复、或与系统 / 浏览器 / 编辑器默认快捷键（复制、粘贴、撤销、查找、替换、保存等）冲突的项会被忽略并保留默认。动作 ID：`bold`、`italic`、`underline`、`strike`、`inlineCode`、`link`、`insertImage`、`clearFormat`、`heading1`、`heading2`、`heading3`、`heading4`、`heading5`、`heading6`、`paragraph`、`promoteHeading`、`demoteHeading`、`insertTable`、`tableAddRow`、`tableDeleteRow`、`moveColumnLeft`、`moveColumnRight`、`moveBlockUp`、`moveBlockDown`、`blockMath`、`mermaid`、`codeBlock`、`blockquote`、`bulletList`、`orderedList`、`taskList`、`indent`、`outdent`、`selectWord`、`selectSentence`、`selectScope`、`selectBlock`、`sourceMode`、`focusMode`、`typewriterMode`、`toggleToolbar`、`sidebar`。也可以在编辑器正文右键 →「快捷键设置…」里直接按键修改。"
+          "markdownDescription": "自定义编辑区快捷键（动作 ID → 组合键，如 `\"bulletList\": \"Ctrl+Alt+B\"`；也接受 `Mod+Alt+B`；留空字符串 = 禁用该快捷键）。未列出的动作使用默认键位；与本插件其他动作重复、或与系统 / 浏览器 / 编辑器默认快捷键（复制、粘贴、撤销、查找、替换、保存等）冲突的项会被忽略并保留默认。动作 ID：`bold`、`italic`、`underline`、`strike`、`inlineCode`、`link`、`insertImage`、`clearFormat`、`heading1`、`heading2`、`heading3`、`heading4`、`heading5`、`heading6`、`paragraph`、`promoteHeading`、`demoteHeading`、`insertTable`、`tableAddRow`、`tableDeleteRow`、`moveColumnLeft`、`moveColumnRight`、`moveBlockUp`、`moveBlockDown`、`blockMath`、`mermaid`、`codeBlock`、`blockquote`、`bulletList`、`orderedList`、`taskList`、`indent`、`outdent`、`selectWord`、`selectSentence`、`selectScope`、`selectBlock`、`docStart`、`docEnd`、`docStartAlt`、`docEndAlt`、`sourceMode`、`focusMode`、`typewriterMode`、`toggleToolbar`、`sidebar`。也可以在编辑器正文右键 →「快捷键设置…」里直接按键修改。"
         },
         "mdman.blankLines": {
           "type": "string",
@@ -285,7 +285,7 @@
         "mdman.autoPair": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "**自动配对括号与引号**：输入 `(`、`[`、`{`、`\"`、`'` 时自动补全右半边，光标停在中间；选中文字后输入配对符会用配对符包裹选区；光标右侧已是同一个右括号时再输入它会跳过；在空配对中间按退格左右一起删。\n\n只影响键入过程，不改已有内容；不配对 Markdown 语法字符（`*`、`` ` ``、`~` 等，避免和输入规则冲突），也不配对全角中文括号（中文输入法自己会配对）。"
+          "markdownDescription": "**自动配对括号与引号**：输入 `(`、`[`、`{`、`\"`、`'` 以及全角中文括号与引号（`（`、`【`、`《`、`「`、`『`、`〈`、`〔`、`［`、`｛`、`“`、`‘`）时自动补全对应的右半边，光标停在中间；选中文字后输入配对符会用配对符包裹选区；光标右侧已是同一个右括号时再输入它会跳过；在空配对中间按退格左右一起删。\n\n只影响键入过程，不改已有内容；不配对 Markdown 语法字符（`*`、`` ` ``、`~` 等，避免和输入规则冲突）。输入法已自动补出右半边时不会重复补。"
         },
         "mdman.spell.words": {
           "type": "array",

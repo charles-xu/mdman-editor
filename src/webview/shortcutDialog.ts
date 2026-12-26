@@ -5,7 +5,7 @@
  * 宿主写入 `mdman.shortcuts`。真正的键位校验 / 去重在 shortcuts.ts 的
  * `configureShortcuts` 里再做一遍，面板这边的重复检查只是即时提示。
  */
-import { SHORTCUT_BINDINGS, bindingId, isReservedShortcut, normalizeShortcut, shortcutLabelFor, type Binding } from './shortcuts';
+import { SHIFTED_BASE, SHORTCUT_BINDINGS, bindingId, isReservedShortcut, normalizeShortcut, shortcutLabelFor, type Binding } from './shortcuts';
 
 let closeActive: (() => void) | null = null;
 
@@ -26,7 +26,7 @@ function chordFromEvent(event: KeyboardEvent): string {
   if (event.ctrlKey || event.metaKey) parts.push('Ctrl');
   if (event.altKey) parts.push('Alt');
   if (event.shiftKey) parts.push('Shift');
-  const key = event.key;
+  const key = SHIFTED_BASE[event.key] ?? event.key;
   let base: string;
   if (key === 'ArrowUp') base = '↑';
   else if (key === 'ArrowDown') base = '↓';

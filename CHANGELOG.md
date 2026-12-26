@@ -7,7 +7,7 @@
 这条不是口号，`npm test` 与真机集成测试会量给你看。
 
 状态：源文件安全、交互层、拼写检查、DOCX 导出、查找替换均已完成。
-791 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
+798 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
 
 本文只保留「为什么这么做」和结论。逐文件的改动清单看 git 历史，逐条实现细节看代码注释。
 
@@ -18,7 +18,7 @@
 ```bash
 npm install
 npm run build          # dist/extension.js + dist/webview.js + dist/webview.css
-npm test               # 791 个测试 + 宿主 smoke，约 45 秒
+npm test               # 798 个测试 + 宿主 smoke，约 45 秒
 ```
 
 在本目录按 `F5`（`.vscode/launch.json` 已配好）。或：
@@ -2082,3 +2082,23 @@ PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退�
   不弹「不保存被撤销」提示，编辑区内容与未保存状态保持不变；焦点仍留在富文本视图。
 - 右键菜单项文案改为「打开/关闭原始源码」；README 源码模式说明同步。
 - `scripts/smoke-host.mjs` 新增开关回归：打开 → 关闭源码页签 → 再打开。
+
+### 自动配对与目录交互修订、文首文末快捷键、构建清理（2026-12-26）
+
+- **自动配对**：支持全角中文括号与引号（`（` `【` `《` `「` `『` `〈` `〔` `［` `｛` `“` `‘`），
+  输入法以组合输入提交全角标点时在 `compositionend` 后补全右半边 / 跳过已有右半边，输入法已自行
+  补全时不重复补；`](` 开头不自动补右括号，避免 Markdown 图片输入规则转换后残留多余的 `)`；
+  快捷键面板与配置解析把 `Shift+5` 上报的 `%` 等符号折叠回物理键（`Alt+Shift+%` → `Alt+Shift+5`）。
+- **`[toc]` 目录**：手敲整段 `[toc]` 且光标位于段末时直接转为目录原子块（不再转义成 `\[toc\]`）；
+  目录块内不显示 `[toc]` 字样，标题行右侧提供「删除」按钮删除整个目录块；标题新增、修改、删除时
+  目录列表随编辑器 `update` 实时刷新。
+- **跳到文首 / 文末**：`Ctrl+Home` / `Ctrl+End`（`docStart` / `docEnd`）与笔记本可用的
+  `Ctrl+Alt+↑` / `Ctrl+Alt+↓`（`docStartAlt` / `docEndAlt`）；`normalizeShortcut` 支持
+  `Home` / `End` / `PageUp` / `PageDown` 录入。
+- **webview 资源缓存**：`renderWebviewHtml` 给 `webview.js` / `webview.css` 的 URL 附加每次创建
+  不同的 `?v=` 查询串，避免同版本重装后继续加载旧脚本。
+- **构建清理**：`esbuild.mjs` 不再整体清空 `dist`，复用本次构建产物，仅把不再产出的过期文件挪到
+  `node_modules/.cache` 下永久删除（不再产生回收站条目）；`--watch` 行为不变。
+- **测试**：单元测试补自动配对（含组合输入）、目录转换/刷新/删除按钮、文首文末快捷键、Shift 符号
+  规范化；真机集成测试补 `[toc]`、`（甲）`、`Ctrl+Home` / `Ctrl+End` 并修正图片断言；
+  `npm run preflight` 全绿（803 测试 + 宿主 smoke + 类型 + 架构 + 隐私 + 卫生）。

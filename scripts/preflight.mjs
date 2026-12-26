@@ -198,6 +198,13 @@ stage('变更卫生（调试残留 / 空白错误 / 注释历史 / 冗余注释�
     }
   }
 
+  const changelogHeadings = (addedByFile.get('CHANGELOG.md') ?? []).filter(({ text }) => /^###\s/.test(text));
+  if (changelogHeadings.length > 1) {
+    hygiene.push(
+      `CHANGELOG.md: 本次新增了 ${changelogHeadings.length} 个 ### 标题，请合并成本次提交的一条最终记录（只写最终行为，不保留中间修正）`
+    );
+  }
+
   if (addedByFile.size === 0) {
     console.log('没有待检查的改动，跳过');
   } else if (hygiene.length) {

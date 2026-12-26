@@ -18,6 +18,8 @@
  *   - the list can never disagree with the headings.
  */
 import { Node, mergeAttributes } from '@tiptap/core';
+import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+import type { EditorState } from '@tiptap/pm/state';
 import { scrollBlockToCenter } from '../scrollBlockToCenter';
 import type { NodeViewRendererProps } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
@@ -71,10 +73,41 @@ function buildList(
   return list;
 }
 
+const TOC_MARKER = '[toc]';
+const TOC_LINE = /^\[toc\]$/i;
+const tocInputKey = new PluginKey('tocInput');
+
+/**
+ * A paragraph whose whole text is `[toc]` with the caret at its end, ready to
+ * become the toc node. Auto-pair inserts `]` as soon as `[` is typed, so the
+ * paragraph can already read `[toc]` while the caret still sits before the
+ * auto-inserted `]`; waiting for the caret to reach the end means the closing
+ * `]` the user types is consumed by the skip-over and never left behind.
+ */
+function markerParagraphAt(state: EditorState): { from: number; to: number } | null {
+  const { selection } = state;
+  if (!selection.empty) return null;
+  const { $from } = selection;
+  const parent = $from.parent;
+  if (parent.type.name !== 'paragraph') return null;
+  if (!TOC_LINE.test(parent.textContent)) return null;
+  if ($from.parentOffset !== parent.content.size) return null;
+  const from = $from.before();
+  const to = $from.after();
+  const $outer = state.doc.resolve(from);
+  const container = $outer.parent;
+  if (container.type.name === 'tableCell' || container.type.name === 'tableHeader') return null;
+  const tocType = state.schema.nodes.toc;
+  if (!tocType || !container.canReplaceWith($outer.index(), $outer.index() + 1, tocType)) return null;
+  return { from, to };
+}
+
 export const Toc = Node.create({
   name: 'toc',
   group: 'block',
-  content: 'text*',
+  atom: true,
+  selectable: true,
+  draggable: false,
   marks: '',
   defining: true,
 
@@ -90,11 +123,7 @@ export const Toc = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return [
-      'div',
-      mergeAttributes(HTMLAttributes, { 'data-toc': 'true', class: 'mle-toc' }),
-      ['p', { class: 'mle-toc-marker' }, 0],
-    ];
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-toc': 'true', class: 'mle-toc' })];
   },
 
   markdownTokenName: 'toc',
@@ -125,33 +154,68 @@ export const Toc = Node.create({
   },
 
   parseMarkdown: (token, helpers) =>
-    token.type === 'toc'
-      ? // The stored text is always the canonical marker, so `[TOC]` or
-        // `  [toc]  ` normalizes to `[toc]` on the next save and stays stable.
-        helpers.createNode('toc', {}, [helpers.createTextNode('[toc]')])
-      : [],
+    token.type === 'toc' ? helpers.createNode('toc', {}) : [],
 
-  renderMarkdown: () => '[toc]',
+  renderMarkdown: () => TOC_MARKER,
+
+  addProseMirrorPlugins() {
+    const tocType = this.type;
+    return [
+      new Plugin({
+        key: tocInputKey,
+        appendTransaction: (transactions, _oldState, newState) => {
+          if (!transactions.some(tr => tr.docChanged || tr.selectionSet)) return null;
+          const range = markerParagraphAt(newState);
+          if (!range) return null;
+          const node = tocType.create();
+          const tr = newState.tr.replaceWith(range.from, range.to, node);
+          const after = tr.mapping.map(range.to, 1);
+          if (after >= tr.doc.content.size) {
+            tr.insert(tr.doc.content.size, tr.doc.type.schema.nodes.paragraph.create());
+          }
+          tr.setSelection(Selection.near(tr.doc.resolve(after), 1));
+          return tr;
+        },
+      }),
+    ];
+  },
 
   addNodeView() {
     return (props: NodeViewRendererProps) => {
       const dom = document.createElement('div');
       dom.className = 'mle-toc';
 
-      const title = document.createElement('div');
+      const head = document.createElement('div');
+      head.className = 'mle-toc-head';
+
+      const title = document.createElement('span');
       title.className = 'mle-toc-title';
       title.textContent = '目录';
 
-      const marker = document.createElement('p');
-      marker.className = 'mle-toc-marker';
-      const code = document.createElement('code');
-      marker.appendChild(code);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'mle-toc-delete';
+      remove.textContent = '删除';
+      remove.title = '删除目录';
+      remove.setAttribute('aria-label', '删除目录');
+      remove.addEventListener('mousedown', event => event.preventDefault());
+      remove.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const pos = props.getPos();
+        if (typeof pos !== 'number') return;
+        const { state } = props.editor;
+        const node = state.doc.nodeAt(pos);
+        if (!node || node.type.name !== 'toc') return;
+        props.editor.view.dispatch(state.tr.delete(pos, pos + node.nodeSize));
+        props.editor.commands.focus();
+      });
+      head.append(title, remove);
 
       const list = document.createElement('div');
       list.className = 'mle-toc-list';
 
-      dom.append(title, marker, list);
-
+      dom.append(head, list);
 
       const refresh = (): void => {
         const headings = collectHeadings(props.editor.state.doc);
@@ -165,17 +229,22 @@ export const Toc = Node.create({
       };
 
       refresh();
+      // 标题增删改时 toc 节点本身不变，ProseMirror 不会调用 update；跟随编辑器
+      // 的文档更新事件刷新目录列表。
+      props.editor.on('update', refresh);
 
       return {
         dom,
-        contentDOM: code,
-      // 目录列表是我们自己注入的派生 DOM；不告诉 PM 忽略，它的 DOM observer
-      // 会当成文档改动去"修复"，从而销毁这个 NodeView（同 mermaid 的坑）。
-      ignoreMutation: () => true,
+        // 目录列表是我们自己注入的派生 DOM；不告诉 PM 忽略，它的 DOM observer
+        // 会当成文档改动去"修复"，从而销毁这个 NodeView（同 mermaid 的坑）。
+        ignoreMutation: () => true,
         update: updated => {
           if (updated.type.name !== 'toc') return false;
           refresh();
           return true;
+        },
+        destroy: () => {
+          props.editor.off('update', refresh);
         },
       };
     };

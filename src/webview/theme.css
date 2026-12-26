@@ -787,11 +787,33 @@ body {
   background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.06));
 }
 
+.mle-toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.4em;
+}
+
 .mle-toc-title {
   font-size: 0.8em;
   letter-spacing: 0.08em;
   color: var(--vscode-descriptionForeground, #9d9d9a);
-  margin-bottom: 0.4em;
+}
+
+.mle-toc-delete {
+  padding: 1px 8px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.8em;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.mle-toc-delete:hover {
+  color: var(--vscode-errorForeground, #f48771);
+  border-color: var(--vscode-errorForeground, #f48771);
 }
 
 .mle-toc-empty {

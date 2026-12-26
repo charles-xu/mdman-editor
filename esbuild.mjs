@@ -6,18 +6,36 @@ const watch = process.argv.includes('--watch');
 const minify = process.argv.includes('--minify');
 
 /**
- * Hashed chunk names mean a rebuild never OVERWRITES the previous build - it
- * adds a second set beside it. `dist/` therefore accumulated one full graph per
- * build flavour (non-minified from `npm run build`, minified from `package`),
- * and every one of them shipped in the VSIX: measured 416 files / 11.68 MB
- * against 284 files once cleaned. Only the reference closure is live, so the
- * rest is dead weight.
+ * 清理本次构建不再产出的旧文件。
  *
- * A single (non-watch) build starts from an empty directory for that reason.
- * `--watch` must keep it: incremental rebuilds rely on the old chunks existing.
+ * Hashed chunk names keep unchanged chunks stable across builds, so a rebuild
+ * can reuse existing `dist` files and only prune stale ones (changed hashes or
+ * files from the other build flavour). Stale files are moved under
+ * `node_modules/.cache` before deletion so generated output is permanently
+ * removed instead of filling the system recycle bin; `--watch` never prunes.
  */
-if (!watch) {
-  fs.rmSync('dist', { recursive: true, force: true });
+function pruneStaleDist(keep) {
+  if (!fs.existsSync('dist')) return;
+  const stale = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (!keep.has(path.normalize(full))) stale.push(full);
+    }
+  };
+  walk('dist');
+  if (stale.length === 0) return;
+  const cacheRoot = path.join('node_modules', '.cache');
+  const staleDir = path.join(cacheRoot, `mdman-dist-stale-${process.pid}`);
+  fs.mkdirSync(staleDir, { recursive: true });
+  for (const file of stale) {
+    const target = path.join(staleDir, path.relative('dist', file));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.renameSync(file, target);
+  }
+  fs.rmSync(staleDir, { recursive: true, force: true });
+  console.log(`清理旧构建文件 → ${stale.length} 个`);
 }
 
 /**
@@ -64,6 +82,8 @@ const base = {
   // IE 和老 Safari 的退路；webview 只跑在 Chromium 上，woff2 从 Chrome 36 就支持。
   // 三种都收会让 dist 多出 40 个文件、约 0.87MB（见 katexWoff2Only 插件）。
   loader: { '.woff2': 'file' },
+  // 输出清单用来区分「本次构建产物」与旧构建残留；meta.json 只从 webview 那份写。
+  metafile: true,
 };
 
 /**
@@ -159,4 +179,11 @@ if (watch) {
       : JSON.stringify(webviewResult.metafile);
     fs.writeFileSync('dist/meta.json', meta);
   }
+  const keep = new Set([path.normalize('dist/meta.json')]);
+  for (const result of results) {
+    for (const output of Object.keys(result.metafile?.outputs ?? {})) {
+      keep.add(path.normalize(output));
+    }
+  }
+  pruneStaleDist(keep);
 }

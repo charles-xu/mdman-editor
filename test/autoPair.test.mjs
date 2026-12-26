@@ -2,7 +2,7 @@
  * 自动配对（Auto Pair）：括号与引号的键入行为。
  *
  * 只测「键入过程」：配对字符是真实文档内容，走普通事务与撤销；不配对 Markdown
- * 语法字符（* ` ~），以免和输入规则打架；全角中文括号交给输入法。
+ * 语法字符（* ` ~），以免和输入规则打架；全角中文括号与引号同样配对。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -139,5 +139,138 @@ test('不干预 Markdown 语法字符的输入规则（**粗** 仍变成粗体�
   assert.equal(editor.getMarkdown().trim(), '**粗**');
   const json = JSON.stringify(editor.getJSON());
   assert.ok(json.includes('"type":"bold"'), `应为粗体 mark：${json}`);
+  editor.destroy();
+});
+
+test('全角中文括号与引号自动配对', () => {
+  for (const [openChar, closeChar] of [['（', '）'], ['【', '】'], ['《', '》'], ['「', '」'], ['“', '”']]) {
+    const { editor } = open();
+    type(editor, openChar);
+    assert.equal(editor.state.doc.textContent, openChar + closeChar, `${openChar} 应自动配对`);
+    assert.equal(editor.state.selection.from, 2, `${openChar} 后光标应在中间`);
+    editor.destroy();
+  }
+});
+
+test('全角配对闭合时跳过，空配对退格整对删', () => {
+  const { editor } = open();
+  type(editor, '（甲）');
+  assert.equal(editor.state.doc.textContent, '（甲）');
+  assert.equal(editor.state.selection.from, 4, '光标应跳过全角右括号');
+
+  const empty = open();
+  type(empty.editor, '“');
+  assert.equal(empty.editor.state.doc.textContent, '“”');
+  assert.equal(pressBackspace(empty.editor), true, '退格应由自动配对处理');
+  assert.equal(empty.editor.state.doc.textContent, '', '空全角配对应被整对删除');
+  empty.editor.destroy();
+  editor.destroy();
+});
+
+test('右半边已在光标后就只输入左半边，不重复补全', () => {
+  const { editor } = open();
+  editor.commands.setContent('）', { contentType: 'markdown', emitUpdate: false });
+  editor.commands.focus('start');
+  type(editor, '（');
+  assert.equal(editor.state.doc.textContent, '（）', '已有右括号时不应再补一个');
+  editor.destroy();
+});
+
+test('敲 [toc] 整段变成目录节点，不会被转义', () => {
+  const { editor } = open();
+  type(editor, '[toc]');
+  assert.ok(JSON.stringify(editor.getJSON()).includes('"type":"toc"'), '应转换为 toc 节点');
+  assert.equal(editor.getMarkdown().trim(), '[toc]', '目录标记应原样输出');
+  editor.destroy();
+});
+
+test('关闭自动配对时敲 [toc] 同样变成目录节点', () => {
+  const { editor } = open(false);
+  type(editor, '[toc]');
+  assert.ok(JSON.stringify(editor.getJSON()).includes('"type":"toc"'), '应转换为 toc 节点');
+  assert.equal(editor.getMarkdown().trim(), '[toc]', '目录标记应原样输出');
+  editor.destroy();
+});
+
+test('图片语法：自动配对不抢走输入规则的右括号', () => {
+  const image = open();
+  type(image.editor, '![图](a.png)');
+  const imageJson = JSON.stringify(image.editor.getJSON());
+  assert.ok(imageJson.includes('"type":"image"'), `应转换为图片节点：${imageJson}`);
+  assert.equal(image.editor.getMarkdown().trim(), '![图](a.png)', '不应残留多余的右括号');
+  image.editor.destroy();
+
+  const link = open();
+  type(link.editor, '[文字](https://example.com)');
+  assert.equal(link.editor.state.doc.textContent, '[文字](https://example.com)', '不应残留多余的右括号');
+  link.editor.destroy();
+});
+
+function compose(editor, text, caretBack = 0) {
+  editor.view.dom.dispatchEvent(new dom.window.Event('compositionstart', { bubbles: true }));
+  const pos = editor.state.selection.from;
+  editor.view.dispatch(editor.state.tr.insertText(text, pos));
+  if (caretBack > 0) {
+    editor.commands.setTextSelection(pos + text.length - caretBack);
+  }
+  editor.view.dom.dispatchEvent(new dom.window.Event('compositionend', { bubbles: true }));
+}
+
+test('输入法组合提交全角括号时也自动配对', async () => {
+  const { editor } = open();
+  compose(editor, '（');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(editor.state.doc.textContent, '（）', '组合提交的左括号应补右括号');
+  assert.equal(editor.state.selection.from, 2, '光标应停在中间');
+
+  compose(editor, '）');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(editor.state.doc.textContent, '（）', '组合提交的右括号应跳过而不是补第二个');
+  assert.equal(editor.state.selection.from, 3, '光标应跳过右括号');
+  editor.destroy();
+});
+
+test('输入法组合提交的全角引号与已有右半边不重复补', async () => {
+  const { editor } = open();
+  compose(editor, '“');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(editor.state.doc.textContent, '“”');
+
+  const paired = open();
+  compose(paired.editor, '（）', 1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(paired.editor.state.doc.textContent, '（）', '输入法已补全时不应再补一个');
+  assert.equal(paired.editor.state.selection.from, 2, '光标应保留在中间');
+  paired.editor.destroy();
+  editor.destroy();
+});
+
+test('目录块不显示 [toc] 标记，标题行右侧有删除按钮', () => {
+  const { editor } = open();
+  editor.commands.setContent('# 标题\n\n[toc]\n', { contentType: 'markdown', emitUpdate: false });
+  const toc = editor.view.dom.querySelector('.mle-toc');
+  assert.ok(toc, '应渲染目录块');
+  assert.equal(toc.querySelector('.mle-toc-marker'), null, '不应渲染 [toc] 标记行');
+  assert.ok(!toc.textContent.includes('[toc]'), `目录块不应包含 [toc]：${toc.textContent}`);
+  const del = toc.querySelector('.mle-toc-delete');
+  assert.ok(del, '标题行应有删除按钮');
+  assert.equal(del.textContent, '删除');
+  del.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  assert.equal(editor.getMarkdown().trim(), '# 标题', '点击删除后目录标记应被移除');
+  editor.destroy();
+});
+
+test('标题变化时目录列表实时更新', () => {
+  const { editor } = open();
+  editor.commands.setContent('# 标题\n\n[toc]\n', { contentType: 'markdown', emitUpdate: false });
+  const listText = () => editor.view.dom.querySelector('.mle-toc-list')?.textContent ?? '';
+  assert.match(listText(), /标题/);
+
+  editor.view.dispatch(editor.state.tr.insertText('新', 1));
+  assert.match(listText(), /新标题/, '修改标题后目录应同步刷新');
+
+  const heading = editor.schema.nodes.heading.create({ level: 2 }, editor.schema.text('第二章'));
+  editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, heading));
+  assert.match(listText(), /第二章/, '新增标题后目录应出现新条目');
   editor.destroy();
 });

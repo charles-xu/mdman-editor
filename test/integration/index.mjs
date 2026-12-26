@@ -121,7 +121,7 @@ export async function run() {
   // TipTap 3 的 input rules 挂在 handleTextInput 上，只有真实 DOM 输入管线会
   // 触发；jsdom 里用 tr.insertText() 永远测不到。所以必须在 webview 里用
   // document.execCommand('insertText') 跑。
-  const sequences = ['# ', '# 标题', '> 引用', '- 项目', '1. 第一项', '- [ ] 待办', '**粗**', '`码`', '~~删~~', '---', '![图](a.png)', '[^1] 正文'];
+  const sequences = ['# ', '# 标题', '> 引用', '- 项目', '1. 第一项', '- [ ] 待办', '**粗**', '`码`', '~~删~~', '---', '![图](a.png)', '[^1] 正文', '[toc]', '（甲）'];
   const typing = await api.runTypingSelfTest(tocUri, sequences);
   const byInput = new Map(typing.map(row => [row.input, row]));
 
@@ -133,7 +133,7 @@ export async function run() {
     '1. 第一项': 'orderedList',
     '- [ ] 待办': 'taskList',
     '---': 'horizontalRule',
-    '![图](a.png)': 'image',
+    '[toc]': 'toc',
   };
   const blockFailures = Object.entries(expectBlock)
     .filter(([input, type]) => !(byInput.get(input)?.blocks ?? []).includes(type))
@@ -144,6 +144,8 @@ export async function run() {
     '**粗**': '**粗**',
     '`码`': '`码`',
     '~~删~~': '~~删~~',
+    '![图](a.png)': '![图](a.png)',
+    '（甲）': '（甲）',
   };
   const markFailures = Object.entries(expectMark)
     .filter(([input, expected]) => {
@@ -317,6 +319,24 @@ export async function run() {
       // 光标停在文本末尾时，第一次按选的是光标处那句（末句），不是整段。
       // 重复按才升级到整块，别把升级后的预期写进第一次按。
       expectSelected: '第二句话。',
+    },
+    {
+      label: 'Ctrl+Home 跳到文首',
+      content: '第一段\n\n第二段',
+      steps: [{ key: 'Home', ctrl: true }, { key: 'q', ctrl: true, shift: true }],
+      expectContains: ['> 第一段'],
+      expectAbsent: ['> 第二段'],
+    },
+    {
+      label: 'Ctrl+End 跳到文末',
+      content: '第一段\n\n第二段',
+      steps: [
+        { key: 'Home', ctrl: true },
+        { key: 'End', ctrl: true },
+        { key: 'q', ctrl: true, shift: true },
+      ],
+      expectContains: ['> 第二段'],
+      expectAbsent: ['> 第一段'],
     },
   ];
   const keyReport = await api.runKeysSelfTest(tocUri, keyCases);

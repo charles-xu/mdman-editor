@@ -19,8 +19,15 @@ function nonce(): string {
  */
 export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const cspSource = webview.cspSource;
-  const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.js'));
-  const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.css'));
+  // 每次创建 webview 都换一个查询串：同名入口文件（webview.js / webview.css）
+  // 在扩展重新安装后路径不变，webview 的 Service Worker 缓存可能继续返回旧脚本。
+  const bust = Date.now().toString(36);
+  const withBust = (uri: vscode.Uri): string => {
+    const base = uri.toString();
+    return `${base}${base.includes('?') ? '&' : '?'}v=${bust}`;
+  };
+  const scriptUri = withBust(webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.js')));
+  const styleUri = withBust(webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.css')));
   const n = nonce();
   // `object-src 'none'` is redundant under `default-src 'none'`, but stating it
   // keeps a future relaxation of default-src from silently allowing plugins.

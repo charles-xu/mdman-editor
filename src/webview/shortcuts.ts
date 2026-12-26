@@ -50,7 +50,7 @@ export interface ShortcutContext {
  * layout the shifted character differs again, so matching on the physical key is
  * also the layout-tolerant choice.
  */
-const SHIFTED_BASE: Record<string, string> = {
+export const SHIFTED_BASE: Record<string, string> = {
   '~': '`',
   '!': '1',
   '@': '2',
@@ -497,6 +497,15 @@ export function selectScope(editor: Editor): boolean {
   return selectRange(editor, best);
 }
 
+/** Jump the caret to the start or end of the document and scroll it into view. */
+function jumpToDocEdge(editor: Editor, edge: 'start' | 'end'): boolean {
+  const selection = edge === 'start'
+    ? TextSelection.atStart(editor.state.doc)
+    : TextSelection.atEnd(editor.state.doc);
+  editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
+  return true;
+}
+
 export const SHORTCUT_BINDINGS: Binding[] = [
   // ---- Format ----------------------------------------------------------
   { keys: 'Mod+B', label: '加粗', shortcut: 'Ctrl+B', run: ({ editor }) => editor.chain().focus().toggleBold().run() },
@@ -664,6 +673,32 @@ export const SHORTCUT_BINDINGS: Binding[] = [
     run: ({ editor }) => (editor.isActive('table') ? moveRowUnderCaret(editor, 1) : moveBlock(editor, 1)),
   },
 
+  // ---- 导航 ------------------------------------------------------
+  {
+    keys: 'Mod+Home',
+    label: '跳到文首',
+    shortcut: 'Ctrl+Home',
+    run: ({ editor }) => jumpToDocEdge(editor, 'start'),
+  },
+  {
+    keys: 'Mod+End',
+    label: '跳到文末',
+    shortcut: 'Ctrl+End',
+    run: ({ editor }) => jumpToDocEdge(editor, 'end'),
+  },
+  {
+    keys: 'Mod+Alt+ArrowUp',
+    label: '跳到文首（方向键）',
+    shortcut: 'Ctrl+Alt+↑',
+    run: ({ editor }) => jumpToDocEdge(editor, 'start'),
+  },
+  {
+    keys: 'Mod+Alt+ArrowDown',
+    label: '跳到文末（方向键）',
+    shortcut: 'Ctrl+Alt+↓',
+    run: ({ editor }) => jumpToDocEdge(editor, 'end'),
+  },
+
   // ---- 结构化选择 ------------------------------------------------
   {
     keys: 'Mod+D',
@@ -758,6 +793,10 @@ const SHORTCUT_IDS: Record<string, string> = {
   'Mod+L': 'selectSentence',
   'Mod+E': 'selectScope',
   'Mod+Alt+P': 'selectBlock',
+  'Mod+Home': 'docStart',
+  'Mod+End': 'docEnd',
+  'Mod+Alt+ArrowUp': 'docStartAlt',
+  'Mod+Alt+ArrowDown': 'docEndAlt',
   'Mod+/': 'sourceMode',
   'F8': 'focusMode',
   'F9': 'typewriterMode',
@@ -793,12 +832,15 @@ export function normalizeShortcut(input: string): string | null {
     up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight',
     '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight',
     esc: 'Escape', escape: 'Escape', space: 'Space', enter: 'Enter', tab: 'Tab',
-    backspace: 'Backspace', delete: 'Delete', '`': '`', '\\': '\\', '/': '/',
-    '[': '[', ']': ']', '=': '=', '-': '-',
+    backspace: 'Backspace', delete: 'Delete', home: 'Home', end: 'End',
+    pageup: 'PageUp', pagedown: 'PageDown',
+    '`': '`', '\\': '\\', '/': '/', '[': '[', ']': ']', '=': '=', '-': '-',
   };
   const lowerKey = key.toLowerCase();
+  const shiftedBase = shift ? SHIFTED_BASE[key] : undefined;
   let base: string;
-  if (special[lowerKey]) base = special[lowerKey];
+  if (shiftedBase) base = shiftedBase;
+  else if (special[lowerKey]) base = special[lowerKey];
   else if (key.length === 1) base = key.toUpperCase();
   else if (/^f\d{1,2}$/i.test(key)) base = key.toUpperCase();
   else if (/^arrow(up|down|left|right)$/i.test(key)) {

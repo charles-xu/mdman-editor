@@ -18,7 +18,7 @@ WYSIWYG（所见即所得）Markdown 编辑，跑在 VS Code 里。
 | **就近交互** | 输入框、提示、右键菜单全部**出现在光标/鼠标旁边**，不在窗口顶端或角落——眼睛不用离开正在编辑的文字 |
 | **大纲** | 侧栏大纲树（真层级、可折叠、无图标），显示未转义的标题文字，点击跳转正文；无富文本视图时回退源码定位 |
 | **标题编号** | 自动编号（`1` / `1.1` / `1.1.1`）在编辑区与大纲中显示，导出 Word 默认用同一套编号；纯显示层，不写进 `.md`（`mdman.headingNumbering`，默认关） |
-| **自动配对** | 输入 `(` `[` `{` `"` `'` 自动补右半边、光标停在中间；选中文字再敲配对符包裹选区；敲右半边跳过自动补的那个；空配对中间退格整对删；不配对 Markdown 语法字符与全角中文括号（`mdman.autoPair`，默认开） |
+| **自动配对** | 输入 `(` `[` `{` `"` `'` 与全角 `（` `【` `《` `「` `“` 等自动补右半边、光标停在中间；选中文字再敲配对符包裹选区；敲右半边跳过自动补的那个；空配对中间退格整对删；不配对 Markdown 语法字符（`mdman.autoPair`，默认开） |
 | **字数统计** | 状态栏实时显示当前文档的**字数 / 字符 / 行数**；选中文字时同时显示选中范围的字数、字符、行数；点击查看详细统计与计数口径 |
 | **拼写检查** | 内置英文拼写检查（柔和波浪线 + `Alt+.` 候选建议 + 右键建议 + 忽略持久化）；**默认关**，工具栏一键开启 |
 | **编辑工具栏** | 顶部格式工具行（按钮居中，宽屏时正对正文）：加粗/斜体/标题/列表/引用等，悬停提示快捷键；可隐藏，右键唤回 |
@@ -61,10 +61,10 @@ MDMan Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Code 文本
 - **表格**：**在单元格上右键**有完整菜单——上下插行、删除本行、左右插列、删除本列、本列左/中/右对齐、删除整个表格（同一套分工）。`Tab` 在最后一格继续按会自动加一行，`Ctrl+Enter` 在下方加一行，`Ctrl+Shift+Backspace` 删本行；`Alt+↑ / Alt+↓` 上移 / 下移当前行或选中的多行（表格里是行，正文里是同级段落 / 列表项），`Alt+← / Alt+→` 左移 / 右移当前列。光标进表格后表格上沿右侧还会出现一条控制条（同上功能，给不知道能右键的人）；控制条最前面的「隐藏」按钮可收起它，再点击表格会重新显示。
 - **列编辑模式**：按住 **`Alt` 拖选**正文，矩形覆盖到的每行同列文字会高亮成一段列选区；松手后选区旁弹出输入条并自动聚焦（光标和输入内容都清晰可见），输入替换文字后按 `Enter` 或点「替换」整列替换；点「删除」、留空回车或空输入框按 `Backspace` 整列删除；`Esc` /「取消」/ 普通点击退出。输入条是原生输入框，中文输入法与粘贴均可正常使用。
 - **`/` 斜杠菜单**：行首输入 `/` 弹出插入菜单（标题、列表、代码块、数学、Mermaid、表格、图片、分隔线、分页符、日期等 18 项），输中文/英文/拼音过滤，`Esc` 关闭且保留 `/` 为普通字符。
-- **`[toc]` 目录**：写入字面标记 `[toc]`，目录列表实时从标题派生，随点击跳转。删掉标记即删掉目录。
+- **`[toc]` 目录**：在编辑区整行输入 `[toc]` 即成为目录块（标记原样保留在文件里，编辑区只显示目录列表，不显示 `[toc]` 字样），目录列表实时从标题派生，随点击跳转；标题行右侧有「删除」按钮，删除目录块即删掉标记。
 - **标题自动编号**：设置 `mdman.headingNumbering` 为 `auto` 后，编辑区与大纲里的标题前显示 `1` / `1.1` / `1.1.1`，导出 Word 也按当前文档的这个开关决定是否加编号（不再在导出对话框里单独询问）。编号是**显示层装饰**（编辑区用 CSS `::before`、大纲用显示文本），**不会写进你的 `.md`**，写回文件时原文一字不改。规则三处统一：文档唯一的 H1 主标题不编号；已带编号的标题不重复加号（但仍占编号序列的位置）；跳级补 `0`（`1` 后直接三级标题 → `1.0.1`）；引用/列表里的标题不编号。
   - 工具栏「视图」组里的 **「编号」按钮**可以给**当前文档**单独开/关，并按文件记住（与拼写、缩放同一套机制）；没单独切换过的文件跟随 `mdman.headingNumbering`。大纲会跟着当前文档的开关一起变。
-- **自动配对（Auto Pair）**：默认开启（`mdman.autoPair`，可随时在设置里关掉）。输入 `(` `[` `{` `"` `'` 自动补上右半边并把光标停在中间；选中一段文字再敲这些配对符，会把选区包起来并保持选中；光标后已经是自动补的右半边时再敲同一个右半边会**跳过去**而不是插第二个；空配对 `()` 中间按退格左右一起删；反斜杠转义后的括号不配对，`don't` 这类撇号也不配对。
+- **自动配对（Auto Pair）**：默认开启（`mdman.autoPair`，可随时在设置里关掉）。输入 `(` `[` `{` `"` `'` 以及全角中文括号与引号（`（` `【` `《` `「` `『` `〈` `〔` `［` `｛` `“` `‘`）自动补上对应的右半边并把光标停在中间；选中一段文字再敲这些配对符，会把选区包起来并保持选中；光标后已经是自动补的右半边时再敲同一个右半边会**跳过去**而不是插第二个；空配对 `()` 中间按退格左右一起删；反斜杠转义后的括号不配对，`don't` 这类撇号也不配对。输入法已经自带右半边时不会重复补。
   - **只配括号和引号**：不配 `*`、`` ` ``、`~` 等 Markdown 语法字符（否则会和 `**粗体**`、`` `代码` `` 的输入规则打架），也不配全角中文括号/引号（中文输入法自己会配对，再配会变成双份）。
 - **分页符**：Markdown 规范里没有分页符（`---` 是分隔线，导出 Word 仍是横线），MDMan 用独立一行的自定义标记 `<!-- pagebreak -->`。工具栏「插入」组的**「分页」**按钮、`/` 菜单「分页符」，或直接手敲整行标记都能插入；编辑区显示成带「分页符」字样的虚线，导出 Word 时变成真正的分页符。其他 Markdown 阅读器会把它当 HTML 注释忽略，不影响文件在其他工具里的显示。
 - **字数统计**：在 MDMan 编辑区打开文档时，VS Code 右下角状态栏实时显示「字数 · 字符 · 行数」；有选区时变成「选中 X 字 · Y 字符 · Z 行（全文 …）」。点击状态栏条目（或命令面板 `MDMan: 字数统计`）弹出详细统计与计数口径。
@@ -106,7 +106,7 @@ MDMan Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Code 文本
   - 与本插件其他动作重复的键位 → 拒绝，并提示与哪个动作重复；
   - 与系统 / 浏览器 / 编辑器默认快捷键冲突 → 拒绝，包括复制、粘贴、剪切、全选、撤销/重做、粘贴为纯文本、查找、替换、保存/另存、打开/新建/关闭、打印、标签/窗口切换、开发者工具、光标移动与选择、常见浏览器单键（`Ctrl+C/V/X/A/Z/Y/F/H/S/P/O/N/W/T/B/I/U/K/D/L/E/M/G/Q`、`F1/F3/F5/F11/F12` 等）——即使先把原动作改走，也不允许把这些公共键让给别的动作。
   - 写配置时重复或冲突的项会被忽略并保留默认，同时在「输出」里给出警告。
-- **直接改 settings.json**：`mdman.shortcuts` 是 `动作 ID → 组合键` 的对象，例如 `"mdman.shortcuts": { "bulletList": "Ctrl+Alt+U", "strike": "" }`（空字符串 = 禁用）。动作 ID：`bold` `italic` `underline` `strike` `inlineCode` `link` `insertImage` `clearFormat`；`heading1` `heading2` `heading3` `heading4` `heading5` `heading6` `paragraph` `promoteHeading` `demoteHeading` `insertTable` `tableAddRow` `tableDeleteRow` `moveColumnLeft` `moveColumnRight` `blockMath` `mermaid` `codeBlock` `blockquote` `bulletList` `orderedList` `taskList` `indent` `outdent`；`moveBlockUp` `moveBlockDown`；`selectWord` `selectSentence` `selectScope` `selectBlock`；`sourceMode` `focusMode` `typewriterMode` `toggleToolbar` `sidebar`。
+- **直接改 settings.json**：`mdman.shortcuts` 是 `动作 ID → 组合键` 的对象，例如 `"mdman.shortcuts": { "bulletList": "Ctrl+Alt+U", "strike": "" }`（空字符串 = 禁用）。动作 ID：`bold` `italic` `underline` `strike` `inlineCode` `link` `insertImage` `clearFormat`；`heading1` `heading2` `heading3` `heading4` `heading5` `heading6` `paragraph` `promoteHeading` `demoteHeading` `insertTable` `tableAddRow` `tableDeleteRow` `moveColumnLeft` `moveColumnRight` `blockMath` `mermaid` `codeBlock` `blockquote` `bulletList` `orderedList` `taskList` `indent` `outdent`；`moveBlockUp` `moveBlockDown`；`selectWord` `selectSentence` `selectScope` `selectBlock`；`docStart` `docEnd` `docStartAlt` `docEndAlt`；`sourceMode` `focusMode` `typewriterMode` `toggleToolbar` `sidebar`。
 
 ### 编辑
 
@@ -155,6 +155,7 @@ MDMan Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Code 文本
 | `Ctrl+L` | 选中句子 |
 | `Ctrl+E` | 选中样式域（光标所在的那一处加粗/斜体/链接等） |
 | `Ctrl+Alt+P` | 选中段落 / 块 |
+| `Ctrl+Home` / `Ctrl+End` | 跳到文首 / 文末（笔记本无 Home/End 时可用 `Ctrl+Alt+↑` / `Ctrl+Alt+↓`） |
 
 重复按会从小到大升级选择范围。
 
@@ -439,7 +440,7 @@ MDMan Editor **不抢默认编辑器**：`.md` 文件默认仍用 VS Code 文本
 | `mdman.docx.toc` | `false` | 生成 Word 目录域（Word 打开时按提示更新）；默认关——Word 导航窗格已能跳转 |
 | `mdman.docx.tocDepth` | `0` | 目录包含的标题层级（1–6）。**`0` = 没设过 → 用模板档案里的 `toc.depth`**（都没有则 3） |
 | `mdman.headingNumbering` | `off` | 标题自动编号的**默认值**：`auto` 在编辑区与大纲显示 `1` / `1.1` / `1.1.1`，导出 Word 也按当前文档的这个开关决定是否编号；`off` 关闭。只影响显示与导出副本，不写进 `.md`。工具栏「编号」按钮可按文档单独覆盖并记住；导出时跟随当前文档的开关（不在对话框里单独询问） |
-| `mdman.autoPair` | `true` | 自动配对括号与引号：输入 `(` `[` `{` `"` `'` 自动补右半边，选中文字再敲配对符包裹选区，敲右半边跳过、空配对退格整对删；不配对 Markdown 语法字符与全角中文括号。改设置立即生效，不用重开编辑器 |
+| `mdman.autoPair` | `true` | 自动配对括号与引号：输入 `(` `[` `{` `"` `'` 与全角中文括号/引号自动补右半边，选中文字再敲配对符包裹选区，敲右半边跳过、空配对退格整对删；不配对 Markdown 语法字符。改设置立即生效，不用重开编辑器 |
 | `mdman.docx.bodyFontEastAsia` | 空 | 正文中文字体；**覆盖**模板（见 §5.4） |
 | `mdman.docx.bodyFontLatin` | 空 | 正文西文字体；覆盖模板 |
 | `mdman.docx.headingFontEastAsia` | 空 | 标题中文字体；覆盖模板 |

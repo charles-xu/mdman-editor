@@ -18,9 +18,10 @@
  *   - a backslash before the character (escaped) suppresses pairing, and `'`
  *     after a word character is treated as an apostrophe (`don't`), not a pair.
  *
- * Full-width Chinese punctuation is intentionally NOT paired: Chinese IMEs
- * already insert paired full-width brackets/quotes themselves, and pairing them
- * again would double them.
+ * Full-width Chinese brackets and quotes pair with their full-width closers as
+ * well. Chinese IMEs often insert the closer themselves; when the character
+ * right after the caret is already that closer, the handler leaves the text
+ * alone instead of adding a second one.
  */
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
@@ -37,9 +38,31 @@ const OPEN_TO_CLOSE: Record<string, string> = {
   '{': '}',
   '"': '"',
   "'": "'",
+  '（': '）',
+  '【': '】',
+  '《': '》',
+  '「': '」',
+  '『': '』',
+  '〈': '〉',
+  '〔': '〕',
+  '［': '］',
+  '｛': '｝',
+  '“': '”',
+  '‘': '’',
 };
 
-const CLOSERS = new Set([')', ']', '}', '"', "'"]);
+const CLOSERS = new Set([
+  ')', ']', '}', '"', "'",
+  '）', '】', '》', '」', '』', '〉', '〕', '］', '｝', '”', '’',
+]);
+
+const FULL_WIDTH_OPENERS = new Set([
+  '（', '【', '《', '「', '『', '〈', '〔', '［', '｛', '“', '‘',
+]);
+
+const FULL_WIDTH_CLOSERS = new Set([
+  '）', '】', '》', '」', '』', '〉', '〕', '］', '｝', '”', '’',
+]);
 
 export const autoPairKey = new PluginKey('autoPair');
 
@@ -80,6 +103,13 @@ function handleTextInput(
   if (close === undefined) return false;
   // Escaped character: `\(` should stay literal.
   if (before === '\\') return false;
+  // The closer is already sitting right after the caret (an IME may have
+  // inserted the pair itself): insert only the opener, do not double it.
+  if (from === to && charAfter(state, to) === close) return false;
+  // `](` starts a Markdown link/image destination; inserting the closing `)`
+  // here would leave a stray `)` after the input rule turns `[text](url)` into
+  // a link or image node.
+  if (text === '(' && before === ']') return false;
   // Contraction apostrophe (`don't`), not a quote pair.
   if (text === "'" && /\w/.test(before)) return false;
 
@@ -101,6 +131,42 @@ function handleTextInput(
   tr.setSelection(TextSelection.create(tr.doc, from + 1));
   view.dispatch(tr);
   return true;
+}
+
+/**
+ * Pair full-width punctuation that arrived through IME composition.
+ *
+ * `handleTextInput` is skipped while `view.composing` is true, and Chinese
+ * IMEs commit full-width brackets/quotes as composition text, so the normal
+ * input path never sees them. After composition ends, look at the character
+ * just committed before the caret and add the matching closer (or step over a
+ * closer that is already there). ASCII pairs stay on the input path.
+ */
+function pairCommittedText(
+  view: { state: EditorState; dispatch: (tr: EditorState['tr']) => void },
+  enabled: boolean
+): void {
+  if (!enabled) return;
+  const { state } = view;
+  const { selection } = state;
+  if (!selection.empty) return;
+  const pos = selection.from;
+  const before = charBefore(state, pos);
+  const after = charAfter(state, pos);
+
+  if (FULL_WIDTH_CLOSERS.has(before) && after === before) {
+    const tr = state.tr.delete(pos - 1, pos);
+    tr.setSelection(TextSelection.create(tr.doc, pos));
+    view.dispatch(tr);
+    return;
+  }
+  if (!FULL_WIDTH_OPENERS.has(before)) return;
+  const close = OPEN_TO_CLOSE[before];
+  if (close === undefined || after === close) return;
+  if (charBefore(state, pos - 1) === '\\') return;
+  const tr = state.tr.insertText(close, pos);
+  tr.setSelection(TextSelection.create(tr.doc, pos));
+  view.dispatch(tr);
 }
 
 function handleKeyDown(
@@ -131,6 +197,7 @@ export const AutoPair = Extension.create<AutoPairOptions>({
 
   addProseMirrorPlugins() {
     const isEnabled = this.options.enabled;
+    let compositionDoc: EditorState['doc'] | null = null;
     return [
       new Plugin({
         key: autoPairKey,
@@ -138,6 +205,25 @@ export const AutoPair = Extension.create<AutoPairOptions>({
           handleTextInput: (view, from, to, text) =>
             handleTextInput(view, from, to, text, isEnabled()),
           handleKeyDown: (view, event) => handleKeyDown(view, event, isEnabled()),
+          handleDOMEvents: {
+            compositionstart: view => {
+              compositionDoc = view.state.doc;
+              return false;
+            },
+            compositionend: view => {
+              const startDoc = compositionDoc;
+              compositionDoc = null;
+              setTimeout(() => {
+                try {
+                  if (startDoc && view.state.doc === startDoc) return;
+                  pairCommittedText(view, isEnabled());
+                } catch {
+                  // view was destroyed before the composition text settled
+                }
+              }, 0);
+              return false;
+            },
+          },
         },
       }),
     ];

@@ -103,15 +103,16 @@ test('快捷键无重复，且 README 记录了每一条绑定', async () => {
   assert.equal(new Set(labels).size, labels.length, `存在重复快捷键文本：${labels.join(', ')}`);
   const readmeRaw = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   // README 里方向键用箭头符号；统一后再逐条核对。行内代码写作 `Ctrl+Shift+\``（转义了反引号），单独认。
-  const readme = readmeRaw
+  const arrows = text => text
     .replace(/←/g, 'Left')
     .replace(/→/g, 'Right')
     .replace(/↑/g, 'Up')
     .replace(/↓/g, 'Down');
+  const readme = arrows(readmeRaw);
   const hasInReadme = b =>
     b.shortcut === 'Ctrl+Shift+`'
       ? (readme.includes('Ctrl+Shift+`') || readme.includes('Ctrl+Shift+\\`'))
-      : readme.includes(b.shortcut);
+      : readme.includes(arrows(b.shortcut));
   const missing = SHORTCUT_BINDINGS
     .filter(b => !/^Ctrl\+[2-5]$/.test(b.shortcut)) // 标题 2~5 在 README 里用 `Ctrl+1` ~ `Ctrl+6` 表示
     .filter(b => !hasInReadme(b))
@@ -217,6 +218,43 @@ test('Ctrl+] / Ctrl+[ 真的缩进列表项', () => {
   editor.destroy();
   assert.equal(event.defaultPrevented, true, 'Ctrl+[ 必须被认领');
   assert.match(markdown, /\n- 乙/, `Ctrl+[ 没减少缩进：${JSON.stringify(markdown)}`);
+});
+
+test('Ctrl+Alt+↑ / Ctrl+Alt+↓ 也可跳到文首与文末', () => {
+  const editor = open('第一段\n\n第二段\n\n第三段\n');
+  editor.commands.focus('start');
+  const start = editor.state.selection.from;
+  editor.commands.focus('end');
+  const end = editor.state.selection.from;
+
+  const up = press(editor, 'Ctrl+Alt+ArrowUp');
+  assert.equal(up.defaultPrevented, true, 'Ctrl+Alt+↑ 必须被认领');
+  assert.equal(editor.state.selection.from, start, 'Ctrl+Alt+↑ 应跳到文首');
+  const down = press(editor, 'Ctrl+Alt+ArrowDown');
+  assert.equal(down.defaultPrevented, true, 'Ctrl+Alt+↓ 必须被认领');
+  assert.equal(editor.state.selection.from, end, 'Ctrl+Alt+↓ 应跳到文末');
+  editor.destroy();
+});
+
+test('Ctrl+Home / Ctrl+End 跳到文首与文末', () => {
+  const editor = open('第一段\n\n第二段\n\n第三段\n');
+  editor.commands.focus('start');
+  const start = editor.state.selection.from;
+  editor.commands.focus('end');
+  const end = editor.state.selection.from;
+
+  press(editor, 'Ctrl+Home');
+  assert.equal(editor.state.selection.from, start, 'Ctrl+Home 应跳到文首');
+  assert.equal(editor.state.selection.empty, true, '光标应为空选区');
+  press(editor, 'Ctrl+End');
+  assert.equal(editor.state.selection.from, end, 'Ctrl+End 应跳到文末');
+  assert.equal(editor.state.selection.empty, true, '光标应为空选区');
+  editor.destroy();
+
+  const fromStart = open('第一段\n\n第二段\n');
+  const ev = press(fromStart, 'Ctrl+End');
+  assert.equal(ev.defaultPrevented, true, 'Ctrl+End 必须被认领');
+  fromStart.destroy();
 });
 
 test('需要宿主参与的快捷键会转发，而不是静默失效', () => {
@@ -464,6 +502,7 @@ test('自定义快捷键（mdman.shortcuts）：覆盖默认、禁用、拒绝�
   assert.equal(normalizeShortcut('mod+shift+9'), 'Mod+Shift+9');
   assert.equal(normalizeShortcut('Ctrl+Shift+]'), 'Mod+Shift+]');
   assert.equal(normalizeShortcut('Alt+↑'), 'Alt+ArrowUp');
+  assert.equal(normalizeShortcut('Alt+Shift+%'), 'Alt+Shift+5', 'Shift+5 上报的 % 应折叠回数字键');
   assert.equal(normalizeShortcut(''), '');
   assert.equal(normalizeShortcut('Ctrl+Nope'), null);
   configureShortcuts({});
