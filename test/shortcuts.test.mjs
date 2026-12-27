@@ -220,6 +220,29 @@ test('Ctrl+] / Ctrl+[ 真的缩进列表项', () => {
   assert.match(markdown, /\n- 乙/, `Ctrl+[ 没减少缩进：${JSON.stringify(markdown)}`);
 });
 
+test('Ctrl+Alt+R 切换只读预览：只读时编辑快捷键被拦截', () => {
+  let readOnly = false;
+  let toggles = 0;
+  const editor = open('示例文本', {
+    toggleReadOnly: () => { toggles += 1; readOnly = !readOnly; },
+    isReadOnly: () => readOnly,
+  });
+  editor.commands.focus('end');
+  editor.commands.selectAll();
+  press(editor, 'Ctrl+Alt+R');
+  assert.equal(toggles, 1, 'Ctrl+Alt+R 应触发只读切换');
+
+  const blocked = press(editor, 'Ctrl+B');
+  assert.equal(blocked.defaultPrevented, true, '只读时编辑快捷键应被消费');
+  assert.equal(editor.getMarkdown().trim(), '示例文本', '只读时文档不应被修改');
+
+  press(editor, 'Ctrl+Alt+R');
+  assert.equal(toggles, 2, '再按一次退出只读');
+  press(editor, 'Ctrl+B');
+  assert.equal(editor.getMarkdown().trim(), '**示例文本**', '退出只读后编辑快捷键恢复');
+  editor.destroy();
+});
+
 test('Ctrl+Alt+↑ / Ctrl+Alt+↓ 也可跳到文首与文末', () => {
   const editor = open('第一段\n\n第二段\n\n第三段\n');
   editor.commands.focus('start');

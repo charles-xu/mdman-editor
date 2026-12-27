@@ -19,6 +19,7 @@ import { Plugin } from '@tiptap/pm/state';
 import { Selection } from '@tiptap/pm/state';
 import { goToNextCell } from '@tiptap/pm/tables';
 import { placeTableBar, type Rect } from '../tableBarPlacement';
+import { tableCsvUnderCaret } from '../tableCsv';
 
 type Align = 'left' | 'center' | 'right';
 
@@ -216,7 +217,35 @@ export const TABLE_ACTIONS: Action[] = [
     danger: true,
     run: e => e.chain().focus().deleteTable().run(),
   },
+  {
+    id: 'copyCsv',
+    label: 'CSV',
+    menuLabel: '复制为 CSV',
+    title: '复制整张表为 CSV',
+    group: 4,
+    run: e => {
+      const csv = tableCsvUnderCaret(e);
+      if (csv !== null) void navigator.clipboard?.writeText(csv);
+    },
+  },
+  {
+    id: 'exportCsv',
+    label: '导出',
+    menuLabel: '导出为 CSV 文件…',
+    title: '导出整张表为 CSV 文件',
+    group: 4,
+    run: e => {
+      const csv = tableCsvUnderCaret(e);
+      if (csv !== null) csvExportHandler?.(csv);
+    },
+  },
 ];
+
+let csvExportHandler: ((csv: string) => void) | null = null;
+
+export function setCsvExportHandler(handler: (csv: string) => void): void {
+  csvExportHandler = handler;
+}
 
 /**
  * 右键点在表格里吗？在的话把光标放进那一格，并返回 true。

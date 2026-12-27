@@ -7,6 +7,7 @@ import {
   type Heading,
   type HeadingNode,
 } from './outline';
+import { FigureProvider } from './figures';
 import type { SelfTestCase } from '../shared/protocol';
 import { registerDocxCommands } from './docxCommands';
 import { headingNumberingModeFor, setHeadingNumberingOverride } from './headingNumberingState';
@@ -98,6 +99,7 @@ function activateInner(
   logError: (tag: string, error: unknown) => void
 ): InnerActivate {
   const outline = new OutlineProvider(document => headingNumberingModeFor(document.uri) === 'auto');
+  const figures = new FigureProvider();
   const wordCount = new WordCountStatus(MarkdownLiveEditorProvider.viewType);
   context.subscriptions.push(wordCount);
   /** The heading line the outline currently highlights, so it is revealed once. */
@@ -141,6 +143,8 @@ function activateInner(
 
   const treeView = vscode.window.createTreeView('mdman.outline', { treeDataProvider: outline });
   context.subscriptions.push(treeView);
+  const figuresView = vscode.window.createTreeView('mdman.figures', { treeDataProvider: figures });
+  context.subscriptions.push(figuresView);
   // The outline becoming visible is what turns viewport reporting on (and
   // hiding it turns it off again), so the provider has to be told.
   context.subscriptions.push(
@@ -188,7 +192,9 @@ function activateInner(
       // file is not line 42 of the next, and keeping it would silently skip the
       // first reveal after a tab switch.
       currentOutlineLine = -1;
-      outline.refresh(document ?? activeMarkdownDocument());
+      const target = document ?? activeMarkdownDocument();
+      outline.refresh(target);
+      figures.refresh(target);
     }, 250);
   };
 
@@ -220,6 +226,7 @@ function activateInner(
         outline.clear();
         currentOutlineLine = -1;
       }
+      if (figures.isShowing(document)) figures.clear();
       // 关掉的是别的文档时，仍然让下一次刷新按「当前活动文档」重新定位——
       // 被关的那份如果正好是活动标签，大纲就该跟着换掉或清空。
       scheduleOutline();
@@ -266,6 +273,21 @@ function activateInner(
         });
       }
     ),
+    vscode.commands.registerCommand('mdman.revealFigure', async (entry: { line: number }) => {
+      const document = activeMarkdownDocument();
+      if (!document) return;
+      if (provider.revealLine(document.uri, entry.line)) return;
+      const position = new vscode.Position(entry.line, 0);
+      await vscode.window.showTextDocument(document, {
+        selection: new vscode.Selection(position, position),
+        preview: false,
+      });
+    }),
+    vscode.commands.registerCommand('mdman.lint', async () => {
+      const uri = activeTabUri();
+      if (!uri) return;
+      provider.openLint(uri);
+    }),
     vscode.commands.registerCommand('mdman.diagnostics', async () => {
       const uri = activeTabUri();
       if (!uri) return;

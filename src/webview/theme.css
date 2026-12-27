@@ -1963,3 +1963,500 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* 只读预览（Ctrl+Alt+R）-------------------------------------------------- */
+.mle-host.is-readonly .ProseMirror {
+  caret-color: transparent;
+}
+
+.mle-host.is-readonly .mle-toc-delete {
+  display: none;
+}
+
+/* 外部文件更新时短暂高亮变化块 ------------------------------------------- */
+.mle-content .mle-external-changed {
+  background-color: var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.22));
+  box-shadow: inset 3px 0 0 var(--vscode-editorInfo-foreground, #3794ff);
+  border-radius: 3px;
+  transition: background-color 0.5s ease, box-shadow 0.5s ease;
+  outline: 2px solid var(--vscode-editorInfo-foreground, #3794ff);
+  outline-offset: 2px;
+}
+
+/* 表格的表头与固定首列有不透明底色，只给外层包裹加底色会盖不住它们：
+   高亮落到每个单元格上，整张表才是完整的高亮。 */
+.mle-content .mle-external-changed th,
+.mle-content .mle-external-changed td {
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  background-image: linear-gradient(
+    var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.22)),
+    var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.22))
+  );
+  transition: background-color 0.5s ease, background-image 0.5s ease;
+}
+
+/* 章节折叠 -------------------------------------------------------------- */
+.mle-content > .mle-folded {
+  display: none !important;
+}
+
+.mle-content .mle-fold-toggle {
+  display: inline-block;
+  width: 1em;
+  margin-right: 0.15em;
+  cursor: pointer;
+  user-select: none;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-weight: normal;
+}
+
+.mle-content .mle-fold-toggle:hover {
+  color: var(--vscode-foreground, #cccccc);
+}
+
+/* 表格阅读增强：表头吸顶 / 首列固定 / 宽表横向滚动 --------------------- */
+.mle-content table {
+  overflow: visible;
+}
+
+.mle-content .tableWrapper {
+  overflow: visible;
+}
+
+.mle-content .tableWrapper.is-table-overflowing {
+  overflow-x: auto;
+}
+
+.mle-content th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* 不透明底色：吸顶时盖住后面滚过的单元格内容，不再透出文字 */
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  background-image: linear-gradient(
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16)),
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16))
+  );
+  box-shadow: inset 0 -1px 0 var(--vscode-widget-border, #454545);
+}
+
+.mle-content th:first-child,
+.mle-content td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  box-shadow: inset -1px 0 0 var(--vscode-widget-border, #454545);
+}
+
+.mle-content th:first-child {
+  z-index: 3;
+  background-image: linear-gradient(
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16)),
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16))
+  );
+}
+
+.mle-content .tableWrapper.is-table-overflowing th {
+  position: static;
+}
+
+.mle-content .tableWrapper.is-table-overflowing th:first-child {
+  position: sticky;
+}
+
+/* 文档体检面板 ---------------------------------------------------------- */
+.mle-lint {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 92;
+  width: min(420px, calc(100vw - 36px));
+  max-height: min(56vh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-lint[hidden] {
+  display: none;
+}
+
+.mle-lint-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-widget-border, #454545);
+}
+
+.mle-lint-title {
+  font-weight: 600;
+}
+
+.mle-lint-summary {
+  flex: 1;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.9em;
+}
+
+.mle-lint-close {
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  cursor: pointer;
+  font-size: 1.1em;
+  line-height: 1;
+}
+
+.mle-lint-list {
+  overflow: auto;
+  padding: 4px;
+}
+
+.mle-lint-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mle-lint-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.mle-lint-dot {
+  flex: 0 0 auto;
+  width: 1.2em;
+  text-align: center;
+  font-weight: 700;
+}
+
+.mle-lint-item.is-error .mle-lint-dot { color: var(--vscode-errorForeground, #f48771); }
+.mle-lint-item.is-warning .mle-lint-dot { color: var(--vscode-editorWarning-foreground, #cca700); }
+.mle-lint-item.is-info .mle-lint-dot { color: var(--vscode-editorInfo-foreground, #3794ff); }
+
+.mle-lint-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mle-lint-fix {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.mle-lint-fix:hover {
+  background: var(--vscode-button-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+
+.mle-lint-empty {
+  padding: 12px 8px;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+/* 文档属性（Frontmatter）面板 ------------------------------------------- */
+.mle-meta {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 92;
+  width: min(380px, calc(100vw - 36px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-meta[hidden] {
+  display: none;
+}
+
+.mle-meta-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mle-meta-title {
+  font-weight: 600;
+}
+
+.mle-meta-close {
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  cursor: pointer;
+  font-size: 1.1em;
+  line-height: 1;
+}
+
+.mle-meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mle-meta-row {
+  display: grid;
+  grid-template-columns: 4em 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.mle-meta-label {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-meta-input {
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.mle-meta-input:focus {
+  border-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.mle-meta-hint {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.85em;
+}
+
+.mle-meta-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mle-meta-cancel,
+.mle-meta-save {
+  padding: 3px 12px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.mle-meta-save {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+  border-color: transparent;
+}
+
+.mle-meta-save:hover {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+/* 图表自动编号与图目录 -------------------------------------------------- */
+.mle-content .mle-fig-label {
+  display: block;
+  margin: 0.35em 0;
+  padding: 0 0.1em;
+  min-height: 1.3em;
+  font-size: 0.85em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  user-select: none;
+}
+
+.mle-fig-list-block {
+  margin: 0.6em 0 1.2em;
+  padding: 0.6em 0.9em;
+  border: 1px dashed var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.06));
+}
+
+.mle-fig-list-head {
+  margin-bottom: 0.4em;
+}
+
+.mle-fig-list-title {
+  font-size: 0.8em;
+  letter-spacing: 0.08em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-fig-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+}
+
+.mle-fig-list-item {
+  color: var(--vscode-textLink-foreground, #3794ff);
+  text-decoration: none;
+  font-size: 0.92em;
+}
+
+.mle-fig-list-item:hover {
+  text-decoration: underline;
+}
+
+.mle-fig-list-empty {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.9em;
+}
+
+.mle-fig-add-caption {
+  margin-left: 0.6em;
+  padding: 0 6px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.mle-fig-add-caption:hover {
+  color: var(--vscode-foreground, #cccccc);
+}
+
+.mle-fig-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  margin: 0.35em 0;
+  padding: 0 0.1em;
+  min-height: 1.3em;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-fig-caption-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mle-fig-caption-text {
+  min-width: 4em;
+  color: var(--vscode-foreground, #cccccc);
+  outline: none;
+}
+
+.mle-fig-caption-text.is-empty::before {
+  content: '输入图表标题…';
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-fig-caption-label {
+  user-select: none;
+}
+
+.mle-fig-caption-text {
+  display: inline-block;
+  flex: 1 1 auto;
+  min-height: 1.3em;
+}
+
+.mle-fig-caption-text {
+  display: block;
+}
+
+/* 图表引用芯片与选择器 -------------------------------------------------- */
+.mle-fig-ref {
+  display: inline-block;
+  padding: 0 0.35em;
+  margin: 0 0.1em;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  border-radius: 3px;
+  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.08));
+  color: var(--vscode-textLink-foreground, #3794ff);
+  font-size: 0.92em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mle-fig-ref:hover {
+  text-decoration: underline;
+}
+
+.mle-fig-ref.is-missing {
+  color: var(--vscode-errorForeground, #f48771);
+  border-color: var(--vscode-errorForeground, #f48771);
+}
+
+.mle-ref-picker {
+  position: fixed;
+  z-index: 95;
+  width: 300px;
+  max-height: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-ref-picker-input {
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.mle-ref-picker-list {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.mle-ref-picker-item {
+  padding: 4px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.mle-ref-picker-item.is-active,
+.mle-ref-picker-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16));
+}
+
+.mle-ref-picker-empty {
+  padding: 8px 6px;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}

@@ -16,6 +16,8 @@ import { setResourceBase } from './extensions/image';
 import { scrollBlockToCenter } from './scrollBlockToCenter';
 import { undoChangeFromTransaction, blockPosAt } from './undoHighlight';
 import { applyExternalContent } from './externalContent';
+import { applyExternalUpdate } from './externalUpdate';
+import { foldAllHeadings, unfoldAllHeadings } from './extensions/headingFold';
 import { mapBlocksToSourceLines, normalizeForAnchor } from './sourceAnchor';
 import { createSearchBridge } from './searchBridge';
 import { insertPlainText } from './plainPaste';
@@ -25,11 +27,16 @@ import { setUndoFlash } from './extensions/searchHighlight';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostToWebview, type LossReportDto } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';
-import { SHORTCUT_BINDINGS, configureShortcuts, shortcutLabelFor } from './shortcuts';
+import { SHORTCUT_BINDINGS, bindingId, configureShortcuts, keyName, lookupBinding, shortcutLabelFor } from './shortcuts';
 import { openShortcutDialog, shortcutDialogOpen } from './shortcutDialog';
 import { attachContextMenu, contextMenuOpen, showContextMenu, type ContextMenuItem } from './contextMenu';
 import { closePrompt, promptOpen, showPrompt } from './anchoredPrompt';
-import { selectTableCellAt, tableMenuItems } from './extensions/tableControls';
+import { selectTableCellAt, setCsvExportHandler, tableMenuItems } from './extensions/tableControls';
+import { syncTableLayout } from './tableSticky';
+import { runLint } from './lint';
+import { createLintPanel } from './lintPanel';
+import { createMetaPanel } from './metaPanel';
+import { openFigureRefPicker } from './figureRefPicker';
 import { createToolbar, type ToolbarButton, type ToolbarGroup } from './toolbar';
 import {
   DEFAULT_SPELL_STATE,
@@ -421,7 +428,7 @@ function sourceAnchors(): number[] | null {
   return lines;
 }
 
-function applyContent(content: string): void {
+function applyContent(content: string, external = false): void {
   // Any rebuild replaces the document object, so the block->line map is stale.
   anchorCache = null;
   // Split once and use it twice: the map's basis and the document come from the
@@ -445,7 +452,14 @@ function applyContent(content: string): void {
 
   // Host-owned content must NOT enter the renderer's undo stack; see
   // externalContent.ts for the measurement that proved it.
-  applyExternalContent(editor, split.body);
+  if (external) {
+    const update = applyExternalUpdate(editor, split.body);
+    if (update.changed && update.changedCount > 0) {
+      toast(`外部更新：已更新 ${update.changedCount} 块`);
+    }
+  } else {
+    applyExternalContent(editor, split.body);
+  }
 }
 
 // ------------------------------------------------------- presentation state
@@ -667,7 +681,7 @@ const searchBridge = createSearchBridge(() => editor, editorHost);
  * the block it landed, and the pane would be dragged back up to that line. Doing
  * both proportionally is what makes a round trip come back where it started.
  */
-function revealSourceLineTop(fileLine: number): void {
+function revealSourceLineTop(fileLine: number, flash = false): void {
   // The host speaks file lines; the block map below counts body lines.
   const spot = sourceLineToSpot(fileLine - linesAboveBody(frontMatter, bodyPrefix));
   if (!spot) return;
@@ -676,6 +690,11 @@ function revealSourceLineTop(fileLine: number): void {
   const hostRect = editorHost.getBoundingClientRect();
   const rect = (dom as HTMLElement).getBoundingClientRect();
   editorHost.scrollTop += rect.top - hostRect.top + spot.fraction * rect.height;
+  if (flash) {
+    const el = dom as HTMLElement;
+    el.classList.add('mle-external-changed');
+    window.setTimeout(() => el.classList.remove('mle-external-changed'), 2000);
+  }
 }
 
 /**
@@ -795,13 +814,88 @@ type HostRequest =
   | 'toggleSidebar'
   | 'docx.exportDialog'
   | 'docx.exportAgain'
+  | 'exportCsv'
   | 'diagnostics';
 
 function requestHost(request: HostRequest, line?: number): void {
   vscode.postMessage(line === undefined ? { type: 'host.request', request } : { type: 'host.request', request, line });
 }
 
+setCsvExportHandler(csv => vscode.postMessage({ type: 'host.request', request: 'exportCsv', csv }));
+
 const modes = { focus: false, typewriter: false };
+let readOnly = false;
+
+function toggleReadOnly(): void {
+  readOnly = !readOnly;
+  editor?.setEditable(!readOnly);
+  editorHost.classList.toggle('is-readonly', readOnly);
+  toolbar?.refresh();
+  toast(readOnly ? '只读预览已开启（Ctrl+Alt+R 退出）' : '只读预览已关闭');
+}
+
+let lintIssueCount = 0;
+let lintTimer: number | undefined;
+
+function jumpToBlock(pos: number): void {
+  if (!editor) return;
+  const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
+  if (!dom || dom.nodeType !== Node.ELEMENT_NODE) return;
+  scrollBlockToCenter(editorHost, dom);
+  dom.classList.add('mle-external-changed');
+  window.setTimeout(() => dom.classList.remove('mle-external-changed'), 2000);
+}
+
+const lintPathWaiters = new Map<string, (missing: string[]) => void>();
+
+function checkMissingPaths(paths: string[]): Promise<string[]> {
+  return new Promise(resolve => {
+    const id = `lint-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    lintPathWaiters.set(id, resolve);
+    vscode.postMessage({ type: 'lint.checkPaths', requestId: id, paths });
+    window.setTimeout(() => {
+      if (lintPathWaiters.delete(id)) resolve([]);
+    }, 3000);
+  });
+}
+
+const lintPanel = createLintPanel(() => editor, jumpToBlock, checkMissingPaths);
+
+const metaPanel = createMetaPanel(
+  () => frontMatter,
+  (nextFrontMatter, created) => {
+    frontMatter = nextFrontMatter;
+    if (created && bodyPrefix === '') bodyPrefix = '\n';
+    lastKnownContent = null;
+    sync.markDirty();
+    toast('文档属性已保存');
+  }
+);
+
+function scheduleLint(): void {
+  if (lintTimer !== undefined) window.clearTimeout(lintTimer);
+  lintTimer = window.setTimeout(() => {
+    lintTimer = undefined;
+    if (!editor) return;
+    lintIssueCount = runLint(editor).length;
+    if (lintPanel.isOpen()) lintPanel.refresh();
+    toolbar?.refresh();
+  }, 500);
+}
+
+// Read-only 时编辑器不再持有输入焦点，窗口级兜底保证快捷键仍能退出预览。
+window.addEventListener(
+  'keydown',
+  event => {
+    if (!readOnly) return;
+    const binding = lookupBinding(keyName(event));
+    if (!binding || binding.label !== '只读预览') return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggleReadOnly();
+  },
+  true
+);
 
 /**
  * Focus mode needs to know which block the caret is in. Marking it with an
@@ -905,7 +999,7 @@ function buildToolbarGroups(): ToolbarGroup[] {
     },
     {
       name: '视图',
-      buttons: [tbSpell(), tbHeadingNumbering(), tbFillWidth(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
+      buttons: [tbSpell(), tbHeadingNumbering(), tbFillWidth(), tbMeta(), tbReadOnly(), tbLint(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
     },
   ];
 }
@@ -941,13 +1035,15 @@ function tbOf(key: string): ToolbarButton | null {
     toggleFocusMode: () => {},
     toggleTypewriterMode: () => {},
     toggleToolbar: () => toolbar?.toggle(),
+    toggleReadOnly: () => toggleReadOnly(),
+    isReadOnly: () => readOnly,
   });
   return {
-    id: key.replace(/[^A-Za-z0-9]/g, '-'),
+    id: bindingId(binding),
     label: binding.label,
     hint: shortcutLabelFor(binding) || '未设置',
     isActive: ACTIVE_BY_BINDING[key] ?? (() => false),
-    isDisabled: () => !editor,
+    isDisabled: () => !editor || (readOnly && !binding.allowReadOnly),
     // 按钮不另写命令，只调 `binding.run`——键盘与鼠标因此永远走同一条路径，
     // 「Ctrl+A 之后代码块关不掉」的修法也就自动对工具栏生效。
     run: () => { binding.run(ctx()); refocusEditorUnlessOverlay(); },
@@ -989,7 +1085,7 @@ function tbHeading(level: 1 | 2 | 3): ToolbarButton {
     // 恒为 false（对象形式把 name 传成 null，见 `shortcuts.ts` 里 headingLevel
     // 的注释与实测），按钮于是永远不亮。
     isActive: () => editor?.isActive('heading', { level }) ?? false,
-    isDisabled: () => !editor,
+    isDisabled: () => !editor || readOnly,
     run: () => { editor!.chain().focus().toggleHeading({ level }).run(); },
   };
 }
@@ -1068,7 +1164,7 @@ function tbFormula(): ToolbarButton {
     label: '公式',
     hint: hint || '插入示例并编辑',
     isActive: () => false,
-    isDisabled: () => !editor,
+    isDisabled: () => !editor || readOnly,
     run: () => { if (editor) insertBlockMath(editor, EXAMPLE_BLOCK_MATH, true); },
   };
 }
@@ -1080,8 +1176,54 @@ function tbPageBreak(): ToolbarButton {
     label: '分页',
     hint: '插入分页符',
     isActive: () => false,
-    isDisabled: () => !editor,
+    isDisabled: () => !editor || readOnly,
     run: () => { editor!.chain().focus().insertContent({ type: 'pageBreak' }).run(); },
+  };
+}
+
+function tbLint(): ToolbarButton {
+  return {
+    id: 'lint-toggle',
+    label: '文档体检',
+    hint: '检查结构 / 表格 / 图表 / 占位内容',
+    isActive: () => lintPanel.isOpen(),
+    isDisabled: () => !editor,
+    dynamicLabel: () => ({
+      label: '文档体检',
+      hint: lintIssueCount > 0 ? `${lintIssueCount} 项问题` : '检查结构 / 表格 / 图表 / 占位内容',
+    }),
+    run: () => {
+      lintPanel.toggle();
+      lintPanel.refresh();
+      toolbar?.refresh();
+    },
+  };
+}
+
+function tbMeta(): ToolbarButton {
+  return {
+    id: 'meta-toggle',
+    label: '属性',
+    hint: '文档元数据（标题 / 作者 / 版本 / 状态 / 评审人）',
+    isActive: () => metaPanel.isOpen(),
+    isDisabled: () => !editor,
+    run: () => {
+      metaPanel.toggle();
+      toolbar?.refresh();
+    },
+  };
+}
+
+function tbReadOnly(): ToolbarButton {
+  const binding = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Alt+R');
+  const hint = binding ? shortcutLabelFor(binding) || '预览' : '预览';
+  return {
+    id: 'readonly-toggle',
+    label: '只读',
+    hint,
+    isActive: () => readOnly,
+    isDisabled: () => !editor,
+    run: () => toggleReadOnly(),
   };
 }
 
@@ -1154,6 +1296,7 @@ function rebuildToolbar(): void {
   toolbar?.dispose();
   toolbar?.el.remove();
   setupToolbar();
+window.addEventListener('resize', () => syncTableLayout(editorHost));
   if (!visible) toolbar.hide();
 }
 
@@ -1223,7 +1366,7 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
   } catch {
     inTable = false;
   }
-  if (inTable && editor) {
+  if (!readOnly && inTable && editor) {
     items.push(...tableMenuItems(editor));
     items.push({ id: 'sep-table', label: '', separator: true });
   }
@@ -1232,7 +1375,7 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
   // mermaid 的语言标记在节点上、不在文字里，所以清空文字会留下 ``` 围栏——
   // 这正是用户报的「删不干净」。整块删除才是他要的那个结果。
   const block = blockNodeAt(x, y);
-  if (block) {
+  if (!readOnly && block) {
     items.push({
       id: `delete-${block.kind}`,
       label: `删除${block.kind === 'mermaid' ? '图表' : '公式'}`,
@@ -1276,7 +1419,7 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
     spell = null;
   }
 
-  if (spell && spell.suggestions.length > 0) {
+  if (!readOnly && spell && spell.suggestions.length > 0) {
     for (const suggestion of spell.suggestions) {
       items.push({
         id: `spell-${suggestion}`,
@@ -1307,12 +1450,14 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
       });
     },
   });
-  items.push({
-    id: 'paste-plain',
-    label: '粘贴为纯文本',
-    hint: 'Ctrl+Shift+V',
-    run: () => { void pasteAsPlainText(); },
-  });
+  if (!readOnly) {
+    items.push({
+      id: 'paste-plain',
+      label: '粘贴为纯文本',
+      hint: 'Ctrl+Shift+V',
+      run: () => { void pasteAsPlainText(); },
+    });
+  }
   if (!editor?.state.selection.empty) {
     items.push({
       id: 'copy',
@@ -1341,6 +1486,12 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
     },
     { id: 'sep-doc', label: '', separator: true },
     { id: 'source', label: '打开/关闭原始源码', hint: '并排', run: () => requestHost('toggleSourceMode', topVisibleFileLine()) },
+    { id: 'readonly', label: readOnly ? '退出只读预览' : '只读预览', hint: 'Ctrl+Alt+R', run: () => toggleReadOnly() },
+    { id: 'figure-ref', label: '插入图表引用…', run: () => { if (editor) openFigureRefPicker(editor); } },
+    { id: 'meta', label: '文档属性…', run: () => { metaPanel.open(); toolbar?.refresh(); } },
+    { id: 'lint', label: '文档体检', run: () => { lintPanel.open(); toolbar?.refresh(); } },
+    { id: 'fold-all', label: '折叠全部章节', run: () => { if (editor) foldAllHeadings(editor); } },
+    { id: 'unfold-all', label: '展开全部章节', run: () => { if (editor) unfoldAllHeadings(editor); } },
     { id: 'diagnostics', label: '显示诊断', run: () => requestHost('diagnostics') }
   );
   return items;
@@ -1424,10 +1575,13 @@ editor = createEditor(editorHost, {
   headingNumberingEnabled: () => headingNumberingOn(),
   autoPairEnabled: () => options.autoPair,
   shortcuts: options.shortcuts ?? {},
+  readOnlyEnabled: () => readOnly,
 }, {
   onDocumentChanged: () => {
     // A local edit means the host's next push, if any, is genuinely different.
     lastKnownContent = null;
+    requestAnimationFrame(() => syncTableLayout(editorHost));
+    scheduleLint();
     markActiveBlock();
     typewriterScroll();
     sync.markDirty();
@@ -1463,6 +1617,11 @@ editor = createEditor(editorHost, {
     toast(modes.typewriter ? '打字机模式已开启：当前段落保持在编辑区中间' : '打字机模式已关闭');
   },
   toggleToolbar: () => toolbar?.toggle(),
+  toggleReadOnly: () => toggleReadOnly(),
+  isReadOnly: () => readOnly,
+  onFigureRefPicker: () => {
+    if (editor) openFigureRefPicker(editor);
+  },
 });
 
 editor.on('selectionUpdate', persistPresentationState);
@@ -1520,15 +1679,20 @@ window.addEventListener('message', event => {
       applyHeadingNumbering();
       applyFillWidth(editorHost, fillWidthOn());
       toolbar?.refresh();
-      sync.applyFromHost(message.content, message.documentVersion, applyContent);
+      sync.applyFromHost(message.content, message.documentVersion, content => applyContent(content, false));
       documentVersion = message.documentVersion;
       restorePresentationState();
+      metaPanel.refresh();
+      requestAnimationFrame(() => syncTableLayout(editorHost));
+      scheduleLint();
       scheduleStats();
       if (message.loss) showLossReport(message.loss);
       break;
     case 'sync':
-      sync.applyFromHost(message.content, message.documentVersion, applyContent);
+      sync.applyFromHost(message.content, message.documentVersion, content => applyContent(content, true));
       documentVersion = message.documentVersion;
+      metaPanel.refresh();
+      requestAnimationFrame(() => syncTableLayout(editorHost));
       break;
     case 'anchor.basis':
       // The host accepted our edit and tells us the file's new bytes. Only the
@@ -1567,8 +1731,20 @@ window.addEventListener('message', event => {
       revealHeading(message.text, message.level);
       break;
     case 'reveal.line':
-      revealSourceLineTop(message.line);
+      revealSourceLineTop(message.line, true);
       break;
+    case 'lint.open':
+      lintPanel.open();
+      toolbar?.refresh();
+      break;
+    case 'lint.paths': {
+      const done = lintPathWaiters.get(message.requestId);
+      if (done) {
+        lintPathWaiters.delete(message.requestId);
+        done(message.missing);
+      }
+      break;
+    }
     case 'viewport.watch':
       viewportReporter.watch(message.watch);
       break;

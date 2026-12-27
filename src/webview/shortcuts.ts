@@ -41,6 +41,8 @@ export interface ShortcutContext {
   toggleFocusMode(): void;
   toggleTypewriterMode(): void;
   toggleToolbar(): void;
+  toggleReadOnly(): void;
+  isReadOnly(): boolean;
 }
 
 /**
@@ -95,6 +97,8 @@ export interface Binding {
   label: string;
   /** 工具栏提示里显示的快捷键文本（与 keys 对应，便于阅读）。 */
   shortcut: string;
+  /** Navigation / selection / view actions that stay usable in read-only preview. */
+  allowReadOnly?: boolean;
   run: (ctx: ShortcutContext) => boolean;
 }
 
@@ -677,24 +681,28 @@ export const SHORTCUT_BINDINGS: Binding[] = [
   {
     keys: 'Mod+Home',
     label: '跳到文首',
+    allowReadOnly: true,
     shortcut: 'Ctrl+Home',
     run: ({ editor }) => jumpToDocEdge(editor, 'start'),
   },
   {
     keys: 'Mod+End',
     label: '跳到文末',
+    allowReadOnly: true,
     shortcut: 'Ctrl+End',
     run: ({ editor }) => jumpToDocEdge(editor, 'end'),
   },
   {
     keys: 'Mod+Alt+ArrowUp',
     label: '跳到文首（方向键）',
+    allowReadOnly: true,
     shortcut: 'Ctrl+Alt+↑',
     run: ({ editor }) => jumpToDocEdge(editor, 'start'),
   },
   {
     keys: 'Mod+Alt+ArrowDown',
     label: '跳到文末（方向键）',
+    allowReadOnly: true,
     shortcut: 'Ctrl+Alt+↓',
     run: ({ editor }) => jumpToDocEdge(editor, 'end'),
   },
@@ -703,24 +711,28 @@ export const SHORTCUT_BINDINGS: Binding[] = [
   {
     keys: 'Mod+D',
     label: '选中单词',
+    allowReadOnly: true,
     shortcut: 'Ctrl+D',
     run: ({ editor }) => selectUnit(editor, 'word'),
   },
   {
     keys: 'Mod+L',
     label: '选中句子',
+    allowReadOnly: true,
     shortcut: 'Ctrl+L',
     run: ({ editor }) => selectUnit(editor, 'sentence'),
   },
   {
     keys: 'Mod+E',
     label: '选中样式域',
+    allowReadOnly: true,
     shortcut: 'Ctrl+E',
     run: ({ editor }) => selectScope(editor),
   },
   {
     keys: 'Mod+Alt+P',
     label: '选中段落/块',
+    allowReadOnly: true,
     shortcut: 'Ctrl+Alt+P',
     run: ({ editor }) => selectUnit(editor, 'block'),
   },
@@ -729,26 +741,36 @@ export const SHORTCUT_BINDINGS: Binding[] = [
   {
     keys: 'Mod+/',
     label: '源码模式',
+    allowReadOnly: true,
     shortcut: 'Ctrl+/',
     // No explicit line: the webview's host bridge knows the current viewport and
     // supplies it, so the source pane opens aligned instead of at line 1.
     run: ({ host }) => (host.toggleSourceMode(), true),
   },
-  { keys: 'F8', label: '专注模式', shortcut: 'F8', run: ({ toggleFocusMode }) => (toggleFocusMode(), true) },
+  { keys: 'F8', label: '专注模式', shortcut: 'F8', allowReadOnly: true, run: ({ toggleFocusMode }) => (toggleFocusMode(), true) },
   {
     keys: 'F9',
     label: '打字机模式',
+    allowReadOnly: true,
     shortcut: 'F9',
     run: ({ toggleTypewriterMode }) => (toggleTypewriterMode(), true),
   },
   {
     keys: 'Mod+Alt+H',
     label: '隐藏/显示工具栏',
+    allowReadOnly: true,
     shortcut: 'Ctrl+Alt+H',
     run: ({ toggleToolbar }) => (toggleToolbar(), true),
   },
   // 大纲视图在 MDMan 侧栏里，与侧栏开关结果重叠，因此只保留侧栏。
-  { keys: 'Mod+Shift+L', label: '侧栏', shortcut: 'Ctrl+Shift+L', run: ({ host }) => (host.toggleSidebar(), true) },
+  { keys: 'Mod+Shift+L', label: '侧栏', shortcut: 'Ctrl+Shift+L', allowReadOnly: true, run: ({ host }) => (host.toggleSidebar(), true) },
+  {
+    keys: 'Mod+Alt+R',
+    label: '只读预览',
+    shortcut: 'Ctrl+Alt+R',
+    allowReadOnly: true,
+    run: ({ toggleReadOnly }) => (toggleReadOnly(), true),
+  },
 ];
 
 /**
@@ -802,6 +824,7 @@ const SHORTCUT_IDS: Record<string, string> = {
   'F9': 'typewriterMode',
   'Mod+Alt+H': 'toggleToolbar',
   'Mod+Shift+L': 'sidebar',
+  'Mod+Alt+R': 'readOnly',
 };
 
 export function bindingId(binding: Binding): string {
@@ -983,6 +1006,11 @@ export function dispatchShortcut(event: KeyboardEvent, ctx: ShortcutContext): bo
   const name = keyName(event);
   const binding = lookupBinding(name);
   if (!binding) return false;
+  if (ctx.isReadOnly() && !binding.allowReadOnly) {
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
   let handled = false;
   try {
     handled = binding.run(ctx) !== false;

@@ -41,6 +41,10 @@ import { attachLowlightRefresh, deferredLowlight } from './extensions/deferredLo
 import { SearchHighlight } from './extensions/searchHighlight';
 import { HeadingNumbering } from './extensions/headingNumbering';
 import { AutoPair } from './extensions/autoPair';
+import { HeadingFold } from './extensions/headingFold';
+import { FigureNumbering, FigureList, FigureCaption } from './extensions/figureNumbering';
+import { FigureRef } from './extensions/figureRef';
+import { ReadOnlyGuard } from './extensions/readOnlyGuard';
 import { handleSourceKey } from './sourcePanelKeys';
 import { serializeWithBlockEscapes } from './markdownEscape';
 
@@ -59,6 +63,8 @@ export interface EditorSettings {
   autoPairEnabled?: () => boolean;
   /** 自定义快捷键（mdman.shortcuts，动作 ID → 组合键）；缺省 = 全部默认。 */
   shortcuts?: Record<string, string>;
+  /** 只读预览状态；开启时拒绝一切文档修改事务（外部内容替换除外）。 */
+  readOnlyEnabled?: () => boolean;
 }
 
 export interface EditorCallbacks {
@@ -71,6 +77,9 @@ export interface EditorCallbacks {
   toggleFocusMode?: () => void;
   toggleTypewriterMode?: () => void;
   toggleToolbar?: () => void;
+  toggleReadOnly?: () => void;
+  isReadOnly?: () => boolean;
+  onFigureRefPicker?: () => void;
   /** Something about pasted content the user should be told about. */
   onPasteWarning?: (warning: string) => void;
   /** Spelling-check state (ignored words). Defaults to empty; missing = no ignore list. */
@@ -150,6 +159,16 @@ export function buildExtensions(
     }),
     AutoPair.configure({
       enabled: settings.autoPairEnabled ?? (() => true),
+    }),
+    HeadingFold,
+    FigureNumbering,
+    FigureList,
+    FigureCaption,
+    FigureRef.configure({
+      onOpenPicker: callbacks.onFigureRefPicker ?? (() => {}),
+    }),
+    ReadOnlyGuard.configure({
+      enabled: settings.readOnlyEnabled ?? (() => false),
     }),
     PreservedHtml,
     // 分页符是自定义语法（Markdown 没有分页符）：独立一行的 `<!-- pagebreak -->`，
@@ -362,6 +381,8 @@ export function createEditor(
           toggleFocusMode: callbacks.toggleFocusMode ?? (() => {}),
           toggleTypewriterMode: callbacks.toggleTypewriterMode ?? (() => {}),
           toggleToolbar: callbacks.toggleToolbar ?? (() => {}),
+          toggleReadOnly: callbacks.toggleReadOnly ?? (() => {}),
+          isReadOnly: callbacks.isReadOnly ?? (() => false),
         };
         return dispatchShortcut(event as KeyboardEvent, ctx);
       },

@@ -16,6 +16,7 @@ import type { Editor } from '@tiptap/core';
 import { Plugin as PMPlugin } from '@tiptap/pm/state';
 import { toggleCodeBlockSelection } from './codeBlockToggle';
 import { insertMermaid } from './extensions/mermaid';
+import { openFigureRefPicker } from './figureRefPicker';
 
 export type SlashGroup = '块' | '列表' | '行内' | '图表' | '插入';
 
@@ -166,6 +167,14 @@ export const SLASH_ITEMS: SlashItem[] = [
     hint: '[文字](https://…)',
     run: editor =>
       editor.chain().focus().insertContent('[链接文字](https://example.com)').run(),
+  },
+  {
+    id: 'figureRef',
+    label: '引用图表',
+    group: '插入',
+    keywords: ['ref', 'reference', 'figure', 'table', 'yinyong', 'tubiao'],
+    hint: '插入 {{图:标题}} 引用',
+    run: editor => openFigureRefPicker(editor),
   },
   {
     id: 'footnote',

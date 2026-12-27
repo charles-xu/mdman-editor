@@ -274,3 +274,25 @@ test('标题变化时目录列表实时更新', () => {
   assert.match(listText(), /第二章/, '新增标题后目录应出现新条目');
   editor.destroy();
 });
+
+test('只读守卫拒绝一切文档修改事务，外部替换仍放行', async () => {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  let readOnly = false;
+  const editor = createEditor(el, {
+    mermaidTheme: 'default',
+    mermaidLook: 'classic',
+    readOnlyEnabled: () => readOnly,
+  }, { onDocumentChanged: () => {}, onLinkClick: () => {} });
+  editor.commands.setContent('- 项目\n\n1. 第一项\n', { contentType: 'markdown', emitUpdate: false });
+  readOnly = true;
+  editor.commands.toggleBulletList();
+  editor.commands.toggleOrderedList();
+  assert.match(editor.getMarkdown(), /^- 项目/m, '只读时无序列表不应被修改');
+  assert.match(editor.getMarkdown(), /^1\. 第一项/m, '只读时有序列表不应被修改');
+  const external = editor.state.tr.replaceWith(0, editor.state.doc.content.size, editor.schema.nodes.paragraph.create(null, editor.schema.text('外部内容')));
+  external.setMeta('uiEvent', 'external-content');
+  editor.view.dispatch(external);
+  assert.equal(editor.getMarkdown().trim(), '外部内容', '外部内容替换应放行');
+  editor.destroy();
+});

@@ -8,7 +8,7 @@
 //        [--assets 目录] [--margins normal|narrow] [--reference-out 模板.docx]
 //        [--no-style] [--no-mermaid] [--no-furniture]
 //        [--keep-md-toc] [--keep-mermaid-code] [--keep-meta-title]
-//        [--no-center-cover-tables] [--no-first-h1-as-title] [--toc-title T]
+//        [--no-center-cover-tables] [--no-first-h1-as-title] [--toc-title T] [--no-figure-numbering]
 //        （取值的选项两种写法都认：`--选项=值` 与 `--选项 值`；见 lib/args.mjs）
 // 说明:
 //   - YAML front matter 由本脚本解析成 pandoc metadata（gfm 阅读器不支持 yaml_metadata_blocks）
@@ -29,6 +29,7 @@ import { TEMPLATE_REV, validateProfile, formatProfileProblems } from './lib/docx
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
 import { replaceFences, scanMermaidFences } from './lib/mermaid-fences.mjs';
 import { replacePageBreaks } from './lib/page-breaks.mjs';
+import { applyFigureNumbering } from './lib/figure-numbering.mjs';
 import { styleOverrideDocx } from './lib/style-override.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -226,6 +227,12 @@ if (mmdCount && !flagOn(opt, 'no-mermaid')) {
     return im ? `\n![${im.alt}](${im.file})\n` : '\n';
   });
   bodyForDoc = replaced;
+}
+
+// 2b-1) 图/表编号、标题、图目录/表目录与引用解析（与编辑区口径一致）
+if (!flagOn(opt, 'no-figure-numbering')) {
+  const figuresReplaced = mmdCount > 0 && !flagOn(opt, 'no-mermaid') && !flagOn(opt, 'keep-mermaid-code');
+  bodyForDoc = applyFigureNumbering(bodyForDoc, bodyMd, { skipMermaidFigures: !figuresReplaced });
 }
 
 // 2b-2) 手写图片行的归一化。**必须独立于 mermaid**：源文档里手写的独立图片行

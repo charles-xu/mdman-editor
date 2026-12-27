@@ -477,6 +477,20 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         await this.handleHostRequest(document, view, message);
         return;
       }
+      if (message.type === 'lint.checkPaths') {
+        const base = path.dirname(document.uri.fsPath);
+        const missing: string[] = [];
+        for (const rel of message.paths) {
+          const target = path.resolve(base, rel);
+          try {
+            await vscode.workspace.fs.stat(vscode.Uri.file(target));
+          } catch {
+            missing.push(rel);
+          }
+        }
+        this.post(view, { type: 'lint.paths', requestId: message.requestId, missing });
+        return;
+      }
       if (message.type === 'export.dialog') {
         await this.exportDialog?.(document, m => this.post(view, m), message);
         return;
@@ -1045,6 +1059,25 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       case 'docx.exportAgain':
         await vscode.commands.executeCommand('mdman.docx.exportAgain', document.uri);
         return;
+      case 'exportCsv': {
+        const csv = message.csv ?? '';
+        if (!csv) return;
+        const base = document.uri.path.split('/').pop()?.replace(/\.[^.]+$/, '') || 'table';
+        const target = await vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.joinPath(document.uri, '..', `${base}.csv`),
+          filters: { CSV: ['csv'] },
+          saveLabel: '导出 CSV',
+        });
+        if (!target) return;
+        try {
+          await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(csv + '\n'));
+        } catch (error) {
+          void vscode.window.showErrorMessage(
+            `MDMan: 无法导出 CSV (${error instanceof Error ? error.message : String(error)})`
+          );
+        }
+        return;
+      }
       case 'diagnostics':
         await vscode.commands.executeCommand('mdman.diagnostics');
         return;
@@ -1238,6 +1271,32 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   /** Scroll an open rich view to a heading chosen in the outline tree. */
+  /** Open the document health panel in an active rich view. */
+  openLint(uri: vscode.Uri): boolean {
+    const views = this.views.get(docKey(uri));
+    if (!views || views.size === 0) return false;
+    let delivered = false;
+    for (const view of views) {
+      if (!view.ready) continue;
+      this.post(view, { type: 'lint.open' });
+      delivered = true;
+    }
+    return delivered;
+  }
+
+  /** Scroll an open rich view to a source line (figure/table index). */
+  revealLine(uri: vscode.Uri, line: number): boolean {
+    const views = this.views.get(docKey(uri));
+    if (!views || views.size === 0) return false;
+    let delivered = false;
+    for (const view of views) {
+      if (!view.ready) continue;
+      this.post(view, { type: 'reveal.line', line });
+      delivered = true;
+    }
+    return delivered;
+  }
+
   revealHeading(uri: vscode.Uri, heading: { text: string; level: number; line: number }): boolean {
     const views = this.views.get(docKey(uri));
     if (!views || views.size === 0) return false;

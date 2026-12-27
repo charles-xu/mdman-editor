@@ -270,9 +270,11 @@ assert.deepEqual(commands.sort(), [
   'mdman.docx.importFolder',
   'mdman.docx.importMarkdown',
   'mdman.docx.manageTemplates',
+  'mdman.lint',
   'mdman.openSource',
   'mdman.openWith',
   'mdman.quickFixSpelling',
+  'mdman.revealFigure',
   'mdman.revealHeading',
   'mdman.wordCountDetails',
 ]);
@@ -280,9 +282,12 @@ assert.deepEqual(commands.sort(), [
 for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates', 'mdman.docx.importMarkdown', 'mdman.docx.importFolder']) {
   assert.ok(commands.includes(need), `缺命令 ${need}`);
 }
-assert.equal(trees.length, 1, 'the outline tree view must be registered');
-assert.equal(trees[0].id, 'mdman.outline');
-assert.equal(typeof trees[0].options.treeDataProvider.getTreeItem, 'function');
+assert.equal(trees.length, 2, 'outline and figure index tree views must be registered');
+assert.ok(trees.some(tree => tree.id === 'mdman.outline'), '缺少大纲视图');
+assert.ok(trees.some(tree => tree.id === 'mdman.figures'), '缺少图表索引视图');
+for (const tree of trees) {
+  assert.equal(typeof tree.options.treeDataProvider.getTreeItem, 'function');
+}
 // `reveal` needs `getParent` to walk up to the root; without it VS Code shows
 // the element without a path and the highlight silently does nothing.
 assert.equal(

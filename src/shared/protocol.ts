@@ -525,7 +525,9 @@ export type HostToWebview =
   | ExportDialogProgressMessage
   | ExportDialogResultMessage
   | QuickFixSpellingMessage
-  | FlushRequestMessage;
+  | FlushRequestMessage
+  | LintOpenMessage
+  | LintPathsMessage;
 
 export type WebviewToHost =
   | EditMessage
@@ -544,7 +546,8 @@ export type WebviewToHost =
   | ExportDialogMessage
   | HeadingNumberingSetMessage
   | ShortcutsSetMessage
-  | StatsMessage;
+  | StatsMessage
+  | LintCheckPathsMessage;
 
 /**
  * Render a known diagram inside the real webview and report the outcome.
@@ -637,6 +640,22 @@ export interface SelfTestKeysResultMessage {
  * now drawn in the webview at the anchor (see `webview/anchoredPrompt.ts`), so
  * there is no reason to hand that job to the host.
  */
+export interface LintOpenMessage {
+  type: 'lint.open';
+}
+
+export interface LintPathsMessage {
+  type: 'lint.paths';
+  requestId: string;
+  missing: string[];
+}
+
+export interface LintCheckPathsMessage {
+  type: 'lint.checkPaths';
+  requestId: string;
+  paths: string[];
+}
+
 export interface HostRequestMessage {
   type: 'host.request';
   request:
@@ -645,9 +664,12 @@ export interface HostRequestMessage {
     | 'toggleSidebar'
     | 'docx.exportDialog'
     | 'docx.exportAgain'
+    | 'exportCsv'
     | 'diagnostics';
   /** For `toggleSourceMode`: 1-based FILE line to reveal on open. */
   line?: number;
+  /** For `exportCsv`: CSV text for the table under the caret. */
+  csv?: string;
 }
 
 /**
