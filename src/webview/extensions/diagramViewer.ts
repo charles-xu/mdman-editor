@@ -87,6 +87,8 @@ function restoreEditorFocus(host: HTMLElement | null, scrollTop: number): void {
 }
 
 export interface ViewerOptions {
+  /** Diagram kind shown in the dialog's accessible label (default: Mermaid). */
+  label?: string;
   /** Deletes the diagram; the NodeView owns how (node + fence together). */
   onDelete?: () => void;
   /** 退出查看并回到该图的源码编辑态；由 NodeView 负责把面板展开、光标落进去。 */
@@ -120,7 +122,7 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   const overlay = document.createElement('div');
   overlay.className = 'mle-diagram-viewer';
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-label', 'Mermaid 图');
+  overlay.setAttribute('aria-label', `${options.label ?? 'Mermaid'} 图`);
 
   const stage = document.createElement('div');
   stage.className = 'mle-diagram-stage';

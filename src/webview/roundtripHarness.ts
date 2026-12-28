@@ -8,6 +8,7 @@
  */
 import { Editor } from '@tiptap/core';
 import { Mermaid } from './extensions/mermaid';
+import { Plantuml } from './extensions/plantuml';
 import { buildExtensions, type EditorSettings } from './editor';
 import { DEFAULT_SPELL_STATE, type SpellState } from './extensions/spellcheck';
 
@@ -15,6 +16,17 @@ const settings: EditorSettings = { mermaidTheme: 'default', mermaidLook: 'classi
 
 /** Same node, same Markdown contract, no async diagram rendering. */
 const MermaidWithoutDiagram = Mermaid.extend({
+  addNodeView() {
+    return () => {
+      const dom = document.createElement('pre');
+      const code = document.createElement('code');
+      dom.appendChild(code);
+      return { dom, contentDOM: code };
+    };
+  },
+});
+
+const PlantumlWithoutDiagram = Plantuml.extend({
   addNodeView() {
     return () => {
       const dom = document.createElement('pre');
@@ -33,7 +45,7 @@ export function createHarnessEditor(element: HTMLElement, options: { spellState?
       onDocumentChanged: () => {},
       onLinkClick: () => {},
       spellState: options.spellState ?? (() => DEFAULT_SPELL_STATE),
-    }),
+    }, PlantumlWithoutDiagram),
   });
 }
 

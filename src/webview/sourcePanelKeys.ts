@@ -48,12 +48,12 @@ import type { EditorView } from '@tiptap/pm/view';
 import { TextSelection } from '@tiptap/pm/state';
 import { indentLines, indentWidthFor, newlineIndentAt, outdentLines, type LinePatch } from './sourceIndent';
 
-/** The mermaid textblock holding the selection, or null. */
-function mermaidBlockAt(view: EditorView): { start: number; text: string } | null {
+/** The diagram textblock holding the selection, or null. */
+function diagramBlockAt(view: EditorView): { start: number; text: string } | null {
   const { $from } = view.state.selection;
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     const node = $from.node(depth);
-    if (node.type.name !== 'mermaid') continue;
+    if (node.type.name !== 'mermaid' && node.type.name !== 'plantuml') continue;
     return { start: $from.start(depth), text: node.textContent };
   }
   return null;
@@ -115,7 +115,7 @@ export function handleSourceKey(view: EditorView, event: KeyboardEvent): boolean
   // bare event carrying `isComposing` and PM unaware, PM's Enter still splits
   // the block, so the two flags really do have to be checked together.
   if (event.isComposing || view.composing) return false;
-  const block = mermaidBlockAt(view);
+  const block = diagramBlockAt(view);
   if (!block) return false;
 
   if (event.key === 'Enter' && !event.shiftKey) {

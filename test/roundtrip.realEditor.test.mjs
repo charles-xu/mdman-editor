@@ -36,6 +36,7 @@ const documents = {
     '# 1 范围\n\n本文档规定了示例服务的功能规范。\n\n- 适用对象：研发、测试\n- 版本：v0.6\n\n## 1.1 术语\n\n| 术语 | 定义 |\n|------|------|\n| API | 应用程序接口 |\n| CLI | 命令行接口 |\n',
   '有序列表与引用': '## 目标\n\n1. 支持 AES\n2. 支持配置轮换\n\n> 说明：这是一个引用块\n',
   '代码块与 mermaid': '```js\nconst a = 1;\n```\n\n```mermaid\ngraph LR\n  A --> B\n```\n',
+  '代码块与 plantuml': '```plantuml\n@startuml\nAlice -> Bob : 你好\n@enduml\n```\n',
   '任务列表与行内格式': '- [ ] 未完成\n- [x] 已完成\n\n**粗体** 和 *斜体* 以及 `行内代码`\n',
   '数学': '行内公式 $E = mc^2$ 结束。\n\n$$\n\\begin{align} a &= b \\\\ c &= d \\end{align}\n$$\n',
   'front matter 之外的正文': '---\ntitle: PRD\n---\n\n# 标题\n\n正文段落。\n',

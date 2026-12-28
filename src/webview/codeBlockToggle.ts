@@ -194,7 +194,7 @@ export function toggleCodeBlockSelection(editor: Editor): boolean {
       // 原样保留。mermaid 尤其不能碰——它序列化出来就是 ```mermaid 围栏，塞进代码块
       // 会写成嵌套围栏，而代码块的围栏也是三反引号，解析时第一个内层围栏就被当成结束，
       // 文档越切越乱（实测 ` ```mermaid ` 会一层层套上去）。
-      if (entry.node.type.name === 'codeBlock' || entry.node.type.name === 'mermaid') return entry.node;
+      if (entry.node.type.name === 'codeBlock' || entry.node.type.name === 'mermaid' || entry.node.type.name === 'plantuml') return entry.node;
 
       const end = entry.pos + entry.node.nodeSize;
       // 富文本里 `**加粗**` 是「粗体」这个标记、文字只有 `加粗`；只搬文字的话那两个

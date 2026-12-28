@@ -408,7 +408,7 @@ body {
 }
 
 /* Mermaid -------------------------------------------------------------- */
-.mle-mermaid-wrap {
+.mle-diagram-wrap {
   margin: 1em 0;
   border: 1px solid var(--vscode-widget-border, transparent);
   border-radius: 6px;
@@ -417,7 +417,7 @@ body {
 
 /* 整块选中：单击图/公式即为整块选区，按 Delete 连围栏一起删。
    没有这层描边，用户看不出「现在是整块被选中，删会删整块」。 */
-.mle-content .mle-mermaid-wrap.ProseMirror-selectednode,
+.mle-content .mle-diagram-wrap.ProseMirror-selectednode,
 .mle-content .tiptap-mathematics-render.ProseMirror-selectednode {
   outline: 2px solid var(--vscode-focusBorder, #007acc);
   outline-offset: 2px;
@@ -425,19 +425,19 @@ body {
   background: var(--vscode-editor-selectionBackground, rgba(0, 120, 212, 0.12));
 }
 
-.mle-mermaid-preview {
+.mle-diagram-preview {
   padding: 0.8em;
   overflow-x: auto;
   text-align: center;
   background: var(--vscode-editor-background);
 }
 
-.mle-mermaid-preview svg {
+.mle-diagram-preview svg {
   max-width: 100%;
   height: auto;
 }
 
-.mle-mermaid-preview.is-error {
+.mle-diagram-preview.is-error {
   color: var(--vscode-errorForeground, #f48771);
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 0.85em;
@@ -446,13 +446,13 @@ body {
 }
 
 /* 首次加载 mermaid chunk 时的占位：「Mermaid 渲染中…」的弱化样式。 */
-.mle-mermaid-preview.is-loading {
+.mle-diagram-preview.is-loading {
   color: var(--vscode-descriptionForeground, #9d9d9a);
   font-size: 0.9em;
   padding: 1.2em 0.8em;
 }
 
-.mle-mermaid-source {
+.mle-diagram-source {
   margin: 0;
   border-top: 1px dashed var(--vscode-widget-border, #444);
   border-radius: 0;
@@ -479,7 +479,7 @@ body {
  * 左边，变成「工具条 | 行号 | 源码」并排；网格让工具条 `grid-column: 1 / -1`
  * 独占一行，行号与源码才是下面那一行的两栏。
  */
-.mle-mermaid-source {
+.mle-diagram-source {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -487,7 +487,7 @@ body {
 }
 
 /* 工具条横跨两栏，独占网格的第一行。 */
-.mle-mermaid-source > .mle-source-bar {
+.mle-diagram-source > .mle-source-bar {
   grid-column: 1 / -1;
 }
 
@@ -503,7 +503,7 @@ body {
   pointer-events: none;
   /*
    * 字号必须与 `code` 一致。`.mle-content pre code` 是 `0.9em`，而它嵌在
-   * `.mle-mermaid-source` 的 `0.85em` 里，所以 `code` 实际是 0.85×0.9 em；
+   * `.mle-diagram-source` 的 `0.85em` 里，所以 `code` 实际是 0.85×0.9 em；
    * 行号列不是 `code` 的子元素，不会自动继承这一层乘法。实测不一致时每行累积
    * 约 2px 偏差（5 行就差 9px），第 N 个数字会对到第 N+1 行上。
    */
@@ -513,7 +513,7 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.mle-mermaid-source code {
+.mle-diagram-source code {
   min-width: 0;
   /*
    * 源码**不折行**，超宽就横向滚动。
@@ -553,7 +553,7 @@ body {
 
 /*
  * 块公式的源码面板，与 mermaid 的源码区是同一套交互：双击展开、Esc / 完成 收起、
- * 面板里有删除。所以这里的样式也向 `.mle-mermaid-wrap` 看齐（同一个边框语义、
+ * 面板里有删除。所以这里的样式也向 `.mle-diagram-wrap` 看齐（同一个边框语义、
  * 同一条虚线分隔、同一个 `.mle-source-bar`）。
  */
 .mle-content .tiptap-mathematics-render[data-type='block-math'].is-editing {
@@ -917,7 +917,7 @@ body {
 /* Mermaid：默认只显示图，双击才展开源码 --------------------------------- */
 /* contentDOM 必须一直留在 DOM 里（ProseMirror 靠它渲染内容），
    所以用 display:none 切换，不能移除节点。 */
-.mle-mermaid-wrap.is-preview .mle-mermaid-source {
+.mle-diagram-wrap.is-preview .mle-diagram-source {
   display: none;
 }
 
@@ -935,7 +935,7 @@ body {
  *
  * `.is-editing` 的优先级更高（源码本来就是展开的），两者不冲突。
  */
-.mle-mermaid-wrap.is-preview:has(.mle-mermaid-source .mle-find-hit) .mle-mermaid-source {
+.mle-diagram-wrap.is-preview:has(.mle-diagram-source .mle-find-hit) .mle-diagram-source {
   /* 必须是 `grid` 而不是 `block`：行号与源码是两栏，退回 `block` 会让行号
      变成一整段堆在源码上方。与基础规则的 `display` 保持一致，查找开始/结束时
      只是显隐变化，不影响内部布局。 */
@@ -945,12 +945,12 @@ body {
 /* 同理：图里也画出命中标记，让用户一眼看到「在这张图里」。
    预览 SVG 是渲染结果，文本与源码未必一一对应，所以不在这里做行内高亮，
    只给整块一个「这里有命中」的边框。 */
-.mle-mermaid-wrap.is-preview:has(.mle-mermaid-source .mle-find-hit) .mle-mermaid-preview {
+.mle-diagram-wrap.is-preview:has(.mle-diagram-source .mle-find-hit) .mle-diagram-preview {
   outline: 2px solid var(--vscode-editor-findMatchForeground, rgba(234, 92, 0, 0.9));
   outline-offset: 2px;
 }
 
-.mle-mermaid-wrap.is-preview .mle-mermaid-preview {
+.mle-diagram-wrap.is-preview .mle-diagram-preview {
   cursor: zoom-in;
 }
 
@@ -1081,11 +1081,11 @@ body {
   border-radius: 0 5px 5px 0;
 }
 
-.mle-mermaid-wrap.is-editing {
+.mle-diagram-wrap.is-editing {
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
-.mle-mermaid-wrap.is-editing .mle-mermaid-preview {
+.mle-diagram-wrap.is-editing .mle-diagram-preview {
   /* Editing mode shows the source below; clicking the preview still opens the
      viewer, so the magnifier stays - `zoom-out` would promise a close action
      that does not exist. */

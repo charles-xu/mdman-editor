@@ -20,7 +20,7 @@
 import { Plugin } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 
-export type SourceEditKind = 'mermaid' | 'math';
+export type SourceEditKind = 'mermaid' | 'plantuml' | 'math';
 
 /**
  * Why a panel is being opened.

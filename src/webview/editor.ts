@@ -18,9 +18,11 @@ import { TaskList, TaskItem } from '@tiptap/extension-list';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 
 import { Mermaid, configureMermaid } from './extensions/mermaid';
+import { Plantuml } from './extensions/plantuml';
 // 测试要断言「几张图正开着源码编辑」——那个计数在 mermaid 模块里，而测试只 import
 // 这个入口（`dist/test/realEditor.js`）。从这里转出去，测试就不必再单独打一个 bundle。
 export { editingMermaidCount } from './extensions/mermaid';
+export { editingPlantumlCount } from './extensions/plantuml';
 import { LiveImage, ParagraphKeepingImages } from './extensions/image';
 import { PreservedHtml } from './extensions/preservedHtml';
 import { PageBreak } from './extensions/pageBreak';
@@ -98,7 +100,8 @@ export interface EditorCallbacks {
 export function buildExtensions(
   settings: EditorSettings,
   mermaidNode: unknown = Mermaid,
-  callbacks: EditorCallbacks = { onDocumentChanged: () => {}, onLinkClick: () => {} }
+  callbacks: EditorCallbacks = { onDocumentChanged: () => {}, onLinkClick: () => {} },
+  plantumlNode: unknown = Plantuml
 ): NonNullable<EditorOptions['extensions']> {
   return [
     StarterKit.configure({
@@ -144,6 +147,11 @@ export function buildExtensions(
       look: settings.mermaidLook,
       debounce: 250,
       onRenderError: (source, message) => callbacks.onRenderError?.('mermaid', source, message),
+      onBeforeDelete: () => callbacks.onBeforeBlockDelete?.(),
+    }),
+    (plantumlNode as typeof Plantuml).configure({
+      debounce: 250,
+      onRenderError: (source, message) => callbacks.onRenderError?.('plantuml', source, message),
       onBeforeDelete: () => callbacks.onBeforeBlockDelete?.(),
     }),
     // Raw HTML blocks keep their own source text, so `<video>`, `<details>`,

@@ -137,14 +137,15 @@ export function runLint(editor: Editor): LintIssue[] {
       return true;
     });
 
-    if (node.type.name === 'mermaid') {
+    if (node.type.name === 'mermaid' || node.type.name === 'plantuml') {
       const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
-      const error = dom?.querySelector('.mle-mermaid-preview.is-error')?.textContent?.trim() ?? '';
+      const error = dom?.querySelector('.mle-diagram-preview.is-error')?.textContent?.trim() ?? '';
       if (error) {
+        const label = node.type.name === 'mermaid' ? 'Mermaid' : 'PlantUML';
         issues.push({
-          id: `mermaid-error-${pos}`,
+          id: `${node.type.name}-error-${pos}`,
           severity: 'error',
-          message: `Mermaid 渲染失败：${error.replace(/\s+/g, ' ').slice(0, 80)}`,
+          message: `${label} 渲染失败：${error.replace(/\s+/g, ' ').slice(0, 80)}`,
           pos,
         });
       }
@@ -189,7 +190,7 @@ function lintFigureStructure(doc: PMNode): LintIssue[] {
       const text = node.textContent.trim();
       if (kind === 'figure') {
         const prev = children[i - 1]?.node;
-        if (!prev || (prev.type.name !== 'mermaid' && !isStandaloneImageBlock(prev))) {
+        if (!prev || ((prev.type.name !== 'mermaid' && prev.type.name !== 'plantuml') && !isStandaloneImageBlock(prev))) {
           issues.push({
             id: `caption-place-${pos}`,
             severity: 'warning',

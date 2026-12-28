@@ -59,6 +59,8 @@ export function extractFigures(text: string): FigureEntry[] {
       const marker = fence[1][0];
       const length = fence[1].length;
       const lang = (fence[2] ?? '').toLowerCase();
+      const isMermaid = lang === 'mermaid';
+      const isPlantuml = lang === 'plantuml' || lang === 'puml';
       const start = i;
       const body: string[] = [];
       i += 1;
@@ -67,10 +69,13 @@ export function extractFigures(text: string): FigureEntry[] {
         if (trimmed.startsWith(marker.repeat(length)) && trimmed.replace(new RegExp(`^${marker === '`' ? '`' : '~'}+`), '').trim() === '') {
           break;
         }
-        if (lang === 'mermaid' && body.length === 0 && trimmed.length > 0) body.push(trimmed);
+        if ((isMermaid || isPlantuml) && body.length === 0 && trimmed.length > 0) {
+          const directive = isPlantuml && (/^@(?:start|end)uml$/i.test(trimmed) || trimmed.startsWith("'") || /^!theme\b/i.test(trimmed));
+          if (!directive) body.push(trimmed);
+        }
         i += 1;
       }
-      if (lang === 'mermaid') {
+      if (isMermaid || isPlantuml) {
         figures += 1;
         const caption = captionAfter(lines, i + 1, '图');
         entries.push({
@@ -78,7 +83,7 @@ export function extractFigures(text: string): FigureEntry[] {
           index: figures,
           line: start,
           ...(caption ? { caption } : {}),
-          detail: (caption ?? body[0] ?? 'mermaid').slice(0, 48),
+          detail: (caption ?? body[0] ?? (isPlantuml ? 'plantuml' : 'mermaid')).slice(0, 48),
         });
       }
       i += 1;

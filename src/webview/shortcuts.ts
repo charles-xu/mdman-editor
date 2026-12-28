@@ -21,6 +21,7 @@ import { blockRange, sentenceRange, wordRange, covers, type Range } from './sele
 import { CellSelection, moveTableColumn, selectedRect } from '@tiptap/pm/tables';
 import { toggleCodeBlockSelection } from './codeBlockToggle';
 import { insertMermaid } from './extensions/mermaid';
+import { insertPlantuml } from './extensions/plantuml';
 
 export interface HostBridge {
   /** Open the anchored link-address prompt at the caret (drawn by the webview). */
@@ -612,6 +613,12 @@ export const SHORTCUT_BINDINGS: Binding[] = [
     run: ({ editor }) => insertMermaid(editor),
   },
   {
+    keys: 'Mod+Shift+U',
+    label: 'PlantUML',
+    shortcut: 'Ctrl+Shift+U',
+    run: ({ editor }) => insertPlantuml(editor),
+  },
+  {
     keys: 'Mod+Shift+K',
     label: '代码块',
     shortcut: 'Ctrl+Shift+K',
@@ -802,6 +809,7 @@ const SHORTCUT_IDS: Record<string, string> = {
   'Alt+ArrowRight': 'moveColumnRight',
   'Mod+Shift+N': 'blockMath',
   'Mod+Shift+M': 'mermaid',
+  'Mod+Shift+U': 'plantuml',
   'Mod+Shift+K': 'codeBlock',
   'Mod+Shift+Q': 'blockquote',
   'Mod+Shift+[': 'orderedList',

@@ -211,7 +211,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "markdownDescription": "自定义编辑区快捷键（动作 ID → 组合键，如 `\"bulletList\": \"Ctrl+Alt+B\"`；也接受 `Mod+Alt+B`；留空字符串 = 禁用该快捷键）。未列出的动作使用默认键位；与本插件其他动作重复、或与系统 / 浏览器 / 编辑器默认快捷键（复制、粘贴、撤销、查找、替换、保存等）冲突的项会被忽略并保留默认。动作 ID：`bold`、`italic`、`underline`、`strike`、`inlineCode`、`link`、`insertImage`、`clearFormat`、`heading1`、`heading2`、`heading3`、`heading4`、`heading5`、`heading6`、`paragraph`、`promoteHeading`、`demoteHeading`、`insertTable`、`tableAddRow`、`tableDeleteRow`、`moveColumnLeft`、`moveColumnRight`、`moveBlockUp`、`moveBlockDown`、`blockMath`、`mermaid`、`codeBlock`、`blockquote`、`bulletList`、`orderedList`、`taskList`、`indent`、`outdent`、`selectWord`、`selectSentence`、`selectScope`、`selectBlock`、`docStart`、`docEnd`、`docStartAlt`、`docEndAlt`、`sourceMode`、`focusMode`、`typewriterMode`、`toggleToolbar`、`sidebar`、`readOnly`。也可以在编辑器正文右键 →「快捷键设置…」里直接按键修改。"
+          "markdownDescription": "自定义编辑区快捷键（动作 ID → 组合键，如 `\"bulletList\": \"Ctrl+Alt+B\"`；也接受 `Mod+Alt+B`；留空字符串 = 禁用该快捷键）。未列出的动作使用默认键位；与本插件其他动作重复、或与系统 / 浏览器 / 编辑器默认快捷键（复制、粘贴、撤销、查找、替换、保存等）冲突的项会被忽略并保留默认。动作 ID：`bold`、`italic`、`underline`、`strike`、`inlineCode`、`link`、`insertImage`、`clearFormat`、`heading1`、`heading2`、`heading3`、`heading4`、`heading5`、`heading6`、`paragraph`、`promoteHeading`、`demoteHeading`、`insertTable`、`tableAddRow`、`tableDeleteRow`、`moveColumnLeft`、`moveColumnRight`、`moveBlockUp`、`moveBlockDown`、`blockMath`、`mermaid`、`plantuml`、`codeBlock`、`blockquote`、`bulletList`、`orderedList`、`taskList`、`indent`、`outdent`、`selectWord`、`selectSentence`、`selectScope`、`selectBlock`、`docStart`、`docEnd`、`docStartAlt`、`docEndAlt`、`sourceMode`、`focusMode`、`typewriterMode`、`toggleToolbar`、`sidebar`、`readOnly`。也可以在编辑器正文右键 →「快捷键设置…」里直接按键修改。"
         },
         "mdman.blankLines": {
           "type": "string",
@@ -446,6 +446,7 @@
     "probe:diagram-toolbar": "node scripts/probe/diagram-toolbar.mjs"
   },
   "dependencies": {
+    "@plantuml/core": "1.2026.10",
     "@tiptap/core": "3.35.0",
     "@tiptap/extension-code-block-lowlight": "3.35.0",
     "@tiptap/extension-image": "3.35.0",
@@ -480,7 +481,7 @@
     },
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "富文本视图会执行 Mermaid 与 KaTeX 渲染，并要求工作区内的图片读取权限。"
+      "description": "富文本视图会执行 Mermaid、PlantUML 与 KaTeX 渲染，并要求工作区内的图片读取权限。"
     }
   },
   "extensionKind": [

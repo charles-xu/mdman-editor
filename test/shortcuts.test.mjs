@@ -516,8 +516,8 @@ test('自定义快捷键（mdman.shortcuts）：覆盖默认、禁用、拒绝�
   // 主工具栏提示用的文本跟着自定义键位走（公式块 / 隐藏工具栏等）
   const math = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Shift+N');
   const hide = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Alt+H');
-  configureShortcuts({ blockMath: 'Ctrl+Shift+U', toggleToolbar: 'Ctrl+Alt+J' });
-  assert.equal(shortcutLabelFor(math), 'Ctrl+Shift+U');
+  configureShortcuts({ blockMath: 'Ctrl+Alt+U', toggleToolbar: 'Ctrl+Alt+J' });
+  assert.equal(shortcutLabelFor(math), 'Ctrl+Alt+U');
   assert.equal(shortcutLabelFor(hide), 'Ctrl+Alt+J');
 
   // 规范化：接受 Ctrl / Mod / 箭头符号

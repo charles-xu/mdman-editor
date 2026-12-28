@@ -61,6 +61,13 @@ test('SVG：正常 mermaid 图不会被破坏', () => {
   }
 });
 
+test('SVG：重复属性（PlantUML 输出）不会让净化失败关闭', () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+  const out = sanitizeSvg(svg);
+  assert.ok(out.includes('rect'), '重复属性不应导致整张图被丢弃');
+  assert.equal((out.match(/xmlns=/g) || []).length, 1, `重复属性应只剩一份: ${out}`);
+});
+
 test('文件名：路径分隔符不能逃出目标目录', () => {
   assert.ok(!sanitizeName('../../evil.sh').includes('..'), '`..` 未被清理');
   assert.ok(!sanitizeName('../../evil.sh').includes('/'), '分隔符残留');

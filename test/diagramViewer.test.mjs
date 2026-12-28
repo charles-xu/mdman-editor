@@ -196,12 +196,12 @@ test('再次打开会先关闭上一个，不会叠两层', () => {
   assert.equal(document.querySelectorAll('.mle-diagram-viewer').length, 1, '查看层叠了两层');
   cleanup();
 });
-test('mermaid 源码里：单击延迟开、双击取消（不能互相抢）', async () => {
+test('图表 NodeView 源码里：单击延迟开、双击取消（不能互相抢）', async () => {
   // 回归：查看层是全屏遮罩。单击第一下就打开它，第二下会落在遮罩上，
   // `dblclick` 永远到不了 NodeView —— 表现为「双击出不来源码编辑」。
   // 修法是延迟打开，双击时取消。
   const source = await import('node:fs').then(fs =>
-    fs.readFileSync(new URL('../src/webview/extensions/mermaid.ts', import.meta.url), 'utf8')
+    fs.readFileSync(new URL('../src/webview/extensions/diagramNodeView.ts', import.meta.url), 'utf8')
   );
   assert.match(source, /DOUBLE_CLICK_WINDOW_MS/, '缺少延迟打开的双击窗口');
   assert.match(source, /openTimer/, '缺少待开定时器');

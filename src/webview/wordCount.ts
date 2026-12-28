@@ -15,7 +15,7 @@ import type { DocumentCounts } from '../shared/textStats';
 import { countCharacters, countLines, countWords } from '../shared/textStats';
 
 /** Nodes whose text content is source code / markup, not prose. */
-const SKIPPED_NODES = new Set(['mermaid', 'preservedHtml', 'toc']);
+const SKIPPED_NODES = new Set(['mermaid', 'plantuml', 'preservedHtml', 'toc']);
 
 /**
  * Reader-visible text between `from` and `to` (ProseMirror positions).

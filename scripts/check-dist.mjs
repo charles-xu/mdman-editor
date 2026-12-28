@@ -17,7 +17,9 @@ const DIST = path.join(ROOT, 'dist');
 
 // 按 0.9.6 瘦身后实测（135 个文件 / 10.47MB）留约 15% 余量。超了要么瘦身，要么在
 // 这里写清楚为什么加预算——别默默调大。
-const BUDGET = { files: 150, bytes: 12 * 1024 * 1024 };
+// PlantUML 引擎（@plantuml/core 的 JS 构建 + 内置主题，按需加载的独立 chunk）
+// 约 3.1MB，预算相应定为 15MB。
+const BUDGET = { files: 150, bytes: 15 * 1024 * 1024 };
 
 // 已知且接受的重复：都在 mermaid 的传递依赖里，两代版本 API 不兼容，强压成一个会坏。
 // 只允许这里登记过的名字重复；新冒出来的重复（比如哪天 katex 又分叉）直接失败。

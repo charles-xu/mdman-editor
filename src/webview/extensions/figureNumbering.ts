@@ -37,11 +37,16 @@ export function isStandaloneImageBlock(node: PMNode): boolean {
 }
 
 function blockDetail(node: PMNode): string {
-  if (node.type.name === 'mermaid') {
-    return node.textContent
+  if (node.type.name === 'mermaid' || node.type.name === 'plantuml') {
+    const lines = node.textContent
       .split('\n')
       .map(line => line.trim())
-      .find(Boolean) ?? 'mermaid';
+      .filter(Boolean);
+    if (node.type.name === 'plantuml') {
+      const statement = lines.find(line => !/^@(?:start|end)uml$/i.test(line) && !line.startsWith("'") && !/^!theme\b/i.test(line));
+      return statement ?? 'plantuml';
+    }
+    return lines[0] ?? 'mermaid';
   }
   let alt = '';
   node.descendants(child => {
@@ -63,7 +68,7 @@ export function collectDocFigures(doc: PMNode): DocFigureEntry[] {
   let tables = 0;
   for (let i = 0; i < children.length; i += 1) {
     const { node, pos } = children[i];
-    if (node.type.name === 'mermaid' || isStandaloneImageBlock(node)) {
+    if (node.type.name === 'mermaid' || node.type.name === 'plantuml' || isStandaloneImageBlock(node)) {
       figures += 1;
       let detail = blockDetail(node);
       let caption: string | undefined;
@@ -381,7 +386,7 @@ function captionParagraphAt(state: EditorState): { from: number; to: number; kin
   if (kind === 'figure') {
     if (index === 0) return null;
     const prev = state.doc.child(index - 1);
-    if (prev.type.name !== 'mermaid' && !isStandaloneImageBlock(prev)) return null;
+    if (prev.type.name !== 'mermaid' && prev.type.name !== 'plantuml' && !isStandaloneImageBlock(prev)) return null;
   } else {
     const next = index + 1 < state.doc.childCount ? state.doc.child(index + 1) : null;
     if (!next || next.type.name !== 'table') return null;

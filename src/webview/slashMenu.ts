@@ -16,6 +16,7 @@ import type { Editor } from '@tiptap/core';
 import { Plugin as PMPlugin } from '@tiptap/pm/state';
 import { toggleCodeBlockSelection } from './codeBlockToggle';
 import { insertMermaid } from './extensions/mermaid';
+import { insertPlantuml } from './extensions/plantuml';
 import { openFigureRefPicker } from './figureRefPicker';
 
 export type SlashGroup = '块' | '列表' | '行内' | '图表' | '插入';
@@ -150,6 +151,14 @@ export const SLASH_ITEMS: SlashItem[] = [
     keywords: ['mermaid', 'diagram', 'flow', 'tu'],
     hint: '```mermaid',
     run: editor => { insertMermaid(editor); },
+  },
+  {
+    id: 'plantuml',
+    label: 'PlantUML 图',
+    group: '图表',
+    keywords: ['plantuml', 'puml', 'uml', 'diagram', 'tu'],
+    hint: '```plantuml',
+    run: editor => { insertPlantuml(editor); },
   },
   {
     id: 'image',

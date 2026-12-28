@@ -993,7 +993,7 @@ function buildToolbarGroups(): ToolbarGroup[] {
       buttons: [
         ...tbList(['Mod+K', 'Mod+Shift+I', 'Mod+T', 'Mod+Shift+K']),
         tbFormula(),
-        ...tbList(['Mod+Shift+M']),
+        ...tbList(['Mod+Shift+M', 'Mod+Shift+U']),
         tbPageBreak(),
       ],
     },
@@ -1019,6 +1019,7 @@ const ACTIVE_BY_BINDING: Record<string, () => boolean> = {
   'Mod+T': () => editor?.isActive('table') ?? false,
   'Mod+Shift+K': () => editor?.isActive('codeBlock') ?? false,
   'Mod+Shift+M': () => editor?.isActive('mermaid') ?? false,
+  'Mod+Shift+U': () => editor?.isActive('plantuml') ?? false,
   'Mod+K': () => editor?.isActive('link') ?? false,
   'Mod+Shift+I': () => false, // 图片插入无激活态
 };
@@ -1320,7 +1321,7 @@ function sendExportDialog(action: ExportDialogAction): void {
  * `deleteSelection()`: without moving the selection first, "删除图表" would
  * delete whatever was selected before the right-click - a table row, say.
  */
-function blockNodeAt(x: number, y: number): { kind: 'mermaid' | 'blockMath' } | null {
+function blockNodeAt(x: number, y: number): { kind: 'mermaid' | 'plantuml' | 'blockMath' } | null {
   if (!editor) return null;
   let pos: number | undefined;
   try {
@@ -1333,10 +1334,10 @@ function blockNodeAt(x: number, y: number): { kind: 'mermaid' | 'blockMath' } | 
   const $pos = doc.resolve(pos);
   for (let depth = $pos.depth; depth >= 0; depth -= 1) {
     const node = $pos.node(depth);
-    if (node.type.name !== 'mermaid' && node.type.name !== 'blockMath') continue;
+    if (node.type.name !== 'mermaid' && node.type.name !== 'plantuml' && node.type.name !== 'blockMath') continue;
     const start = $pos.before(depth);
     editor.commands.setNodeSelection(start);
-    return { kind: node.type.name === 'mermaid' ? 'mermaid' : 'blockMath' };
+    return { kind: node.type.name as 'mermaid' | 'plantuml' | 'blockMath' };
   }
   return null;
 }
@@ -1378,7 +1379,7 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
   if (!readOnly && block) {
     items.push({
       id: `delete-${block.kind}`,
-      label: `删除${block.kind === 'mermaid' ? '图表' : '公式'}`,
+      label: `删除${block.kind === 'blockMath' ? '公式' : '图表'}`,
       hint: 'Del',
       danger: true,
       run: () => {

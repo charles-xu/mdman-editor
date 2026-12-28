@@ -33,6 +33,30 @@ function isUnsafeUrl(value: string): boolean {
 }
 
 /**
+ * Remove repeated attributes from opening tags before XML parsing.
+ *
+ * PlantUML (1.2026.10) emits `<svg xmlns="..." xmlns="...">` with the same
+ * attribute twice. XML parsers reject duplicate attributes outright, which
+ * would make `sanitizeSvg` fail closed and leave the preview empty. Keeping
+ * the first occurrence of each attribute is enough to make the markup valid.
+ */
+export function dedupeTagAttributes(markup: string): string {
+  return markup.replace(/<([A-Za-z_][\w:.-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))+)(\s*\/?)>/g, (_whole, name: string, attrs: string, tail: string) => {
+    const seen = new Set<string>();
+    let kept = '';
+    const attrRe = /\s+([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*')/g;
+    let match: RegExpExecArray | null;
+    while ((match = attrRe.exec(attrs)) !== null) {
+      const key = match[1].toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      kept += ` ${match[1]}=${match[2]}`;
+    }
+    return `<${name}${kept}${tail}>`;
+  });
+}
+
+/**
  * Strip executable content from an SVG string. Returns the cleaned markup.
  *
  * Parsing is done with `DOMParser` in `image/svg+xml`, which builds an inert
@@ -47,7 +71,7 @@ function isUnsafeUrl(value: string): boolean {
 export function sanitizeSvg(markup: string): string {
   let doc: Document;
   try {
-    doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
+    doc = new DOMParser().parseFromString(dedupeTagAttributes(markup), 'image/svg+xml');
   } catch {
     return '';
   }

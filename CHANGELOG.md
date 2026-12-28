@@ -7,7 +7,7 @@
 这条不是口号，`npm test` 与真机集成测试会量给你看。
 
 状态：源文件安全、交互层、拼写检查、DOCX 导出、查找替换均已完成。
-798 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
+836 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
 
 本文只保留「为什么这么做」和结论。逐文件的改动清单看 git 历史，逐条实现细节看代码注释。
 
@@ -18,7 +18,7 @@
 ```bash
 npm install
 npm run build          # dist/extension.js + dist/webview.js + dist/webview.css
-npm test               # 798 个测试 + 宿主 smoke，约 45 秒
+npm test               # 836 个测试 + 宿主 smoke，约 45 秒
 ```
 
 在本目录按 `F5`（`.vscode/launch.json` 已配好）。或：
@@ -2115,3 +2115,14 @@ PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退�
 - **图表引用**：新增 `{{图:标题}}` / `{{表:标题}}` 引用（Markdown 原样保存，编辑区显示可点击的「图 N / 表 N」芯片，点击跳转高亮，编号随图表自动重排）；输入 `{{`（自动去掉自动配对留下的 `}`）、`/` 菜单「引用图表」或右键「插入图表引用…」打开选择器按编号/标题筛选插入；导出 Word 解析为「图 N / 表 N」；文档体检检查重复标题、断引用与标题位置错误。
 - **文档属性面板**：工具栏「属性」/ 右键「文档属性…」表单编辑 front matter 的 `title` / `author` / `version` / `status` / `reviewer`，保留其他字段与注释；无 front matter 时保存自动创建；导出 Word 沿用 title/author/version 元数据。
 - **测试**：补充外部更新块级 diff/位置保持、章节折叠、图表提取、表格 CSV、文档体检、只读快捷键、图表编号/图目录与 Word 编号、front matter 表单测试。
+
+### PlantUML 图与图表 NodeView 抽取（2026-12-28）
+
+- **PlantUML 图**：```` ```plantuml ```` / ```` ```puml ```` 围栏用打包的 `@plantuml/core`（TeaVM 构建的 PlantUML 引擎，无需本机 Java / Graphviz / 联网）在编辑区渲染；引擎是独立 chunk，按需加载，文档里没有 PlantUML 块时不加载。手势与 Mermaid 共用一套：单击放大查看（同一条工具条：编辑 / 复制 / 删除 / 退出）、双击就地展开源码、`Esc` 或「完成」收起、渲染失败自动展开源码并显示错误；图表编号与图目录、侧栏图表索引、文档体检、字数统计（不计源码）与 `/` 菜单「PlantUML 图」（关键字 plantuml / puml）同步接入。
+- **快捷键**：`Ctrl+Shift+U` 插入带示例内容的 PlantUML 图块（动作 ID `plantuml`）；README 快捷键表与动作 ID 列表、`package.json` 的 `mdman.shortcuts` 描述同步。
+- **图表节点共用 NodeView**：Mermaid 的 NodeView 逻辑（防抖渲染、单击延迟开、双击取消待开、查看层、源码编辑、删除）抽到 `src/webview/extensions/diagramNodeView.ts`，`mermaid.ts` 与 `plantuml.ts` 共用；`mermaid.ts` 只留 Mermaid 的加载、配置与节点定义。
+- **SVG 净化**：`svgSanitize` 解析前先去掉重复属性（`dedupeTagAttributes`）：PlantUML 输出的 `<svg>` 会把 `xmlns` 写两遍，XML 解析器直接报错、净化「失败关闭」成空串，预览就成了空白。
+- **构建**：`scripts/check-dist.mjs` 体积预算 12MB → 15MB（PlantUML 引擎 chunk 约 3.1MB）；`package.json` 的 `untrustedWorkspaces` 描述补上 PlantUML。
+- **测试**：新增 `test/plantuml.test.mjs`（围栏解析 / `puml` 别名 / 普通代码围栏不误判 / `Ctrl+Shift+U` 插入 / 绑定与动作 ID / 斜杠菜单项 / 图表索引摘要跳过 `@startuml` 与注释），`security.test.mjs` 补重复属性净化用例，`roundtrip.realEditor.test.mjs` 补 PlantUML 文档；`diagramViewer.test.mjs` 的双击窗口断言改为指向抽取后的 `diagramNodeView.ts`；`shortcuts.test.mjs` 的自定义键用例改用不冲突的 `Ctrl+Alt+U`。
+- 验证：`npm run preflight` 全绿（836 测试 + 宿主 smoke + 类型 + 架构 + 隐私 + 卫生）。
+- 已知边界：导出 Word 时 PlantUML 围栏按代码块原样进入文档（docx 管线只渲染 Mermaid）；README §2 与 §5.6 已写明。
