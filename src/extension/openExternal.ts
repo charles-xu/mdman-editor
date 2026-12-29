@@ -1,13 +1,4 @@
-/**
- * 用系统默认程序打开本地文件。
- *
- * 刻意放在这里（无 `vscode` 依赖），这样 `node --test` 能直接钉住命令形状——
- * 「打开文件」这个 bug 两次都不是逻辑错，而是**命令形状**错。
- *
- * 为什么是 `rundll32 url.dll,FileProtocolHandler`：因为它是**真 exe**，
- * 路径作为独立 argv 交给 Node 自行加引号，中间没有任何 shell 解析这一跳。
- * 详见 `osOpenCommand` 的注释与 `test/openExternal.test.mjs` 的实测表。
- */
+/** 用系统默认程序打开本地文件。 */
 import { spawn } from 'node:child_process';
 import * as path from 'node:path';
 import { resolveOpenCommand } from './fileAssociation';
@@ -18,81 +9,43 @@ export interface OsOpener {
 }
 
 /**
- * 构造「用系统默认程序打开这个路径」的命令行。
+ * 按平台给出「用默认程序打开本地文件」的候选命令。
  *
- * ── 两次踩坑的完整记录（Windows 10 本机实测）─────────────────────────────
- *
- * 1) `vscode.env.openExternal(fileUri)` 对本地文件不可用。VS Code 主进程里
- *    `doOpenShellExternal` 是 **detach** 的，失败只以「An error occurred opening
- *    an external program」模态框出现，而且 `openExternal` **永远 resolve true**；
- *    交给 Electron shell 的又是百分号编码 URI。所以本地文件必须自己交给系统。
- *
- * 2) `cmd.exe /c start "" "<path>"` —— 看着对，**其实静默失败**，而且失败点不在
- *    `start`，在 Node→cmd 这一跳：Node 默认对 Windows 参数做转义，把 `"path"`
- *    变成 `\"path\"`；而 `cmd.exe` 的转义符是 `^`，**不认 `\"` 是引号**。于是
- *    cmd 把命令行拆错，`start` 根本没拿到路径。让 cmd 自己报命令行看得最清楚：
- *
- *        spawn('cmd.exe', ['/c','start','', '"C:\\...\\a.txt"'])
- *        %CMDCMDLINE% → cmd.exe /c start "" "\"C:\...\a.txt\""   ← cmd 不认的 \"
- *
- *    症状正是「没出错，也没打开，纯静默」：进程 spawn 成功、退出码没有信号，
- *    而 `openWithOs` 的判据只看 spawn 事件，于是连回退分支都不会走。
- *    `windowsVerbatimArguments: true` 也救不回来——那只是让 `\"` 原样出现在
- *    命令行上，cmd 依旧不认。（两条都实测过：0/3 与 0/3。）
- *
- * ── 选定形状与实测判据 ─────────────────────────────────────────────────
- * 判据用「.txt 关联到 notepad，数 notepad 进程」，与自制关联脚本无关（自制关联
- * 会引入它自己的 cmd 解析，曾给出 1/3、2/3 的假信号）。对抗性文件名 2 次/个：
- *
- *   打开器                        纯路径  有 空格 & (1)   a,b（逗号无空格）  a#b%c
- *   explorer.exe <纯路径>          2/2     2/2             **0/2**            2/2
- *   rundll32 url.dll,… <纯路径>    2/2     2/2             2/2                2/2
- *   powershell Start-Process       2/2     2/2             2/2                2/2
- *   powershell Invoke-Item         2/2     2/2             2/2                2/2
- *
- * `explorer.exe <纯路径>` 曾被上一版当作「实测可行」的解，但它在**逗号后没有空格**
- * 的路径上 3/3 失败（`explorer.exe` 用逗号分隔多个参数，`a,b.txt` 被当成两项）。
- * 导出文件名里逗号很常见（「导出结果,终稿.docx」），所以不用它。
- *
- * PowerShell 那两条也可靠，但**必须 await 到进程 close**（`open` 包源码里专门写了
- * 这条：PowerShell 要几百毫秒才跑 Start-Process，非 detached 的子进程会被 libuv
- * 的 job object 随父进程一起杀掉），而本函数的判据只看 spawn 事件，会把还没跑到
- * Start-Process 的 PowerShell 误判成成功。rundll32 立刻交接、立刻退出，形状最省心。
- *
- * 真实交付物复验：`.docx`（关联 Word）三种打开器都能拉起 WINWORD。
+ * 每个候选都只接收**原始路径**作为独立 argv：不拼 shell 字符串、不做 URL
+ * 编码、不假设盘符或分隔符，路径在 Windows / Linux / macOS 上原样传递。
  */
-export function osOpenCommand(filePath: string, platform: string = process.platform): OsOpener {
+export function osOpenCommands(filePath: string, platform: string = process.platform): OsOpener[] {
   if (platform === 'win32') {
     // 真 exe + 纯路径 + 路径作为独立 argv：全程没有 cmd 解析，也没有百分号编码。
-    return { cmd: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', filePath] };
+    return [{ cmd: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', filePath] }];
   }
-  if (platform === 'darwin') return { cmd: 'open', args: [filePath] };
-  return { cmd: 'xdg-open', args: [filePath] };
+  if (platform === 'darwin') return [{ cmd: 'open', args: [filePath] }];
+  // Linux 桌面没有统一的 opener：xdg-open 是标准入口，gio 是 GNOME/GLib 的回退。
+  // WSL 里优先 wslview（直接交给 Windows 默认程序），没有它再试 Linux 侧入口。
+  const commands: OsOpener[] = [];
+  if (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) {
+    commands.push({ cmd: 'wslview', args: [filePath] });
+  }
+  commands.push(
+    { cmd: 'xdg-open', args: [filePath] },
+    { cmd: 'gio', args: ['open', filePath] },
+  );
+  return commands;
 }
 
-/**
- * 交给系统打开，返回是否成功「发出」了请求。
- *
- * 判据只看 `spawn` 事件，**不看退出码**：`explorer.exe` 成功交接也返回非 0
- * （实测 status=1），`rundll32` 有返回 0 也有返回非 0 的情况。这是这个 API 能
- * 给出的最强信号。
- *
- * ── Windows 上先试「按关联直接起程序」────────────────────────────────────
- *
- * 走 Shell 交接（`rundll32 url.dll,FileProtocolHandler`）实测要 **4.8 秒**才见到
- * Word 进程；按用户自己的关联直接起那个 exe 只要 **1.8~2.4 秒**。差的这 2~3 秒
- * 全在 Shell 链路上，不在我们的代码里。解析见 `fileAssociation.ts`。
- *
- * 它是**加速路径**，不是替代：解析不到（没关联、注册表读不到、形状不认识）或
- * spawn 失败，一律退回 `rundll32`——那条路一直有效，只是慢。
- *
- * 解析结果按扩展名缓存：同一会话里关联不会变，而一次解析要两三次 `reg.exe`
- * （异步约 63ms）。只缓存成功结果，解析不到的下次再试（用户可能刚装好关联的
- * 程序）。
- */
+/** 兼容调用方：取该平台的首选命令。 */
+export function osOpenCommand(filePath: string, platform: string = process.platform): OsOpener {
+  return osOpenCommands(filePath, platform)[0];
+}
+
+/** 交给系统打开，返回是否成功发出请求。 */
 const resolvedCache = new Map<string, OsOpener>();
 
-async function launchDetached(cmd: string, args: string[]): Promise<boolean> {
+async function launchDetached(
+  cmd: string,
+  args: string[],
+  verifyExit = false
+): Promise<boolean> {
   return new Promise<boolean>(resolve => {
     try {
       const child = spawn(cmd, args, {
@@ -102,10 +55,26 @@ async function launchDetached(cmd: string, args: string[]): Promise<boolean> {
         stdio: 'ignore',
         windowsHide: true,
       });
-      child.on('error', () => resolve(false));
+      let settled = false;
+      let timer: NodeJS.Timeout | undefined;
+      const finish = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        if (ok) child.unref();
+        resolve(ok);
+      };
+      child.on('error', () => finish(false));
       child.on('spawn', () => {
-        child.unref();
-        resolve(true);
+        if (!verifyExit) {
+          child.unref();
+          finish(true);
+          return;
+        }
+        // Linux 的 xdg-open 可能启动后很快以非 0 退出（没有可用浏览器）。
+        // 等一小会儿看它是否失败；仍在运行则视为已交接。
+        timer = setTimeout(() => finish(true), 1200);
+        child.on('exit', code => finish(code === 0));
       });
     } catch {
       resolve(false);
@@ -137,7 +106,7 @@ async function nativeOpenerFor(filePath: string): Promise<OsOpener | null> {
 const CACHED_TARGET = '\u0000__TARGET__';
 
 export async function openWithOs(filePath: string): Promise<boolean> {
-  // ① 加速路径：关联里那个程序。
+  // Windows 先试关联里的程序；其余平台没有注册表关联可查。
   let native: OsOpener | null = null;
   try {
     native = await nativeOpenerFor(filePath);
@@ -146,7 +115,9 @@ export async function openWithOs(filePath: string): Promise<boolean> {
   }
   if (native && (await launchDetached(native.cmd, native.args))) return true;
 
-  // ② 老路：Shell 交接。它一直有效，只是慢。
-  const { cmd, args } = osOpenCommand(filePath);
-  return launchDetached(cmd, args);
+  const verifyExit = process.platform !== 'win32';
+  for (const opener of osOpenCommands(filePath)) {
+    if (await launchDetached(opener.cmd, opener.args, verifyExit)) return true;
+  }
+  return false;
 }

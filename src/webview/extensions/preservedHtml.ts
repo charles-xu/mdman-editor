@@ -1,26 +1,4 @@
-/**
- * Raw HTML kept verbatim.
- *
- * Without this node, `<div align="center">`, `<video>`, `<details>` or an HTML
- * comment disappears the moment the document is re-serialized, because the
- * schema has no place for it. Storing the block's own source text as a
- * `code: true` block means:
- *   - parsing keeps every byte (no tag is interpreted);
- *   - serialization emits exactly what was stored;
- *   - the user can still edit the markup in place, as with HTML blocks in other
- *     Markdown editors.
- *
- * TOKEN NAME WARNING: the renderer parses with **marked**, whose block token is
- * `html`. markdown-it calls the same thing `html_block`. The host-side modules
- * (`lossGuard`, `blockStitch`) use markdown-it and therefore say `html_block`;
- * this file must say `html`. Getting it wrong silently routes HTML to the
- * default paragraph path and the tags disappear.
- *
- * CommonMark ends an HTML block at a blank line, so
- * `<div align="center">\n\ncontent\n\n</div>` legitimately arrives as three
- * tokens: two `html` blocks with a paragraph between them. Each is preserved
- * byte-for-byte, which is what the round-trip needs.
- */
+/** Raw HTML kept verbatim (video/details/div align/comments survive a save). */
 import { Node, mergeAttributes } from '@tiptap/core';
 
 export const PreservedHtml = Node.create({

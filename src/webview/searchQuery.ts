@@ -20,31 +20,7 @@ export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/**
- * Compile a query into a global regex, or null when it cannot be compiled.
- *
- * Returning null rather than throwing is the contract the panel relies on: a
- * half-typed regex is the NORMAL state while the user is typing one, and
- * putting a red banner up on every keystroke would make the field unusable.
- * The panel shows a quiet 「正则无效」 instead and keeps the previous
- * highlights.
- *
- * `wholeWord` wraps in `\b(?:…)\b`, which is the shape that also works when
- * the query contains alternation (`a|b`) - `\ba|b\b` would degenerate into
- * "starts with a OR ends with b", i.e. no whole-word matching at all.
- *
- * It only wraps when the query is made of ASCII word characters, because `\b`
- * is defined against `\w` = `[A-Za-z0-9_]`. For a Chinese query `\b范围\b`
- * can never match (there is no boundary between two CJK characters), so
- * toggling 全词 would silently report 无结果 on a perfectly good search. CJK
- * has no space-delimited words to begin with, so the honest behaviour is to
- * leave the query alone rather than to invent a boundary rule. In regex mode
- * the wrapping is always applied: the user is writing a pattern, and `\b` is
- * then their own choice to overrule with `(?<!…)`.
- *
- * The `u` flag is deliberately NOT set: a half-typed `\p{…}` under `u` throws,
- * and a throw here is exactly the state this function exists to make harmless.
- */
+/** Compile a query into a global regex, or null when it cannot be compiled. */
 export function compileQuery(query: string, flags: SearchFlags): RegExp | null {
   if (query.length === 0) return null;
   const source = flags.regex ? query : escapeRegExp(query);

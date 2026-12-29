@@ -1,25 +1,4 @@
-/**
- * Undo that returns to where the user was.
- *
- * `prosemirror-history` picks the post-undo selection with
- * `Selection.near(doc.resolve(changePos))`, where `changePos` is the END of the
- * changed range. For a whole-block delete that end sits just after the removed
- * node, and when the node was near the start of the document `near()` resolves
- * to position 1 - the very beginning. The undo command then calls
- * `scrollIntoView()` on that position, so the view jumps to the top of the file.
- *
- * Two things have to be restored, not one:
- *   - the SELECTION (where the caret is), and
- *   - the SCROLL POSITION of the editor's scroll container.
- *
- * Restoring only the selection was not enough: `scrollIntoView()` had already
- * run while undoing, moving the container, and re-dispatching a selection does
- * not scroll anything back. Measured on the user's report: the diagram came
- * back but the view sat at the top.
- *
- * Ordinary typing undo leaves both unset and keeps history's own (correct)
- * choice.
- */
+/** Undo that returns to where the user was (parked caret + scroll position). */
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 

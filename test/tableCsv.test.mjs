@@ -1,22 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { openTestEditor } from './fixtures/editor.mjs';
 const { tableNodeToCsv, tableCsvUnderCaret } = await import('../dist/test/tableCsv.js');
 
-function open(markdown) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const open = markdown => openTestEditor(markdown);
 
 test('表格转 CSV：逗号、引号与换行按 CSV 规则转义', () => {
   const editor = open('| 字段 | 说明 |\n| --- | --- |\n| id | 主键, 自增 |\n| note | 含 "引号" |\n');

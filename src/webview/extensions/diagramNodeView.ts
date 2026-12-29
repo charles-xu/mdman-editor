@@ -7,6 +7,7 @@
  * Keeping that in one place stops the two implementations from drifting apart.
  */
 import type { NodeViewRendererProps } from '@tiptap/core';
+import { el } from '../dom';
 import { showDiagramViewer, type ViewerOptions } from './diagramViewer';
 import { sanitizeSvg } from './svgSanitize';
 import {
@@ -61,18 +62,14 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
     message: 'NODEVIEW-CREATED',
   });
 
-  const dom = document.createElement('div');
-  dom.className = `${config.wrapClass} is-preview`;
-  const preview = document.createElement('div');
-  preview.className = config.previewClass;
+  const dom = el('div', `${config.wrapClass} is-preview`);
+  const preview = el('div', config.previewClass);
   preview.title = '单击放大 · 双击编辑源码';
 
-  const source = document.createElement('pre');
-  source.className = config.sourceClass;
-  const lines = document.createElement('div');
-  lines.className = 'mle-source-lines';
+  const source = el('pre', config.sourceClass);
+  const lines = el('div', 'mle-source-lines');
   lines.setAttribute('aria-hidden', 'true');
-  const code = document.createElement('code');
+  const code = el('code');
 
   let timer: number | undefined;
   let requestId = 0;

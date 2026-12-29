@@ -6,16 +6,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
 const { visibleText, computeStats } = await import('../dist/test/wordCount.js');
 const { replacePageBreaks, PAGE_BREAK_MARKER } = await import(
   new URL('../resources/docx-pipeline/scripts/lib/page-breaks.mjs', import.meta.url).href
@@ -27,13 +24,7 @@ const { readZip } = await import(
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MD2DOCX = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'md2docx.mjs');
 
-function open(markdown = '') {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, { onDocumentChanged: () => {}, onLinkClick: () => {} });
-  if (markdown) editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const open = (markdown = '') => openTestEditor(markdown);
 
 function blockTypes(editor) {
   const types = [];

@@ -37,7 +37,6 @@ export function readSettings(
   const projectFolder = cfg.get<string>('templateFolder', DEFAULT_TEMPLATE_FOLDER);
   const globalFolder = cfg.get<string>('globalTemplateFolder', '');
   return {
-    skillPath: cfg.get<string>('skillPath', ''),
     globalTemplateFolder: globalTemplateFolder(globalStorageUri?.fsPath, globalFolder),
     projectTemplateFolder: projectTemplateFolder(projectFolder, base?.uri.fsPath),
     defaultTemplate: cfg.get<string>('defaultTemplate', ''),
@@ -46,9 +45,9 @@ export function readSettings(
     // ⚠️ 所有「版式」设置统一口径：**空串 / 0 = 没设过**，一律不传给管线。
     //
     // package.json 里这些项的 default 就是空串 / 0（不是 a4 / 3 这种真值）。这是刻意的：
-    // 若默认值是真值，get() 读到的永远非空，调用方只能无条件传参，就会盖掉模板档案
-    // —— 这正是 page 曾经默认 a4 时的 bug。用「空 = 未设置」这一个机制贯穿全部，
-    // 不再需要 inspect() 区分「用户设成了 a4」与「默认是 a4」（默认已经不是 a4 了）。
+    // 若默认值是真值，get() 读到的永远非空，调用方只能无条件传参，就会盖掉模板档案。
+    // 「空 = 未设置」这一个机制贯穿全部，不再需要 inspect() 区分「用户设成了 a4」与
+    // 「默认是 a4」。
     //
     // 判定与传参见 docxCore.buildMd2DocxArgs；不变量测试在 test/docxCore.test.mjs。
     page: cfg.get<string>('page', '') as DocxSettings['page'],

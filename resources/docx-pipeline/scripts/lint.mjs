@@ -2,8 +2,8 @@
 // 用法: node lint.mjs <文件.mdtxt>
 import fs from 'node:fs';
 import path from 'node:path';
-
 import { fileURLToPath } from 'node:url';
+import { slug, countTables } from './lib/markdown-utils.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const target = process.argv[2];
 if (!target || !fs.existsSync(target)) { console.error('用法: node lint.mjs <文件.mdtxt>'); process.exit(2); }
@@ -41,7 +41,6 @@ lines.forEach((l, i) => {
 flush();
 
 // 3) 标题编号连续性 + 锚点
-const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').trim().replace(/\s/g, '-');
 const heads = [];
 lines.forEach((l, i) => { const m = l.match(/^(#{1,6}) (.+)$/); if (m && !inFence(i + 1)) heads.push({ level: m[1].length, text: m[2].trim(), n: i + 1 }); });
 const anchors = new Map();
@@ -117,20 +116,9 @@ if (tocStart >= 0) {
   if (missingInToc.length) warns.push(`文内目录缺 ${missingInToc.length} 个标题：${missingInToc.slice(0, 5).map((h) => h.text).join('、')}（重新生成或删掉目录）`);
 }
 
-function countTables() {
-  let n = 0, inRow = false, sep = false, fence = false;
-  for (const l of lines) {
-    if (/^```/.test(l)) { fence = !fence; if (inRow && sep) n++; inRow = false; sep = false; continue; }
-    if (fence) continue;
-    if (/^\s*\|/.test(l)) { inRow = true; if (/^\s*\|[\s:|-]+\|\s*$/.test(l) && l.includes('-')) sep = true; }
-    else { if (inRow && sep) n++; inRow = false; sep = false; }
-  }
-  if (inRow && sep) n++;
-  return n;
-}
 
 console.log(`检查文件: ${target}`);
-console.log(`标题 ${heads.length} | 表格 ${countTables()} | 代码块 ${fences.length} | 图片 ${(t.match(/!\[/g) || []).length} | 内链 ${tocTargets.size}`);
+console.log(`标题 ${heads.length} | 表格 ${countTables(t)} | 代码块 ${fences.length} | 图片 ${(t.match(/!\[/g) || []).length} | 内链 ${tocTargets.size}`);
 if (warns.length) console.log('提示:\n' + warns.map((w) => '  - ' + w).join('\n'));
 if (numIssues) console.log('编号问题可用修正器处理（先报告再 --fix，会同步改标题、链接锚点与显式引用）：\n  node "' + HERE + '/fix-numbering.mjs" ' + target);
 if (problems.length) { console.log('❌ 问题:\n' + problems.map((p) => '  - ' + p).join('\n')); process.exit(1); }

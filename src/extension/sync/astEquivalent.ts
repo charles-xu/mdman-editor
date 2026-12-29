@@ -1,20 +1,26 @@
-/**
- * "Did the rendered document actually change?"
- *
- * A WYSIWYG round-trip (parse -> ProseMirror -> re-serialize) rewrites
- * lint-clean source into the serializer's canonical style: bullet markers
- * `*`/`+` collapse to `-`, ordered lists renumber, soft-wrapped lines fold,
- * indentation changes. None of that changes what a reader sees; it only creates
- * noisy diffs. When the two strings are render-equivalent we suppress the write
- * and keep the original bytes.
- *
- * Fail-closed: anything we cannot prove equivalent is written through. A
- * false negative costs diff noise; a false positive would silently drop an edit.
- */
+/** "Did the rendered document actually change?" - normalize HTML and compare. */
 
 import MarkdownIt from 'markdown-it';
 
 const md = new MarkdownIt({ html: true, linkify: false });
+
+/** Small LRU of rendered HTML so the previous document is not re-rendered twice per edit. */
+const renderCache = new Map<string, string>();
+const RENDER_CACHE_LIMIT = 4;
+function renderMarkdown(source: string): string {
+  const cached = renderCache.get(source);
+  if (cached !== undefined) {
+    renderCache.delete(source);
+    renderCache.set(source, cached);
+    return cached;
+  }
+  const html = md.render(source);
+  renderCache.set(source, html);
+  if (renderCache.size > RENDER_CACHE_LIMIT) {
+    renderCache.delete(renderCache.keys().next().value as string);
+  }
+  return html;
+}
 
 /** Collapse whitespace runs, but never inside <pre>/<code> where it is meaningful. */
 export function normalizeRenderedHtml(html: string): string {
@@ -75,8 +81,8 @@ export function hasSameBlankLineLayout(a: string, b: string): boolean {
 export function isRenderEquivalent(a: string, b: string): boolean {
   if (a === b) return true;
   try {
-    const renderedA = md.render(a);
-    const renderedB = md.render(b);
+    const renderedA = renderMarkdown(a);
+    const renderedB = renderMarkdown(b);
     // Exact match before any normalization is the strongest proof: nothing was
     // collapsed away, so a tag the serializer converts to equivalent native
     // syntax cannot be mistaken for a real edit because its token count changed.
@@ -100,8 +106,9 @@ export function shouldSuppressWriteback(
   mode: BlankLineMode
 ): boolean {
   if (incoming === current) return true;
-  if (!isRenderEquivalent(incoming, current)) return false;
-  return mode === 'normalize' || hasSameBlankLineLayout(incoming, current);
+  // 保留模式下空行布局不同就不必再做整篇渲染比较（廉价先验）。
+  if (mode !== 'normalize' && !hasSameBlankLineLayout(incoming, current)) return false;
+  return isRenderEquivalent(incoming, current);
 }
 
 /** Collapse runs of blank lines outside fenced code, used when mode = normalize. */

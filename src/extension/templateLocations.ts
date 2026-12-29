@@ -1,26 +1,4 @@
-/**
- * Where the Word template libraries live, and how the two of them are joined
- * into one list.
- *
- * There are two libraries on purpose:
- *
- *   - **global** (`<globalStorage>/.mdman/templates`) - shared by every project
- *     on this machine. This is the DEFAULT for new templates: a company header/
- *     footer is the same document furniture in every repo, and re-extracting it
- *     per workspace is the duplication users report.
- *   - **project** (`<workspace>/.mdman/templates` by default) - travels with
- *     the repo, so a team can keep its house style under version control.
- *
- * The dialog shows both libraries. A name present in both resolves to the
- * PROJECT copy: a template kept in the repo is the one written for THIS project,
- * so it must win over a machine-wide template with the same name - otherwise a
- * teammate's committed style would be silently overridden by whatever an older
- * global library happens to contain. Exports then name the template by
- * `scope:name`, never by a bare name - that is what makes 删除 remove the copy
- * the user was looking at.
- *
- * Kept free of the `vscode` import so `node --test` can pin the path rules.
- */
+/** Where the Word template libraries live and how the two are joined (project shadows global). */
 import * as path from 'node:path';
 import * as os from 'node:os';
 
@@ -30,13 +8,9 @@ export type TemplateScope = 'global' | 'project';
 export const DEFAULT_TEMPLATE_FOLDER = '.mdman/templates';
 
 /**
- * Where the global library lives. Never the OS temp directory: Windows clears
- * TEMP, and that used to take templates (and their header/footer sidecars) with
- * it. globalStorage is VS Code's persistent per-extension directory.
- *
- * `configured` is the optional `mdman.docx.globalTemplateFolder`: an absolute
- * path is used verbatim, a relative one is nested under globalStorage. Empty
- * means the default location.
+ * Where the global library lives: globalStorage (persistent per-extension dir),
+ * never the OS temp directory. `configured` is the optional
+ * `mdman.docx.globalTemplateFolder`; relative paths nest under globalStorage.
  */
 export function globalTemplateFolder(
   globalStorage: string | undefined,
@@ -93,20 +67,7 @@ export function parseTemplateKey(key: string): ScopedTemplate | null {
   return { scope, name };
 }
 
-/**
- * Join the two listings, PROJECT first, dropping global copies shadowed by a
- * project template of the same name.
- *
- * The project copy wins because it lives with the document being exported: a
- * name collision means "this repo ships its own 公司规范", and silently using
- * the machine-wide one would export with the wrong style. Order in the merged
- * list is project-first for the same reason - the select's first matching
- * entry is what the user sees as "the" template of that name.
- *
- * The collision is REPORTED separately (`shadowedTemplateNames`) so the dialog
- * can say the global copy exists and is not the one in use, instead of hiding
- * the fact that a file exists and is not listed.
- */
+/** Join the two listings, PROJECT first, dropping global copies shadowed by a project template. */
 export function mergeTemplateLibraries<T extends ScopedTemplate>(global: T[], project: T[]): T[] {
   const seen = new Set<string>();
   const merged: T[] = [];

@@ -1,24 +1,4 @@
-/**
- * Chapter numbering for DOCX export: `1`, `1.1`, `1.1.1`.
- *
- * Design choice, and why:
- *
- * The bundled docx pipeline's convention is that section numbers live IN THE
- * HEADING TEXT (`## 6.9 数据备份流程`), and its reference template deliberately
- * turns OFF Heading auto-numbering so Word does not add a second set. Writing
- * numbers into the heading text behaves the same way: the numbers are part of
- * the Markdown and therefore appear in exports and in other editors.
- *
- * So numbering is applied to a TEMPORARY copy of the markdown at export time.
- * The user's .md file is never rewritten, and Word shows real numbers.
- * Word-side multilevel numbering (numbering.xml + numPr on Heading styles) was
- * deliberately not chosen: it would double-number against any template that
- * already carries numbering, which is the common case for a corporate spec.
- *
- * The RULES live in `shared/headingNumbers.ts` so the editor decoration and the
- * outline tree show the exact same numbers this export writes. This module only
- * knows how to splice those numbers into heading lines.
- */
+/** Chapter numbering for DOCX export: `1`, `1.1`, `1.1.1`. */
 import { extractHeadings } from './sync/headings';
 import { computeNumbers, hasLeadingNumber, unescapeHeadingText } from '../shared/headingNumbers';
 

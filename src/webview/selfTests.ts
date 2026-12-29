@@ -1,29 +1,4 @@
-/**
- * The three renderer self-tests, moved out of `main.ts`.
- *
- * They exist because some questions can only be answered inside a real webview:
- * `jsdom` cannot run mermaid at all, and input rules only fire through the
- * browser's own DOM input pipeline. The `npm run test:integration` run drives
- * these against a real VS Code, which is how "Ctrl+Z is broken" and "the
- * diagram does not render" were diagnosed with data instead of guesses.
- *
- * ── Why they live in their own module ────────────────────────────────────
- *
- * They are ~200 lines of machinery that the product never calls: the host only
- * reaches them through integration-test commands. Keeping them in `main.ts`
- * made that file look bigger than the feature surface it actually implements.
- * Nothing here is on the startup path, so moving it also keeps the main file's
- * reading order about the product rather than about diagnostics.
- *
- * ── The scratch editor ───────────────────────────────────────────────────
- *
- * Every test runs against an off-screen editor of its own, never the live one.
- * Typing on the live document would change the user's content, and even a
- * successful key press leaves a step in the LIVE undo stack - which is exactly
- * how "Ctrl+Z is broken" was once reported, the Ctrl+Z having popped the
- * self-test's own setup rather than the test's edit. Isolation is not caution
- * here; it is what makes the measurement mean anything.
- */
+/** The three renderer self-tests (typing / keys / mermaid), loaded on demand by the host. */
 import type { Editor } from '@tiptap/core';
 import type { EditorOptions, SelfTestCase } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';

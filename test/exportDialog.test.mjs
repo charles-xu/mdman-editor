@@ -184,7 +184,6 @@ function freshBridge() {
     deleteTemplate: key => seen.push(['deleteTemplate', key]),
     submit: values => seen.push(['submit', values]),
     cancel: () => seen.push(['cancel']),
-    openSettings: () => seen.push(['openSettings']),
   };
 }
 
@@ -562,9 +561,8 @@ const PANDOC_BLOCK = {
 };
 const SKILL_BLOCK = {
   kind: 'skill',
-  title: '缺少 docx-markdown 技能脚本',
-  detail: '导出靠它做页眉页脚与样式注入。\n安装该技能，或把下面的设置指到它的目录。',
-  setting: 'mdman.docx.skillPath',
+  title: '内置 docx 管线缺失',
+  detail: 'DOCX 双向转换脚本随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展。',
 };
 
 test('缺 pandoc 时不渲染表单，只给安装提示', () => {
@@ -598,15 +596,12 @@ test('提示面板：复制命令、知道了关闭并通知宿主', () => {
   assert.equal(dlg.exportDialogOpen(), false);
 });
 
-test('缺技能脚本：给「打开设置」而不是安装命令', () => {
+test('缺内置管线：只提示重装，不造假命令也不给设置按钮', () => {
   const b = freshBridge();
   dlg.openExportDialog(state({ blocked: SKILL_BLOCK }), b);
   assert.equal(document.querySelector('.mle-dlg-block-code'), null, '没有安装命令时不该造假命令框');
-  const settings = btn('打开设置');
-  assert.ok(settings, '没有打开设置按钮');
-  settings.click();
-  assert.deepEqual(b.seen, [['openSettings']]);
-  assert.match(document.body.textContent, /mdman\.docx\.skillPath/);
+  assert.equal(btn('打开设置'), undefined, '设置项已删除，不该出现打开设置按钮');
+  assert.match(document.querySelector('.mle-dlg-block-title').textContent, /内置 docx 管线缺失/);
 });
 
 test('宿主可以在对话框开着时切成缺依赖态', () => {

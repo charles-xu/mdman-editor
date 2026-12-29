@@ -12,27 +12,7 @@
 const LEADING_NUMBER =
   /^(?:\d+(?:[.．]\d+)*[.．]?\s+|(?:第\s*[0-9一二三四五六七八九十百]+\s*[章节篇部])\s*|[（(]\s*\d+\s*[)）]\s*|[0-9一二三四五六七八九十]+[、.．]\s*)/;
 
-/**
- * A heading's text as a READER should see it: CommonMark backslash escapes
- * resolved.
- *
- * `## 1\. 范围` is how you write a heading that starts with a digit and a dot
- * without it becoming an ordered-list item, and `## \# 号` how you write a
- * literal `#`. The rich view shows `1. 范围` and `# 号`; the outline showed
- * `1\. 范围`, so the same heading read two different ways in one window - the
- * user's complaint is exactly that (2026-12-08).
- *
- * Display only. `Heading.text` stays the RAW source line: the `[toc]` anchor
- * slug, the "already numbered" check and the outline's identity comparison are
- * all about the bytes in the file, and unescaping those would change what gets
- * written.
- *
- * Scope: backslash escapes only. CommonMark also resolves character references
- * (`&amp;`), but they are vanishingly rare in headings and decoding them needs
- * the full entity table - half a table would be worse than none. `revealHeading`
- * is unaffected either way: `normalizeForAnchor` strips the backslash and the
- * escaped character alike, so raw and unescaped normalise to the same key.
- */
+/** A heading's display text: unescape CommonMark escapes and strip inline Markdown. */
 export function unescapeHeadingText(text: string): string {
   // CommonMark: a backslash escapes ASCII punctuation, and before anything else
   // (a space, a letter, a CJK character) it is a literal backslash. That is why
@@ -72,18 +52,7 @@ export interface NumberableHeading {
   text: string;
 }
 
-/**
- * Compute the number for each heading (`1`, `1.1`, `1.1.1`), or null for
- * entries that must not receive one.
- *
- * Rules shared with the editor decoration and the export:
- *   - levels count from the document's SHALLOWEST numbered heading, so a spec
- *     that starts at `##` still gets `1`, `1.1`;
- *   - a skipped level writes 0 (`1` then `3` -> `1`, `1.0.1`);
- *   - a leading H1 that is the ONLY H1 in the document is the document title
- *     and is not numbered;
- *   - blank headings are skipped and do not consume a number.
- */
+/** Compute the number for each heading (`1`, `1.1`, `1.1.1`), or null. */
 export function computeNumbers(headings: NumberableHeading[]): Array<string | null> {
   const out: Array<string | null> = headings.map(() => null);
   const active = headings

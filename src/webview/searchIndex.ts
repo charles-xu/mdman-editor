@@ -1,34 +1,4 @@
-/**
- * Text index for the in-editor find/replace panel.
- *
- * The panel cannot search the DOM. What it must produce in the end is a pair
- * of DOCUMENT POSITIONS - to select a hit, and to replace it - and
- * `doc.textContent` throws that mapping away. Searching the rendered DOM
- * instead would also match the mermaid preview's SVG labels, the `[toc]` list
- * and the table control bar: chrome the user is not searching.
- *
- * So the document is flattened once per search into:
- *   - `text`      every text node's characters, in document order;
- *   - `positions` the document position of each character, with `-1` marking
- *                 the separator inserted between two top-level blocks.
- *
- * Block boundaries become `\n` so a paragraph's last word and the next
- * paragraph's first word cannot run together into a false match (a search for
- * 「档内」 matching 「…文档」 + 「内容…」).
- *
- * A match that TOUCHES a separator is dropped rather than translated:
- * replacing it would span two blocks, and a cross-block `insertText` merges
- * the paragraphs - a structural edit the user did not ask for, produced by a
- * search they did not think of as structural. A phrase spread over two
- * blocks also has no single document range that means "that phrase", so there
- * is nothing honest to select.
- *
- * Positions: `block.descendants` reports positions relative to the block's
- * own content, so the top-level `offset` plus one (the position just inside
- * the block) is added here, once, where the index is built. Nothing needs the
- * schema, which is what lets the tests run this against a real editor's
- * `state.doc`.
- */
+/** Text index for the in-editor find/replace panel: offsets <-> document positions. */
 import type { Node as PMNode } from '@tiptap/pm/model';
 
 export interface SearchIndex {

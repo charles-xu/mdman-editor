@@ -1,20 +1,4 @@
-/**
- * Outline: a VS Code tree view fed from the TextDocument, not from the renderer.
- *
- * The host already owns the authoritative source, so parsing it here costs one
- * markdown pass and can never disagree with what is on disk. Asking the webview
- * for its headings would add a round trip and a second truth.
- *
- * The panel is NESTED by heading level. Returning `[]` for every element - the
- * first version - made all headings siblings, which is useless on a real spec
- * document with 40 headings.
- *
- * Identity: `HeadingItem`s are CACHED and reused for as long as a heading line
- * still exists. `TreeView.reveal` works on object identity, so handing out a
- * fresh item per `getChildren` call would make the highlight silently do
- * nothing - and `getParent` (which reveal needs to walk up to the root) would
- * have no way to answer at all.
- */
+/** Outline: a VS Code tree view fed from the TextDocument, not from the renderer. */
 import * as vscode from 'vscode';
 import {
   buildHeadingTree,
@@ -29,12 +13,7 @@ export type { Heading, HeadingNode };
 export { buildHeadingTree, extractHeadings, headingNodeAtLine, unescapeHeadingText } from './sync/headings';
 
 /*
- * 标题项**不带图标**（用户 2026-12-08 明确要求：「大纲里的图标也去掉吧，清爽些」）。
- *
- * 曾经每级一个 codicon（symbol-enum / symbol-key / …），本意是「不靠缩进也能看出层级」，
- * 但 VS Code 的大纲树本来就有缩进与折叠箭头，图标只是把文字挤窄、每行更吵。层级信息
- * 已经由缩进表达，再加六种形状彼此之间也没有可读的映射关系（谁会记得 symbol-operator
- * 是三级？）。所以删掉，不要再用 `iconPath`——留着它等于这个决定没做。
+ * 标题项不带图标：层级由 VS Code 大纲树自己的缩进与折叠箭头表达，不再用 iconPath。
  */
 
 class HeadingItem extends vscode.TreeItem {
@@ -120,15 +99,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     private readonly isNumberingEnabled: (document: vscode.TextDocument) => boolean = () => false
   ) {}
 
-  /**
-   * Point the panel at `document`.
-   *
-   * Re-firing the change event when nothing changed is not free: VS Code
-   * re-reads the tree and the selection is rebuilt with it. The outline is now
-   * refreshed on every scroll frame (see `mdman.viewportLine`), so the
-   * unchanged case must be a silent no-op or the highlight would flicker for
-   * the whole time the user scrolls.
-   */
+  /** Point the panel at `document`. */
   refresh(document?: vscode.TextDocument): void {
     const next = document ?? this.document;
     const sameDocument = next === this.document;
@@ -163,16 +134,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     return this.document !== undefined && this.document.uri.toString() === document.uri.toString();
   }
 
-  /**
-   * 清空面板，不再指向任何文档。
-   *
-   * 与 `refresh()` 的区别：`refresh(undefined)` 会**保留**当前文档（那是滚动时
-   * 「没有新文档就别动」的意思），文档关闭后不能用它——面板会继续显示一个已经
-   * 不存在的文件的大纲，点进去也跳不动。
-   *
-   * 单独一个方法而不是给 `refresh` 加开关：两者语义相反，开关会让调用点看不出
-   * 意图，而这里正是需要一眼分清的地方。
-   */
+  /** 清空面板，不再指向任何文档。 */
   clear(): void {
     if (!this.document) return;
     this.document = undefined;
@@ -221,16 +183,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     return roots;
   }
 
-  /**
-   * Rebuild the item cache and the parent links in one pre-order pass.
-   *
-   * An item is REUSED when its heading still exists at the same line, same
-   * level and same text. That is what makes the highlight survive an edit
-   * elsewhere in the document: VS Code tracks the tree selection by element
-   * identity, so handing back a fresh item for an unchanged heading would clear
-   * the selection and `reveal` would have to re-take it - a visible flicker on
-   * every keystroke.
-   */
+  /** Rebuild the item cache and parent links in one pre-order pass. */
   private index(roots: HeadingNode[]): void {
     const previous = new Map(this.items);
     this.items.clear();

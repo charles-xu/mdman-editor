@@ -1,27 +1,4 @@
-/**
- * Image node that displays through the webview resource protocol while keeping
- * the Markdown attribute relative.
- *
- * The rule that matters: `attrs.src` is the source of truth for serialization
- * and is NEVER rewritten. Resolution happens only in `renderHTML`, so a paste
- * writes `assets/image-….png` to disk and the file stays portable.
- *
- * `inline: true` — and why it matters for real documents:
- *
- * Markdown has no "block image" concept: `![alt](src)` is inline syntax, and
- * Word/PDF imports routinely put an image INSIDE a paragraph (e.g. a logo and
- * a run of bold text in the same blockquote paragraph, or an image in a table
- * cell). TipTap's default Image node is a block node, so such a paragraph
- * parses into an invalid ProseMirror document (a block node inside a
- * paragraph's `inline*` content), and the very next keystroke, Enter, or paste
- * into that paragraph throws "Called contentMatchAt on a node with invalid
- * content" / "Invalid content for node paragraph" and the edit is dropped.
- *
- * As an inline node, standalone images still parse as a paragraph holding
- * only that image (valid `inline*`), and inline images sit beside text (valid
- * too). A block-level image commands like `setImage` still wrap it in a
- * paragraph; that is the same Markdown that gets serialized.
- */
+/** Image node displaying through the webview resource protocol while keeping the Markdown source unchanged. */
 import { mergeAttributes } from '@tiptap/core';
 import Image, { type ImageOptions } from '@tiptap/extension-image';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -83,22 +60,7 @@ export const LiveImage = Image.extend({
   },
 });
 
-/**
- * Paragraph whose Markdown parser keeps a paragraph that holds only an image
- * as a paragraph.
- *
- * Upstream Paragraph unwraps a single-image paragraph:
- * `tokens.length === 1 && tokens[0].type === 'image'` → `helpers.parseChildren([tokens[0]])`,
- * returning the image node itself instead of a paragraph. That was written for
- * a block-level image node. With the image inline (see `LiveImage`), the
- * unwrapped image is not a block node, so inside a blockquote / list item it
- * makes the document invalid (`Invalid content for node blockquote: <image>`)
- * and typing throws again — the same failure on a different node path.
- *
- * Here every paragraph stays a paragraph and its inline image token is parsed
- * as inline content. Everything else mirrors upstream Paragraph: `&nbsp;`
- * paragraphs become empty paragraphs so blank-line runs still survive.
- */
+/** Paragraph that holds only an image stays a paragraph (upstream unwrapped it). */
 const NBSP_CHAR = '\u00A0';
 const EMPTY_PARAGRAPH_MARKDOWN = '&nbsp;';
 

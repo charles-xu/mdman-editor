@@ -1,27 +1,9 @@
 /**
- * The "导出为 Word" dialog, rendered inside the editor webview.
- *
- * Two shapes, decided by the host:
- *   - ready    -> the form (template / 输出位置) + 导出;
- *   - blocked  -> an install prompt only. A selectable form whose submit button
- *                 cannot do anything is worse than telling the user what to
- *                 install, so the form is not rendered at all in that case.
- *
- * Deliberately two fields, not six. 章节编号跟随文档自己的标题编号开关（工具栏
- * 「编号」或 mdman.headingNumbering），不在对话框里另问一次；目录 / 页面 /
- * 页边距 live in settings: putting them here made the dialog look like the
- * settings page, which is the confusion this dialog was built to remove.
- *
- * Three views, chosen by the host's state: the form, the 新建模板 step, and the
- * blocked prompt. The 新建模板 step exists because asking for the name with
- * `window.showInputBox` put the field at the TOP of the window while this dialog
- * sat in the middle of the editor - the user's complaint was that the field
- * jumps away.
- *
- * Form values are read through `refs`, never by querying the document: during
- * construction the nodes are not attached yet, and a `querySelector` there
- * silently returns null and drops the user's selection.
+ * The "导出为 Word" dialog, rendered inside the editor webview. Two shapes
+ * (ready form / blocked prompt) plus the 新建模板 step; the host owns every
+ * decision and the webview only draws the form and reports choices.
  */
+import { el } from './dom';
 import type {
   ExportBlocker,
   ExportDialogState,
@@ -39,7 +21,6 @@ export interface ExportDialogBridge {
   deleteTemplate(key: string): void;
   submit(values: ExportDialogValues): void;
   cancel(): void;
-  openSettings(): void;
 }
 
 interface Refs {
@@ -67,17 +48,6 @@ let formSnapshot: ExportDialogValues | null = null;
 let busyStage = '';
 let busyStarted = 0;
 let busyTimer: ReturnType<typeof setInterval> | null = null;
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string | null,
-  text?: string
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
 
 export function exportDialogOpen(): boolean {
   return Boolean(backdrop?.isConnected);
@@ -114,14 +84,7 @@ function templateOptionLabel(key: string): string {
 
 /* ------------------------------------------------------ the 新建模板 step */
 
-/**
- * Name the new template IN the dialog.
- *
- * The old flow was showOpenDialog -> showInputBox. The input box renders at the
- * top of the window (quick-input position), the dialog sits in the middle of
- * the editor, so the field the user must type into appears somewhere they have
- * to hunt for. This step replaces the form in place instead.
- */
+/** Name the new template in the dialog instead of a top-of-window input box. */
 function renderNewTemplate(draft: ExportNewTemplateDraft): void {
   if (!body || !foot) return;
   refs = null;
@@ -154,13 +117,7 @@ function renderNewTemplate(draft: ExportNewTemplateDraft): void {
     el('div', 'mle-dlg-field-note', '会成为模板库里的文件名；导出时选它就套用这套字体、版式与页眉页脚。')
   );
 
-  /**
-   * 保存到哪：明确问一次，默认「全局」。
-   *
-   * 全局库和项目库的区别对用户是真实的选择（前者所有项目共用，后者随仓库
-   * 提交给团队），默认落哪儿都不能替用户决定，也不能事后才让他发现模板
-   * 「跑到别的项目里去了」。没有工作区时项目库这一项就不出现。
-   */
+  /** 明确询问保存到全局还是项目库，默认全局。 */
   const scopeField = el('div', 'mle-dlg-field');
   const scopeHead = el('div', 'mle-dlg-field-head');
   scopeHead.append(el('span', 'mle-dlg-field-label', '保存到'));
@@ -309,12 +266,6 @@ function renderBlocked(blocked: ExportBlocker): void {
     panel.append(line);
   }
 
-  if (blocked.setting) {
-    const line = el('p', 'mle-dlg-block-detail', '相关设置：');
-    line.append(el('code', null, blocked.setting));
-    panel.append(line);
-  }
-
   panel.append(
     el(
       'p',
@@ -328,15 +279,13 @@ function renderBlocked(blocked: ExportBlocker): void {
   body.replaceChildren(panel);
 
   statusEl = el('div', 'mle-dlg-status');
-  const settings = blocked.setting ? el('button', 'mle-dlg-btn', '打开设置') : null;
-  settings?.addEventListener('click', () => bridge?.openSettings());
   const ok = el('button', 'mle-dlg-btn is-primary', '知道了');
   ok.type = 'button';
   ok.addEventListener('click', () => {
     bridge?.cancel();
     destroy();
   });
-  foot.replaceChildren(statusEl, ...(settings ? [settings] : []), ok);
+  foot.replaceChildren(statusEl, ok);
   ok.focus();
 }
 
@@ -471,15 +420,7 @@ function setStatus(text: string, kind: '' | 'error' | 'busy'): void {
   statusEl.classList.toggle('is-busy', kind === 'busy');
 }
 
-/**
- * Busy feedback lives in the dialog, not only in the corner notification.
- *
- * A DOCX export runs pandoc plus headless-Chrome mermaid rendering: measured
- * 10s for one small diagram, tens of seconds for a real document. With a static
- * "正在导出…" and every control greyed out, that reads as hung. The ticking
- * seconds plus the current stage are what say "still working", and 中止 makes
- * the wait escapable.
- */
+/** Busy feedback in the dialog: reported stage plus a locally ticked timer. */
 function renderBusyFoot(): void {
   if (!foot) return;
   statusEl = statusEl ?? el('div', 'mle-dlg-status');
@@ -642,14 +583,7 @@ export function openExportDialog(next: ExportDialogState, handler: ExportDialogB
   if (!next.blocked && !next.newTemplate) refs?.template.focus();
 }
 
-/**
- * Refresh after the host changed the template library or the dialog step.
- *
- * `revision` is what distinguishes the two cases: a plain refresh must preserve
- * the user's edits, but "I just created a template for you" is a deliberate
- * re-selection and must actually show up - otherwise 新建 looks like it did
- * nothing.
- */
+/** Refresh after the host changed the template library or the dialog step. */
 export function updateExportDialog(next: ExportDialogState): void {
   if (!backdrop) {
     openExportDialog(next, bridge ?? noopBridge());
@@ -685,7 +619,6 @@ function noopBridge(): ExportDialogBridge {
     deleteTemplate() {},
     submit() {},
     cancel() {},
-    openSettings() {},
   };
 }
 

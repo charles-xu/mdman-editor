@@ -14,22 +14,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { openTestEditor } from './fixtures/editor.mjs';
 const { rememberPreDeleteAnchor, undoRestoringAnchor } = await import('../dist/test/undoAnchor.js');
 
-function open(content) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {}, onLinkClick: () => {},
-  });
-  editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const open = content => openTestEditor(content);
 
 /**
  * 打开文档但**不污染 undo 历史**。
@@ -38,16 +26,7 @@ function open(content) {
  * 而不是用户的删除，文档直接变空、选区落到 1。真实应用走
  * `applyExternalContent`（addToHistory: false），撤销测试必须走同一条路。
  */
-async function openWithExternalContent(content) {
-  const { applyExternalContent } = await import('../dist/test/externalContent.js');
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {}, onLinkClick: () => {},
-  });
-  applyExternalContent(editor, content);
-  return editor;
-}
+const openWithExternalContent = content => openTestEditor(content, { external: true });
 
 const MERMAID = '前文\n\n```mermaid\ngraph LR\n  A --> B\n```\n\n后文\n';
 const MATH = '前文\n\n$$\na = b\n$$\n\n后文\n';

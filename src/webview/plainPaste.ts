@@ -1,15 +1,4 @@
-/**
- * 粘贴为纯文本（Ctrl+Shift+V）。
- *
- * 普通粘贴会优先用剪贴板里的 `text/html`，于是从网页 / Word 复制的内容会带着
- * 加粗、颜色、表格、图片进来。粘贴为纯文本只取 `text/plain`：不解析 Markdown
- * 语法、不继承任何字符样式，只按换行切成普通段落。
- *
- * 为什么不用 `navigator.clipboard.readText()` 做快捷键：webview 里读剪贴板需要
- * 额外权限，而 Ctrl+Shift+V 本来就会触发浏览器的原生 paste 事件；在 keydown 里
- * 记一个标记，等 paste 事件到了再从 `event.clipboardData` 取纯文本，不需要任何
- * 权限，也与图片粘贴、表格粘贴走同一套事件管线。
- */
+/** 粘贴为纯文本（Ctrl+Shift+V）：只取 text/plain。 */
 import type { EditorView } from '@tiptap/pm/view';
 import { Fragment, Slice, type Schema } from '@tiptap/pm/model';
 

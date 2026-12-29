@@ -10,11 +10,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor, refreshHeadingNumbers } = await import('../dist/test/realEditor.js');
+import { createEditor } from './fixtures/editor.mjs';
+const { refreshHeadingNumbers } = await import('../dist/test/realEditor.js');
 
 function open(content, enabled) {
   const el = document.createElement('div');

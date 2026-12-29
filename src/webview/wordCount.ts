@@ -1,14 +1,4 @@
-/**
- * Renderer-side word count: words and characters of what the reader sees, plus
- * the same counts for the current selection.
- *
- * Markdown syntax is not counted: the text comes from ProseMirror's document
- * model, where `**bold**` is a bold text node whose text is just `bold`. Nodes
- * that hold source rather than prose (mermaid diagrams, preserved HTML blocks,
- * `[toc]` placeholders, math atoms) are skipped so their markup is not mistaken
- * for words. Line count for the whole file is supplied by the host from the
- * TextDocument; only the selection's line count is derived here.
- */
+/** Renderer-side word count: words and characters of reader-visible text, plus selection. */
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import type { DocumentCounts } from '../shared/textStats';

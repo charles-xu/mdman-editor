@@ -1,32 +1,4 @@
-/**
- * Resolve how Windows would open a file, so we can start the program directly.
- *
- * ── 为什么要解析关联，而不是硬编码 WINWORD ──
- *
- * 交给 `rundll32 url.dll,FileProtocolHandler` 实测要 **4.8 秒**才见到 Word 进程；
- * 直接起关联里的那个 exe 只要 **1.8~2.4 秒**。慢的那部分不在我们的代码里——是
- * Shell 交接链路本身的开销。
- *
- * 但硬编码 `WINWORD.EXE` 是错的：别的用户可能用 WPS / LibreOffice，Store 版 Word
- * 还在 `WindowsApps` 沙箱里。所以按**用户自己的关联**解析，谁关联就用谁。
- *
- * ── 解析链路（都是 Windows 官方行为）────────────────────────────────────
- *
- *   HKCU\...\FileExts\<ext>\UserChoice  → ProgId   （用户显式选过的，优先级最高）
- *   HKCR\<ext> 默认值                    → ProgId   （没显式选过时的回落）
- *   HKCR\<ProgId>\shell\open\command     → 命令行   （可含 %1 / %u 占位符与环境变量）
- *
- * 读不到任何一层就返回 null，由调用方退回 `rundll32`——那条路一直有效，只是慢。
- *
- * ── 为什么丢掉 `%u` 参数 ────────────────────────────────────────────────
- *
- * 本机关联是 `"…\WINWORD.EXE" /n "%1" /o "%u"`，实测带 `/o "%u"` 要 2660ms，
- * 只留 `/n "%1"` 是 1789ms。`%u` 是「URL 形式」，而我们要打开的是本地路径，`%1`
- * 已经把它给全了。剩下的 `%u` 只是让 Shell 多做一次转换。
- *
- * 只丢 `%u`（及其前面孤立的前缀开关），**不动 `%1`**：那是一个真实参数位，删了
- * 就打不开文件。任何无法安全解析的情况一律返回 null，绝不猜。
- */
+/** Resolve how Windows would open a file, so we can start the program directly. */
 import { execFile } from 'node:child_process';
 
 export interface ResolvedOpen {
@@ -96,6 +68,11 @@ export function parseOpenCommand(command: string, target: string): ResolvedOpen 
       }
       continue;
     }
+    // Chromium 的 `--single-argument` 会把后面的剩余命令行**原样**当成一个参数；
+    // Node 对含空格的路径会自动加引号，Chrome 于是把引号当成路径的一部分，
+    // 把 `"D:\... b.html"` 当 URL 打开成 http://"d/...。去掉该开关，让路径走
+    // 普通 argv（由 Node 正确加引号、Chrome 正常解引号）。
+    if (bare.toLowerCase() === '--single-argument') continue;
     cleaned.push(raw);
   }
 

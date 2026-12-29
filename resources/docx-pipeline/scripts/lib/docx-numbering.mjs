@@ -6,6 +6,8 @@
 // 注变成 `1. 注文`、附录变成连续数字章节）。这里按 Word 规则复算每段的编号文字，
 // 供 patch-document-xml 写回段落文字（并在段落上取消自动编号）。
 
+import { paragraphNumPr } from './docx-xml.mjs';
+
 /** 解析 numbering.xml：abstractNum 各级定义 + numId → abstractNum / 覆盖项。 */
 export function parseNumbering(numberingXml) {
   const abstracts = new Map();
@@ -55,13 +57,9 @@ export function parseNumbering(numberingXml) {
 export function parseStyleNumPr(stylesXml) {
   const map = new Map();
   for (const m of String(stylesXml || '').matchAll(/<w:style [^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g)) {
-    const pPr = (m[2].match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
-    const np = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-    if (!np) continue;
-    const numId = (np[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-    const ilvl = (np[0].match(/<w:ilvl w:val="(\d+)"/) || [])[1];
-    if (numId === undefined && ilvl === undefined) continue;
-    map.set(m[1], { numId, ilvl: ilvl === undefined ? undefined : Number(ilvl) });
+    const np = paragraphNumPr(m[2]);
+    if (!np || (np.numId === undefined && np.ilvl === undefined)) continue;
+    map.set(m[1], { numId: np.numId, ilvl: np.ilvl === undefined ? undefined : Number(np.ilvl) });
   }
   return map;
 }
@@ -188,14 +186,11 @@ export function computeNumberingLabels({ numbering, styleMap, basedOnMap, paragr
 }
 
 function directNumPr(p) {
-  const pPr = (p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
-  const np = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
+  const np = paragraphNumPr(p);
   if (!np) return null;
-  const numId = (np[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-  const ilvl = (np[0].match(/<w:ilvl w:val="(\d+)"/) || [])[1];
-  if (numId === '0') return { cancel: true };
-  if (numId === undefined && ilvl === undefined) return null;
-  return { numId, ilvl: ilvl === undefined ? undefined : Number(ilvl) };
+  if (np.numId === '0') return { cancel: true };
+  if (np.numId === undefined && np.ilvl === undefined) return null;
+  return { numId: np.numId, ilvl: np.ilvl === undefined ? undefined : Number(np.ilvl) };
 }
 
 /**

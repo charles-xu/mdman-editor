@@ -1,27 +1,16 @@
 /**
- * Block-level stitching — the piece that makes "only the blocks you edited
- * change" actually true.
- *
- * Why whole-document comparison is not enough: a rich-text serializer has its
- * own idea of spacing, so `serialize(parse(src))` is content-equivalent but
- * almost never blank-line-equivalent. Comparing the two documents as a whole
- * therefore reports "real edit" on the first save and rewrites the entire file.
- * Measured: 6/6 realistic documents (including a Chinese spec with a table)
- * came out `suppress=false` in preserve mode before this module existed.
- *
- * The fix is to stop comparing documents and start comparing BLOCKS:
- *   1. split both sides into top-level blocks by source line range;
- *   2. pair them by position;
- *   3. keep the ORIGINAL bytes of every block that still renders identically;
- *   4. reassemble with the ORIGINAL inter-block gaps.
- *
- * Anything that does not pair up cleanly falls back to the plain write, which
- * is the safe direction: diff noise instead of silent data loss.
+ * Block-level stitching: keep the original bytes for every top-level block the
+ * renderer did not change, and splice in the serializer's output only for the
+ * blocks that changed (plus the blank-line layout around them).
  */
 import MarkdownIt from 'markdown-it';
 import { isRenderEquivalent } from './astEquivalent';
 
 const md = new MarkdownIt({ html: true, linkify: false });
+
+/** Small LRU of parsed blocks: the previous document is often re-parsed on the next edit. */
+const blockCache = new Map<string, Block[]>();
+const BLOCK_CACHE_LIMIT = 4;
 
 export interface Block {
   /** Inclusive start line, exclusive end line. */
@@ -32,6 +21,12 @@ export interface Block {
 
 /** Top-level blocks of a Markdown source, in document order. */
 export function topLevelBlocks(source: string): Block[] {
+  const cached = blockCache.get(source);
+  if (cached !== undefined) {
+    blockCache.delete(source);
+    blockCache.set(source, cached);
+    return cached;
+  }
   const lines = source.split('\n');
   const tokens = md.parse(source, {});
   const blocks: Block[] = [];
@@ -58,7 +53,12 @@ export function topLevelBlocks(source: string): Block[] {
   flush();
 
   // Drop degenerate zero-height blocks so pairing stays meaningful.
-  return blocks.filter(block => block.text.trim().length > 0 || block.end > block.start);
+  const result = blocks.filter(block => block.text.trim().length > 0 || block.end > block.start);
+  blockCache.set(source, result);
+  if (blockCache.size > BLOCK_CACHE_LIMIT) {
+    blockCache.delete(blockCache.keys().next().value as string);
+  }
+  return result;
 }
 
 export interface StitchResult {
@@ -69,66 +69,19 @@ export interface StitchResult {
   fellBack: boolean;
 }
 
-/**
- * How many EMPTY PARAGRAPHS a gap of `lines` blank lines between two blocks
- * stands for.
- *
- * A rich-text document stores blank lines as empty paragraph nodes, and the
- * serializer turns each one back into two newlines. So a gap of `g` lines is
- * `g <= 1 ? 0 : floor((g - 1) / 2)` empty nodes: 1-2 lines = paragraph
- * boundary only, 3-4 = one empty paragraph, 5-6 = two, and so on. Measured on
- * the real serializer (see `test/blankLineLayout.test.mjs`).
- *
- * The `- 1` is the line terminator of the block above; it is not a blank line.
- * Regions with no block on one side (the top and the end of the document) have
- * no such terminator and use `edgeBlankLineLevel` instead.
- *
- * This is the unit blank-line edits are made in - the user adds or deletes an
- * empty paragraph, not a single newline - which is why two gaps belong to the
- * same "layout" exactly when their node counts agree.
- */
+/** How many empty paragraphs a gap of `lines` blank lines represents. */
 export function blankLineLevel(lines: number): number {
   return lines <= 1 ? 0 : Math.floor((lines - 1) / 2);
 }
 
-/**
- * Same idea for the regions above the first block and below the last one.
- *
- * There is no neighbouring block to terminate a line, so both newlines of an
- * empty paragraph are counted: 0-1 trailing newlines = no empty paragraph,
- * 2-3 = one, 4-5 = two. Measured: `"A\n\nB\n\n"` has one trailing empty
- * paragraph and `"A\n\nB\n\n\n\n"` has two.
- */
+/** Same idea for the regions above the first block and below the last one. */
 export function edgeBlankLineLevel(lines: number): number {
   return Math.max(0, Math.floor(lines / 2));
 }
 
 /**
- * Rebuild `incoming` (the serializer's output) on top of `original`, keeping the
- * original bytes of every block that still renders the same.
- *
- * The gaps BETWEEN blocks get one extra rule, because the serializer cannot be
- * trusted about them: a rich-text schema has no notion of how many blank lines
- * separated two blocks, so its output is always its own canonical spacing. Two
- * different jobs hide in that one fact:
- *
- *   - unedited text still has to come out byte-identical, or every save dirties
- *     files with pure diff noise (the reason this module exists);
- *   - an EDITED blank line has to reach the file, or the edit silently vanishes.
- *
- * The old code only did the first half (it always kept the original gap), which
- * is why deleting an empty paragraph produced no dirty buffer at all and the
- * blank lines were still there after Ctrl+S. Measured before this rule:
- * "A / blank x3 / B" with its empty paragraph deleted came back byte-for-byte
- * unchanged.
- *
- * The rule now: keep the original gap when the serializer's gap stands for the
- * same number of empty paragraphs (`blankLineLevel`); take the serializer's gap
- * when it does not, which can only mean the user changed the blank lines. This
- * also keeps the table padding quiet - the serializer adds its own blank lines
- * around tables, but `vOf(1)=0, vOf(2)=0` and `vOf(3)=1, vOf(4)=1`, so the
- * original spacing is kept and no diff noise appears. The same rule covers the
- * regions above the first block and below the last one.
+ * Rebuild `incoming` on top of `original`, keeping the original bytes of
+ * unchanged blocks and taking changed blocks from the serializer.
  */
 export function stitchPreservingUneditedBlocks(original: string, incoming: string): StitchResult {
   const originalBlocks = topLevelBlocks(original);
@@ -156,15 +109,7 @@ export function stitchPreservingUneditedBlocks(original: string, incoming: strin
   let cursor = 0;
   let incomingCursor = 0;
 
-  /**
-   * Emit the region in front of block `index` from whichever side owns it, and
-   * advance BOTH cursors to the start of that block.
-   *
-   * `levelOf` is what makes the two sides comparable: the number of empty
-   * paragraphs the region stands for. Equal levels = untouched layout, keep the
-   * original bytes; different levels = the user added or removed an empty
-   * paragraph, so the serializer's version is the edit.
-   */
+  /** Emit the region in front of block `index` from whichever side owns it. */
   const emitGap = (index: number, levelOf: (n: number) => number): void => {
     const before = originalBlocks[index];
     const after = incomingBlocks[index];

@@ -1,19 +1,4 @@
-/**
- * Apply content that the HOST owns, without touching the undo stack.
- *
- * `editor.commands.setContent()` always records a history step. That is wrong
- * for host-driven content (initial load, disk write, Git checkout, an agent
- * editing the file, our own write-back echo): the user's first Ctrl+Z would
- * jump the document back to a previous external state instead of undoing their
- * own keystroke. Measured in jsdom: after loading "原始文本" and appending text,
- * one Ctrl+Z produced an EMPTY document.
- *
- * TipTap exposes no history flag on its commands, so the transaction is built
- * directly and marked `addToHistory: false`.
- *
- * This lives in its own module so the product and the tests run the SAME code
- * path - a fix that only exists in main.ts cannot be regression-tested.
- */
+/** Apply content that the HOST owns without touching the undo stack. */
 import type { Editor } from '@tiptap/core';
 import { EditorState, Selection } from '@tiptap/pm/state';
 
@@ -23,21 +8,7 @@ export interface AppliedExternal {
   rebuilt: boolean;
 }
 
-/**
- * Remove duplicate marks from parsed Markdown JSON.
- *
- * TipTap's Markdown parser can attach the same mark twice to one text node:
- * marked lexes `**4.**~~**4**~~` as a `strong` containing a nested `strong`
- * (the `~~` text between them), and the bold mark handler wraps the inner
- * content in `bold` again even though the outer one is already applied. A
- * ProseMirror text node with two `bold` marks fails `doc.check()` with
- * "Invalid collection of marks for node text: bold,bold", and later transforms
- * (splitting the paragraph, joined blocks) can throw on the invalid state.
- *
- * Marks are deduplicated by type + attrs, keeping the first occurrence — the
- * rendered result is identical (bold is bold) and the document becomes valid.
- * Recurses into nested content for tables, lists and blockquotes.
- */
+/** Remove duplicate marks from parsed Markdown JSON. */
 function dedupeMarks(node: unknown): unknown {
   if (!node || typeof node !== 'object') return node;
   if (Array.isArray(node)) {

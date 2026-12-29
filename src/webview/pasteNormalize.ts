@@ -1,23 +1,4 @@
-/**
- * Normalize Office clipboard HTML before ProseMirror parses it.
- *
- * Two problems measured against real Word/Excel clipboard payloads:
- *
- * 1. Neither Word nor Excel emits `<th>`. GFM pipe tables REQUIRE a header row,
- *    so pasting produced an empty header and pushed the real first row into the
- *    body:
- *        |        |        |      <- empty header, pure noise
- *        | 术语   | 定义   |
- *    Promoting the first row to `<th>` matches what most Markdown editors do and loses
- *    nothing, because the row is already visually distinct in the source.
- *
- * 2. `rowspan` / `colspan` cannot exist in GFM. The content survives but the
- *    grid is flattened, which silently changes meaning. That must be reported,
- *    not hidden - a table that looks right but isn't is worse than a warning.
- *
- * Parsing with DOMParser rather than regex: clipboard HTML is well-formed
- * enough for the parser and messy enough to break any regex you try.
- */
+/** Normalize Office clipboard HTML before ProseMirror parses it. */
 
 export interface PasteTransformResult {
   html: string;

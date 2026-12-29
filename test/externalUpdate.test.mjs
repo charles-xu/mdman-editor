@@ -35,8 +35,8 @@ test('外部更新：保留阅读块、标记变化块并返回变化数量', ()
   assert.equal(result.changed, true);
   assert.equal(result.changedCount, 1, '只新增了一个块');
   assert.match(editor.getMarkdown(), /新增段/);
-  const flashed = [...editor.view.dom.querySelectorAll('.mle-external-changed')].map(n => n.textContent);
-  assert.ok(flashed.some(text => text.includes('新增段')), `应高亮新增块：${flashed}`);
+  const flashed = [...document.querySelectorAll('.mle-change-overlay')];
+  assert.equal(flashed.length, 1, '应给新增块创建一个改动高亮覆盖层');
   assert.equal(editor.state.selection.$from.parent.textContent, '第二段', '光标应仍落在原来的阅读块');
   editor.destroy();
 });

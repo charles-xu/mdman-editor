@@ -7,24 +7,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-const { applyExternalContent } = await import('../dist/test/externalContent.js');
+import { openTestEditor } from './fixtures/editor.mjs';
 const { buildSearchIndex, rangeToDoc, docToOffset } = await import('../dist/test/searchIndex.js');
 
-function open(markdown) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  applyExternalContent(editor, markdown);
-  return editor;
-}
+const open = markdown => openTestEditor(markdown, { external: true });
 
 /** 用真实文档位置切出来的文本，与索引给出的区间对照。 */
 function textAt(editor, range) {

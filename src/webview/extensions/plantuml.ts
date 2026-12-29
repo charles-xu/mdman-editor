@@ -7,9 +7,9 @@
  * Graphviz binary or network access is needed. It lives in a lazy chunk and is
  * fetched only when a document actually contains a PlantUML block.
  */
-import { Node, mergeAttributes, type Editor, type NodeViewRendererProps } from '@tiptap/core';
-import { createDiagramNodeView } from './diagramNodeView';
-import { editingSourceCount, sourceEditEscapePlugin } from './sourceEdit';
+import type { Editor } from '@tiptap/core';
+import { createDiagramNode, insertDiagramNode, type DiagramNodeOptions } from './diagramNode';
+import { editingSourceCount } from './sourceEdit';
 
 export const PLANTUML_LANGUAGES = ['plantuml', 'puml'];
 
@@ -72,117 +72,35 @@ export function editingPlantumlCount(): number {
 
 /** 插入一个带示例内容的 PlantUML 图块（工具栏、快捷键与 `/` 菜单共用）。 */
 export function insertPlantuml(editor: Editor): boolean {
-  return editor
-    .chain()
-    .focus()
-    .insertContent({
-      type: 'plantuml',
-      attrs: { language: 'plantuml' },
-      content: [{ type: 'text', text: '@startuml\nAlice -> Bob : 你好\n@enduml' }],
-    })
-    .run();
+  return insertDiagramNode(editor, 'plantuml', 'plantuml', '@startuml\nAlice -> Bob : 你好\n@enduml');
 }
 
-export interface PlantumlOptions {
-  debounce: number;
-  onRenderError?: (source: string, message: string) => void;
-  onBeforeDelete?: () => void;
-}
+export interface PlantumlOptions extends DiagramNodeOptions {}
 
-export const Plantuml = Node.create<PlantumlOptions>({
+export const Plantuml = createDiagramNode<PlantumlOptions>({
   name: 'plantuml',
   priority: 190,
-  group: 'block',
-  content: 'text*',
-  marks: '',
-  code: true,
-  defining: true,
-  isolating: true,
-
-  addOptions() {
-    return { debounce: 250, onRenderError: undefined };
-  },
-
-  addAttributes() {
-    return {
-      language: {
-        default: 'plantuml',
-        parseHTML: element => element.getAttribute('data-language'),
-        renderHTML: attributes => ({ 'data-language': attributes.language }),
-      },
-    };
-  },
-
-  parseHTML() {
-    return [
-      { tag: 'pre[data-language="plantuml"]', preserveWhitespace: 'full' },
-      { tag: 'pre[data-language="puml"]', preserveWhitespace: 'full' },
-      {
-        tag: 'pre',
-        preserveWhitespace: 'full',
-        getAttrs: (element: HTMLElement) => {
-          const preLanguage = element.getAttribute('data-language');
-          if (preLanguage && isPlantumlLanguage(preLanguage)) return {};
-          const code = element.querySelector('code');
-          if (!code) return false;
-          if (code.classList.contains('language-plantuml') || code.classList.contains('language-puml')) return {};
-          const codeLanguage = code.getAttribute('data-language');
-          if (codeLanguage && isPlantumlLanguage(codeLanguage)) return {};
-          return false;
-        },
-      },
-    ];
-  },
-
-  renderHTML({ HTMLAttributes }) {
-    const language = String(HTMLAttributes['data-language'] ?? 'plantuml');
-    return [
-      'pre',
-      mergeAttributes(HTMLAttributes, { class: 'mle-plantuml' }),
-      ['code', { class: `language-${isPlantumlLanguage(language) ? language : 'plantuml'}` }, 0],
-    ];
-  },
-
-  markdownTokenName: 'code',
-
-  parseMarkdown: (token, helpers) => {
-    const language = String(token.lang || '').trim().toLowerCase();
-    const isPlantumlFence = token.type === 'code' && isPlantumlLanguage(language);
-    if (!isPlantumlFence) return [];
-    const text = token.text ?? '';
-    return helpers.createNode('plantuml', { language }, text ? [helpers.createTextNode(text)] : []);
-  },
-
-  renderMarkdown: (node, helpers) => {
-    const language = (node.attrs?.language as string) || 'plantuml';
-    const body = helpers.renderChildren(node.content || [], '\n').replace(/\s+$/, '');
-    return `\`\`\`${language}\n${body}\n\`\`\``;
-  },
-
-  addNodeView() {
-    const debounce = this.options.debounce;
-    const onRenderError = this.options.onRenderError;
-    const onBeforeDelete = this.options.onBeforeDelete;
-    return (props: NodeViewRendererProps) =>
-      createDiagramNodeView(props, {
-        nodeName: 'plantuml',
-        kind: 'plantuml',
-        label: 'PlantUML',
-        wrapClass: 'mle-diagram-wrap mle-plantuml-wrap',
-        previewClass: 'mle-diagram-preview mle-plantuml-preview',
-        sourceClass: 'mle-diagram-source mle-plantuml-source',
-        barClass: 'mle-plantuml-bar',
-        hint: 'PlantUML 源码 · Esc 完成',
-        loadingLabel: 'PlantUML 渲染中…',
-        debounce,
-        renderSvg: renderPlantumlSvg,
-        onRenderError,
-        onBeforeDelete,
-        viewer: { label: 'PlantUML' },
-      });
-  },
-
-  addProseMirrorPlugins() {
-    return [sourceEditEscapePlugin()];
-  },
+  defaultLanguage: 'plantuml',
+  dataLanguages: ['plantuml', 'puml'],
+  isLanguage: isPlantumlLanguage,
+  checkPreLanguage: true,
+  htmlClass: 'mle-plantuml',
+  codeClass: language => `language-${isPlantumlLanguage(language) ? language : 'plantuml'}`,
+  defaultOptions: { debounce: 250, onRenderError: undefined },
+  nodeView: options => ({
+    nodeName: 'plantuml',
+    kind: 'plantuml',
+    label: 'PlantUML',
+    wrapClass: 'mle-diagram-wrap mle-plantuml-wrap',
+    previewClass: 'mle-diagram-preview mle-plantuml-preview',
+    sourceClass: 'mle-diagram-source mle-plantuml-source',
+    barClass: 'mle-plantuml-bar',
+    hint: 'PlantUML 源码 · Esc 完成',
+    loadingLabel: 'PlantUML 渲染中…',
+    debounce: options.debounce,
+    renderSvg: renderPlantumlSvg,
+    onRenderError: options.onRenderError,
+    onBeforeDelete: options.onBeforeDelete,
+    viewer: { label: 'PlantUML' },
+  }),
 });

@@ -15,25 +15,11 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-const { applyExternalContent } = await import('../dist/test/externalContent.js');
+import { dom, createEditor, applyExternalContent, openTestEditor } from './fixtures/editor.mjs';
 
 const SOURCE = 'flowchart LR\n  A --> B';
 
-function open() {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  applyExternalContent(editor, `\`\`\`mermaid\n${SOURCE}\n\`\`\`\n`);
-  return editor;
-}
+const open = () => openTestEditor(`\`\`\`mermaid\n${SOURCE}\n\`\`\`\n`, { external: true });
 
 /** The mermaid node's own text, straight from the document. */
 function mermaidText(editor) {

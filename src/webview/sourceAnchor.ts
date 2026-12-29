@@ -2,31 +2,30 @@
  * Rich view -> Markdown source line mapping, used by source mode to keep the
  * raw pane on the block the user is looking at.
  *
- * The rich view has no line map: ProseMirror positions count nodes, not lines,
- * and it never holds the file's bytes. What DOES hold is document order: the
- * headings, paragraphs and lists on screen are the same top-level blocks as in
- * the source, in the same sequence.
- *
- * The search runs over **the file's own body bytes**, handed over by the host
- * (`basisBody` in `main.ts`), because the source pane shows those bytes and the
- * answer is used as a FILE line. It used to run over `editor.getMarkdown()` -
- * the renderer's own serialization - on the assumption that the two differ only
- * by front matter. They do not: the serializer inserts a blank line before and
- * after every table (~2 lines per table), re-spaces table cells, rewrites
- * links. Measured with `npm run probe:precision`, that drift accumulates with
- * the table count - README 13.3 lines on average, a 99-table spec 109.7 lines
- * (max 228), i.e. the pane was parked a fifth of the document away from the
- * reader. Against the file's own bytes the same mapping is exact.
- *
- * `getMarkdown()` survives only as a fallback for the window before the host
- * has pushed anything; it is never the intended basis.
- *
- * A block that cannot be matched is interpolated between its matched
- * neighbours, which keeps a miss local (a table too narrow to match, say)
- * instead of shifting every block after it. Measured on this repo's own
- * README/CHANGELOG: 99.6% of blocks land on the exact source line, and every
- * block lands in the right one.
+ * The search runs over the file's own body bytes (the same bytes the source pane
+ * shows), never over `editor.getMarkdown()`: the serializer's blank-line and
+ * table-cell rewrites drift by lines. Unmatched blocks are interpolated between
+ * matched neighbours so a miss stays local.
  */
+import type { Node as PMNode } from '@tiptap/pm/model';
+
+/** Searchable text of a top-level block; image-only blocks fall back to alt/src.
+ * Tables use only the header row so the needle lands on the table's first source line
+ * (whole-table text concatenates cells without the pipes/delimiter row). */
+export function blockSearchText(node: PMNode): string {
+  if (node.type.name === 'table') {
+    const header = node.firstChild?.textContent ?? '';
+    if (header.trim().length > 0) return header;
+  }
+  const text = node.textContent;
+  if (text.trim().length > 0) return text;
+  let extra = '';
+  node.descendants(child => {
+    if (child.type.name === 'image') extra += ` ${child.attrs.alt ?? ''} ${child.attrs.src ?? ''}`;
+    return true;
+  });
+  return extra;
+}
 
 /**
  * Strip Markdown decoration so the rich view's text meets the source's words:
@@ -81,7 +80,7 @@ const SEARCH_WINDOW = 400;
  * caller decides what a blank node searches for, and an empty string is skipped
  * with interpolation.
  */
-export function mapBlocksToSourceLines(body: string, texts: string[]): number[] {
+export function mapBlocksToSourceLines(body: string, texts: string[], blockTypes?: string[]): number[] {
   const rawLines = body.split('\n');
   const lines = rawLines.map(normalizeForAnchor);
   // First line: the block's opening words. Second line onward: the whole block,
@@ -151,7 +150,20 @@ export function mapBlocksToSourceLines(body: string, texts: string[]): number[] 
     }
   }
 
-  return interpolate(matched, lines.length);
+  const result = interpolate(matched, lines.length);
+  if (blockTypes) {
+    for (let index = 0; index < result.length; index += 1) {
+      if (blockTypes[index] !== 'mermaid' && blockTypes[index] !== 'plantuml') continue;
+      // 图块文本是围栏内代码，搜索会落到首行代码；图块锚点应在围栏起始行。
+      for (let probe = result[index]; probe >= Math.max(0, result[index] - 8); probe -= 1) {
+        if (/^\s*(?:>\s*)*(```|~~~)/.test(rawLines[probe] ?? '')) {
+          result[index] = probe;
+          break;
+        }
+      }
+    }
+  }
+  return result;
 }
 
 /**

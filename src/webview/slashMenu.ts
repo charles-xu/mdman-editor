@@ -17,7 +17,7 @@ import { Plugin as PMPlugin } from '@tiptap/pm/state';
 import { toggleCodeBlockSelection } from './codeBlockToggle';
 import { insertMermaid } from './extensions/mermaid';
 import { insertPlantuml } from './extensions/plantuml';
-import { openFigureRefPicker } from './figureRefPicker';
+import { el } from './dom';
 
 export type SlashGroup = '块' | '列表' | '行内' | '图表' | '插入';
 
@@ -178,14 +178,6 @@ export const SLASH_ITEMS: SlashItem[] = [
       editor.chain().focus().insertContent('[链接文字](https://example.com)').run(),
   },
   {
-    id: 'figureRef',
-    label: '引用图表',
-    group: '插入',
-    keywords: ['ref', 'reference', 'figure', 'table', 'yinyong', 'tubiao'],
-    hint: '插入 {{图:标题}} 引用',
-    run: editor => openFigureRefPicker(editor),
-  },
-  {
     id: 'footnote',
     label: '脚注',
     group: '插入',
@@ -309,8 +301,7 @@ export function createSlashMenu(items: SlashItem[] = SLASH_ITEMS): Extension {
 
       const ensurePopup = (): HTMLElement => {
         if (popup) return popup;
-        const element = document.createElement('div');
-        element.className = 'mle-slash';
+        const element = el('div', 'mle-slash');
         element.setAttribute('role', 'listbox');
         element.addEventListener('mousedown', event => event.preventDefault());
         document.body.appendChild(element);
@@ -332,16 +323,9 @@ export function createSlashMenu(items: SlashItem[] = SLASH_ITEMS): Extension {
         element.style.display = 'block';
         element.replaceChildren(
           ...state.items.slice(0, 12).map((item, index) => {
-            const row = document.createElement('div');
-            row.className = 'mle-slash-row' + (index === state.index ? ' is-active' : '');
+            const row = el('div', 'mle-slash-row' + (index === state.index ? ' is-active' : ''));
             row.setAttribute('role', 'option');
-            const label = document.createElement('span');
-            label.className = 'mle-slash-label';
-            label.textContent = item.label;
-            const hint = document.createElement('span');
-            hint.className = 'mle-slash-hint';
-            hint.textContent = item.hint;
-            row.append(label, hint);
+            row.append(el('span', 'mle-slash-label', item.label), el('span', 'mle-slash-hint', item.hint));
             row.addEventListener('click', () => apply(index));
             return row;
           })

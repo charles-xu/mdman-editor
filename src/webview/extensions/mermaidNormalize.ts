@@ -1,21 +1,4 @@
-/**
- * Normalize Mermaid fences into the `mermaid` node, however they arrive.
- *
- * There were two paths and only one of them worked:
- *
- *   - opening a file: markdown is parsed, `Mermaid.parseMarkdown` claims the
- *     fence, you get a `mermaid` node with a live preview;
- *   - TYPING ```` ```mermaid ```` + Enter: TipTap's CodeBlock input rule fires
- *     first and creates a `codeBlock` with `language: "mermaid"`. That is just a
- *     highlighted code box - no preview logic runs at all. This is exactly the
- *     "转成了输入框但不渲染" report; mermaid itself was never the problem (the
- *     user's own diagram renders to a 43 KB SVG in the real webview).
- *
- * Rather than racing the CodeBlock rule, normalize afterwards: any top-level
- * `codeBlock` whose language is a Mermaid dialect becomes a `mermaid` node with
- * the same content. That covers typing, pasting, IME commits and programmatic
- * inserts with one rule instead of three.
- */
+/** Normalize Mermaid fences into the `mermaid` node however they arrive (typing, paste, IME). */
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import type { Node as PMNode } from '@tiptap/pm/model';

@@ -2,7 +2,7 @@ import 'katex/dist/katex.min.css';
 import './theme.css';
 import type { Editor } from '@tiptap/core';
 import { hasPreDeleteAnchor, rememberPreDeleteAnchor, undoRestoringAnchor } from './undoAnchor';
-import { createEditor, refreshHeadingNumbers } from './editor';
+import { createEditor, markdownForSelection, refreshHeadingNumbers } from './editor';
 import { DocumentSyncController } from './syncController';
 import { joinFrontMatter, linesAboveBody, splitFrontMatter } from './frontmatter';
 import {
@@ -17,15 +17,16 @@ import { scrollBlockToCenter } from './scrollBlockToCenter';
 import { undoChangeFromTransaction, blockPosAt } from './undoHighlight';
 import { applyExternalContent } from './externalContent';
 import { applyExternalUpdate } from './externalUpdate';
-import { foldAllHeadings, unfoldAllHeadings } from './extensions/headingFold';
-import { mapBlocksToSourceLines, normalizeForAnchor } from './sourceAnchor';
+import { foldAllHeadings, unfoldAllHeadings, refreshHeadingFold } from './extensions/headingFold';
+import { mapBlocksToSourceLines, normalizeForAnchor, blockSearchText } from './sourceAnchor';
 import { createSearchBridge } from './searchBridge';
 import { insertPlainText } from './plainPaste';
 import { EXAMPLE_BLOCK_MATH, insertBlockMath } from './extensions/math';
 import { createViewportReporter } from './viewportReporter';
-import { setUndoFlash } from './extensions/searchHighlight';
+import { setUndoFlash, setJumpFlash } from './extensions/searchHighlight';
+import { flashTarget, flashChange } from './revealFeedback';
 import { isHistoryTransaction } from '@tiptap/pm/history';
-import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostToWebview, type LossReportDto } from '../shared/protocol';
+import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostRequestMessage, type HostToWebview, type LossReportDto } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';
 import { SHORTCUT_BINDINGS, bindingId, configureShortcuts, keyName, lookupBinding, shortcutLabelFor } from './shortcuts';
 import { openShortcutDialog, shortcutDialogOpen } from './shortcutDialog';
@@ -33,11 +34,11 @@ import { attachContextMenu, contextMenuOpen, showContextMenu, type ContextMenuIt
 import { closePrompt, promptOpen, showPrompt } from './anchoredPrompt';
 import { selectTableCellAt, setCsvExportHandler, tableMenuItems } from './extensions/tableControls';
 import { syncTableLayout } from './tableSticky';
-import { runLint } from './lint';
+import { runLint, type LintIssue } from './lint';
 import { createLintPanel } from './lintPanel';
 import { createMetaPanel } from './metaPanel';
-import { openFigureRefPicker } from './figureRefPicker';
 import { createToolbar, type ToolbarButton, type ToolbarGroup } from './toolbar';
+import { TOOLBAR_ICONS } from './toolbarIcons';
 import {
   DEFAULT_SPELL_STATE,
   dictionaryLoaded,
@@ -115,19 +116,8 @@ let documentVersion = 0;
 /** The exact content the renderer currently holds, as delivered by the host. */
 let lastKnownContent: string | null = null;
 /**
- * The file's BODY bytes as the host last saw them - the basis the block ->
- * source-line map searches. Front matter is split off before storing, so the
- * line numbers stay body-relative and every caller keeps converting through
- * `fileLineOf` exactly once.
- *
- * It goes stale for the length of one write-back (the file is debounced ~400 ms
- * behind the burst, and the host pushes a fresh basis once the edit lands). That
- * window is harmless by construction: the block list comes from the CURRENT doc
- * while the search runs over slightly older bytes, and a block whose text is not
- * found is INTERPOLATED between neighbours rather than shifting everything after
- * it - so the error stays local to the block being typed and corrects itself on
- * the next push. Rebuilding the basis from `getMarkdown()` during that window
- * would trade a local miss for the table-drift bug this whole path exists to fix.
+ * The file's BODY bytes as the host last saw them, the basis for the block ->
+ * source-line map. Front matter is split off so line numbers stay body-relative.
  */
 let basisBody: string | null = null;
 let options: EditorOptions = {
@@ -144,12 +134,7 @@ let options: EditorOptions = {
   shortcuts: {},
 };
 
-/**
- * 把编辑区版式配置（字体/字号/行距/段距）套到编辑器根节点上。0/空 = 跟随 VS Code 默认。
- *
- * 段距走一个 CSS 变量而不是逐条改 margin：p、li > p、blockquote p、紧凑列表
- * 的内层 margin 都读同一个值，改一处即全同步。
- */
+/** 把编辑区版式配置（字体/字号/行距/段距）套到编辑器根节点；0/空 = 跟随 VS Code 默认。 */
 function applyTypography(): void {
   const host = editorHost;
   if (options.fontFamily) host.style.setProperty('font-family', options.fontFamily);
@@ -162,13 +147,7 @@ function applyTypography(): void {
   else host.style.removeProperty('--mle-para-gap');
 }
 
-/**
- * 把拼写配置（自定义词表 / 强制标记）套进检查器。
- *
- * 这两个设置来自 VS Code 配置，是「跨文件、跨会话」的；右键「忽略此词」只写进
- * webview 状态，是「当前这一个文件」的。两者刻意分开：一个词该全局放行还是只在
- * 这篇文档里放行，是两件事。
- */
+/** 把拼写配置（自定义词表 / 强制标记）套进检查器。 */
 function applySpellOptions(): void {
   setUserWords(options.spellWords ?? []);
   spellState.flagged = Object.fromEntries(
@@ -199,12 +178,7 @@ function applyHeadingNumbering(): void {
   refreshHeadingNumbers(editor);
 }
 
-/**
- * 切换当前文档的标题编号（工具栏「编号」按钮）。
- *
- * 与拼写开关、缩放同一套存储：写进 webview state，按文件记住；同时告诉宿主
- * 这个覆盖值，好让侧栏大纲按同一开关显示当前文档。
- */
+/** 切换当前文档的标题编号（工具栏「编号」按钮）。 */
 function setHeadingNumbering(enabled: boolean): void {
   const value = enabled ? 'auto' : 'off';
   void vscode.setState(mergeState(vscode.getState<unknown>(), { headingNumbering: value }));
@@ -214,13 +188,7 @@ function setHeadingNumbering(enabled: boolean): void {
   toast(enabled ? '标题编号已开启' : '标题编号已关闭');
 }
 
-/**
- * 拼写检查状态（被忽略的词 + 总开关），存在 webview state 里，跨标签切换与会话。
- * 绝不写进 Markdown。
- *
- * 存储键从 `spell`（只放 ignored 映射）换成 `spellState`（放整个对象），因为总开关
- * 也要持久化。旧键仍然读——升级后第一次打开不该把用户的忽略词列表清空。
- */
+/** 拼写检查状态存在 webview state 里，跨标签切换与会话。 */
 const spellState: SpellState = { ...DEFAULT_SPELL_STATE };
 
 function readSpellState(): SpellState {
@@ -228,8 +196,7 @@ function readSpellState(): SpellState {
   if (stored?.spellState) {
     spellState.ignored = { ...spellState.ignored, ...stored.spellState.ignored };
     if (stored.spellState.flagged) spellState.flagged = { ...stored.spellState.flagged };
-    // 只有**显式开过**才算开。旧版本没有这个字段，读到的 `undefined` 归为关 ——
-    // 默认关是用户 2026-11-29 的新要求，不能被一句「兼容旧状态」顶掉。
+    // 只有显式开过才算开：`undefined`（旧状态没有这个字段）归为关。
     spellState.enabled = stored.spellState.enabled === true;
   } else if (stored?.spell) {
     spellState.ignored = { ...spellState.ignored, ...stored.spell };
@@ -241,14 +208,7 @@ function persistSpellState(): void {
   void vscode.setState(mergeState(vscode.getState<unknown>(), { spellState: { ...spellState } }));
 }
 
-/**
- * 总开关。关掉后标红、右键建议、Ctrl+. 全部停用（decoration 清空）。
- *
- * 打开是**异步**的：词典是独立 chunk，要先拉、再解析，然后强制重算一次
- * decoration。先返回、让按钮立刻响应，chunk 到了再补标红 —— 否则点一下要卡
- * 300ms 才有反应。拉不到时把开关退回关，并明确告诉用户（静默失败会让
- * 「打开了但没效果」这个谜团留在这里）。
- */
+/** 拼写总开关：关掉后标红、右键建议、Ctrl+. 全部停用。 */
 function setSpellEnabled(enabled: boolean): Promise<void> {
   spellState.enabled = enabled;
   persistSpellState();
@@ -272,13 +232,7 @@ function setSpellEnabled(enabled: boolean): Promise<void> {
 let editor: Editor;
 let sync: DocumentSyncController;
 
-/**
- * 字数统计：把全文与选中范围的字数/字符数发给宿主，由宿主在状态栏显示
- * （行数由宿主按 TextDocument 源文件算）。
- *
- * 节流而不是每次按键/选区移动都算：拖选会产生一连串事务，整篇可见文本的
- * 统计虽便宜也没必要跟着每一帧跑。100ms 的延迟用户感觉不到。
- */
+/** 把全文与选中范围的计数发给宿主，由宿主在状态栏显示。 */
 let statsTimer: number | undefined;
 
 function scheduleStats(): void {
@@ -296,35 +250,8 @@ function pushStats(): void {
 }
 
 /**
- * Source line (1-based, BODY-relative) at the TOP of the rich view, interpolated
- * INSIDE the block that is there.
- *
- * Source mode uses it so the raw pane opens where the user is reading instead of
- * at line 1, and every scroll frame re-uses it. The mapping (block text -> source
- * line) is the same one `viewport.line` sends while scrolling, and it is rebuilt
- * only when the source changes - see `sourceAnchors` below.
- *
- * Block granularity alone leaves a whole-block dead zone: a code block or table
- * spans dozens of source lines and the pane would sit still for all of them,
- * then jump. Measured with `npm run probe:precision`: the pane was 4.4 lines
- * behind on this repo's README and 11.4 on a 99-table spec, and the dead run
- * lasted a full screen. So the block's own DOM height is used as the ruler:
- * `fraction` of the way down the rendered block becomes `fraction` of the way
- * down its source lines. Proportional, not exact - a wrapped paragraph's lines
- * are not equally tall - but it turns "a screen of nothing, then a jump" into
- * continuous tracking, which is what the pane is for.
- *
- * The returned value is fractional on purpose; callers round at the wire, where
- * lines (not positions) are the unit. A single-line block returns the integer it
- * always did - no churn for the common case.
- *
- * Body-relative because the map it reads is built against the file's body
- * bytes; EVERY caller handing this to the host must go through `fileLineOf`
- * first. The wire speaks file lines only, so two conventions never meet.
- *
- * Returns `undefined` rather than a guess when there is no usable mapping; the
- * host then falls back to leaving the pane at the top, which is at least
- * honest.
+ * Source line (1-based, BODY-relative) at the top of the rich view, interpolated
+ * inside the block that is there; source mode opens the raw pane at this line.
  */
 function topVisibleSourceLine(): number | undefined {
   if (!editor) return undefined;
@@ -376,21 +303,10 @@ function topVisibleSourceLine(): number | undefined {
   return line + fraction * (next - line);
 }
 
-/**
- * Line cache, keyed on the ProseMirror document object. Selection-only
- * transactions (every scroll-adjacent one) reuse the same `doc`, so a scroll
- * frame never pays for the mapping; an edit produces a new `doc` and both are
- * rebuilt once. Measured ~5 ms per rebuild for an 870-block document.
- */
+/** Line cache keyed on the ProseMirror document; selection-only transactions reuse it. */
 let anchorCache: { doc: unknown; lines: number[] } | null = null;
 
-/**
- * Refresh the map's basis: the file body exactly as the host last saw it.
- *
- * Cheap (two string fields, one cache drop) and deliberately separate from
- * `applyContent` - the ack path gets the file's new bytes without the renderer
- * rebuilding anything, because the renderer already holds that content.
- */
+/** Refresh the map's basis: the file body exactly as the host last saw it. */
 function setAnchorBasis(content: string): void {
   const { body } = splitFrontMatter(content);
   if (body === basisBody) return;
@@ -420,10 +336,12 @@ function sourceAnchors(): number[] | null {
   // One entry per top-level node, empty paragraphs included: the returned array
   // is indexed by block index, so skipping a node would shift the mapping.
   const texts: string[] = [];
+  const types: string[] = [];
   doc.forEach(node => {
-    texts.push(node.textContent);
+    texts.push(blockSearchText(node));
+    types.push(node.type.name);
   });
-  const lines = mapBlocksToSourceLines(body, texts).map(line => line + 1);
+  const lines = mapBlocksToSourceLines(body, texts, types).map(line => line + 1);
   anchorCache = { doc, lines };
   return lines;
 }
@@ -471,28 +389,52 @@ const zoom = createZoomController({
   onChange: () => toolbar?.refresh(),
 });
 
-/**
- * Only selection + scroll may be persisted, and only for the document version
- * they were captured at. Content is never stored here - the TextDocument owns
- * it, and a stale copy in webview state is how "the editor ate my file" bugs
- * start.
- */
-let stateFrame: number | undefined;
+/** Only selection + scroll may be persisted, and only for the current document version. */
+let stateTimer: number | undefined;
+let lastStateWrite = 0;
+const STATE_PERSIST_INTERVAL_MS = 150;
 
+function writePresentationState(): void {
+  if (!editor) return;
+  const { from, to } = editor.state.selection;
+  // 合并写入，不整体覆盖：同一条 state 里还放着拼写忽略词、工具栏折叠状态与
+  // 缩放档位。整体覆盖会让「滚动一下」把其他设置悄悄清空。
+  void vscode.setState(
+    mergeState(
+      vscode.getState<unknown>(),
+      makePresentationState(documentVersion, { from, to }, editorHost.scrollTop)
+    )
+  );
+}
+
+/** 滚动/选区变化频繁触发：节流到 ~150ms 一次，尾调用保证最终状态落盘。 */
 function persistPresentationState(): void {
-  if (stateFrame !== undefined) return;
-  stateFrame = requestAnimationFrame(() => {
-    stateFrame = undefined;
-    const { from, to } = editor.state.selection;
-    // 合并写入，不整体覆盖：同一条 state 里还放着拼写忽略词、工具栏折叠状态与
-    // 缩放档位。整体覆盖会让「滚动一下」把其他设置悄悄清空。
-    void vscode.setState(
-      mergeState(
-        vscode.getState<unknown>(),
-        makePresentationState(documentVersion, { from, to }, editorHost.scrollTop)
-      )
-    );
-  });
+  const now = Date.now();
+  const elapsed = now - lastStateWrite;
+  if (elapsed >= STATE_PERSIST_INTERVAL_MS) {
+    lastStateWrite = now;
+    if (stateTimer !== undefined) {
+      window.clearTimeout(stateTimer);
+      stateTimer = undefined;
+    }
+    writePresentationState();
+    return;
+  }
+  if (stateTimer !== undefined) return;
+  stateTimer = window.setTimeout(() => {
+    stateTimer = undefined;
+    lastStateWrite = Date.now();
+    writePresentationState();
+  }, STATE_PERSIST_INTERVAL_MS - elapsed);
+}
+
+function flushPresentationState(): void {
+  if (stateTimer !== undefined) {
+    window.clearTimeout(stateTimer);
+    stateTimer = undefined;
+  }
+  lastStateWrite = Date.now();
+  writePresentationState();
 }
 
 function restorePresentationState(): void {
@@ -509,28 +451,27 @@ function restorePresentationState(): void {
 }
 
 editorHost.addEventListener('scroll', persistPresentationState, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushPresentationState();
+});
+window.addEventListener('pagehide', flushPresentationState);
 
-/**
- * Body line -> file line. Every value the host receives goes through this; the
- * offset itself comes from the shared parser, so the host's subtraction on the
- * way back is guaranteed to use the same number.
- *
- * Rounded, because the value may be fractional (see `topVisibleSourceLine`) and
- * the wire - a source pane, a tree view - can only place a WHOLE line. The
- * rounding lives here rather than at each call site so no caller can leak a
- * fractional line into the protocol.
- */
+let tableLayoutTimer: number | undefined;
+function scheduleTableLayout(): void {
+  if (tableLayoutTimer !== undefined) return;
+  tableLayoutTimer = window.setTimeout(() => {
+    tableLayoutTimer = undefined;
+    syncTableLayout(editorHost);
+  }, 120);
+}
+window.addEventListener('resize', scheduleTableLayout);
+
+/** Body line -> file line (adds the front matter line count). */
 function fileLineOf(bodyLine: number): number {
   return Math.round(bodyLine + linesAboveBody(frontMatter, bodyPrefix));
 }
 
-/**
- * The block at the top of the rich view, as a FILE line - what the host wants.
- *
- * `source.open` and `toggleSourceMode` both need it: the pane they open speaks
- * file lines, and handing it a body line would land the user N lines above
- * where they were reading on any document with front matter.
- */
+/** The block at the top of the rich view, as a 1-based FILE line. */
 function topVisibleFileLine(): number | undefined {
   const bodyLine = topVisibleSourceLine();
   return bodyLine === undefined ? undefined : fileLineOf(bodyLine);
@@ -577,139 +518,106 @@ function serialize(): string {
   return joinFrontMatter(frontMatter, editor.getMarkdown(), bodyPrefix);
 }
 
-/**
- * Jump to a heading chosen in the outline tree. Matched by text + level rather
- * than by source line, because the renderer has no line map and inventing one
- * would be a second source of truth.
- *
- * The comparison goes through `normalizeForAnchor` because the outline hands
- * over the RAW Markdown line (`## **粗体**与代码`) while this side only has the
- * parsed text (`粗体与代码`). Comparing them directly made every heading with
- * inline emphasis, code or a link un-clickable - the click did nothing at all.
- */
-function revealHeading(text: string, level: number): void {
+/** Jump to a heading chosen in the outline tree, disambiguated by the host's 0-based line. */
+function revealHeading(text: string, level: number, line?: number): void {
   const wanted = normalizeForAnchor(text);
+  const lines = sourceAnchors();
+  const bodyLine = line === undefined ? undefined : line + 1 - linesAboveBody(frontMatter, bodyPrefix);
   let target = -1;
+  let bestDistance = Infinity;
+  let index = 0;
   editor.state.doc.forEach((node, offset) => {
-    if (target >= 0) return;
     if (
       node.type.name === 'heading' &&
       Number(node.attrs.level) === level &&
       normalizeForAnchor(node.textContent) === wanted
     ) {
-      target = offset;
+      const distance = bodyLine !== undefined && lines ? Math.abs((lines[index] ?? bodyLine) - bodyLine) : 0;
+      if (target < 0 || distance < bestDistance) {
+        target = offset;
+        bestDistance = distance;
+      }
     }
+    index += 1;
   });
-  if (target < 0) return;
+  if (target < 0) {
+    if (line !== undefined) revealSourceLine(line + 1, true);
+    return;
+  }
   // `scrollIntoView: false` 是必需的：tiptap 的 `focus()` 会在下一帧的 rAF 里再跑
   // 一次 `view.scrollIntoView()`（最近边缘对齐），它晚于下面的居中执行，会把刚
   // 居中好的标题拉回视口边缘。
   editor.chain().focus(null, { scrollIntoView: false }).setTextSelection(target + 1).run();
-  scrollBlockToCenter(editorHost, editor.view.nodeDOM(target) as HTMLElement | null);
+  // 先清掉精确范围（可能派发一次 decoration 事务），再取 DOM 加块高亮；
+  // 否则 decoration 更新可能替换节点 DOM，让 class 加在旧节点上。
+  flashJumpRange(null);
+  const dom = editor.view.nodeDOM(target) as HTMLElement | null;
+  scrollBlockToCenter(editorHost, dom);
+  flashTarget(dom);
 }
 
-/**
- * 撤销/重做之后：把刚才改动的那一段滚到视口正中，并闪一下高亮。
- *
- * 用户 2026-12-15 报的：「CTRL+Z 撤销时，能否跳转并高亮对应修改的地方，不然不知道
- * 发生了什么」。长文档里撤销之后，除了光标什么都没留下，用户既不知道撤掉了什么，
- * 也不知道它在哪。
- *
- * 改动范围从历史事务的逆 step 里取（见 `undoHighlight.ts`）：实测在「第一段文字」
- * 里插入三个字再撤销，拿到 `{from:5, to:8}`，正是那三个字。不需要额外快照。
- *
- * 滚动自己算而不是交给 ProseMirror：它的 `scrollIntoView()` 是「最近边缘对齐」，
- * 与大纲点击踩过的是同一个坑——那样滚动的位置可能离屏幕中线很远，等于没指。
- * 高亮挂在装饰器上（`setUndoFlash`），所以既不进 Markdown 也不进撤销栈。
- */
+/** 撤销操作后把改动段滚到视口正中并闪一下高亮（装饰，不进 Markdown / 撤销栈）。 */
 let undoFlashTimer: number | undefined;
 
 function showUndoChange(transaction: Parameters<typeof undoChangeFromTransaction>[0]): void {
   const change = undoChangeFromTransaction(transaction);
   if (!change) return;
-  // 改动所在的**顶层块**：`nodeDOM(change.from)` 在内联位置（段落中间的某个字）
-  // 拿到的是那段文字自己的包装节点，不是段落——直接拿它居中会把目标算在半个块上，
-  // 实测偏差 192px。先解析到顶层节点的起始位置再取 DOM。
+  flashJumpRange(null);
+  setUndoFlash(editor.view, [change]);
+  // decoration 事务可能替换节点 DOM：先派发，再取 DOM 做块高亮与居中。
   const blockPos = blockPosAt(editor.state.doc, change.from);
   const block = editor.view.nodeDOM(blockPos) as HTMLElement | null;
-  // 先滚：`scrollBlockToCenter` 用的是当前布局的 rect，滚动之后再画高亮，
-  // 位置才对得上（画高亮本身不改变布局，但读 rect 时最好已经滚完）。
   scrollBlockToCenter(editorHost, block, 'auto');
-  setUndoFlash(editor.view, [change]);
+  if (block && block.nodeType === Node.ELEMENT_NODE) flashChange([block]);
   if (undoFlashTimer !== undefined) window.clearTimeout(undoFlashTimer);
-  // 比 CSS 动画（1600ms）略长：动画先把背景淡到透明，再由这里把装饰删掉。
-  // 反过来（先删装饰、后淡出）会看到高亮突然消失；只淡出不删，装饰会一直挂在
-  // 文档上，下一次查找高亮刷新时才被覆盖，等于漏了一个常驻的装饰集合。
   undoFlashTimer = window.setTimeout(() => {
     undoFlashTimer = undefined;
     if (editor) setUndoFlash(editor.view, []);
-  }, 1800);
+  }, 2200);
 }
 
-/* ------------------------------------------------------------------ *
- * 查找 / 替换面板（Ctrl+F / Ctrl+H）
- *
- * 为什么必须自己画：VS Code 的查找框只存在于文本编辑器里。自定义编辑器是
- * webview，`enableFindWidget` 属于 `WebviewPanelOptions`，而
- * `registerCustomEditorProvider` 的 options 里根本没有这一项（1.90 的类型定义
- * 只有 retainContextWhenHidden / supportsMultipleEditorsPerDocument），所以
- * 没有任何开关可拨。Ctrl+F 在富文本视图里此前无处可去 —— 用户报的就是这个。
- *
- * 实测（scripts/probe/search-panel.mjs）：Ctrl+F / Ctrl+H **能**到达渲染层
- * 自己的 keydown，不像 Ctrl+. 那样被工作台认领，所以不需要走宿主 keybinding
- * 转发那条路。
- *
- * 面板只管画与收键；文档的读写在下面这个 bridge 里，全部经由 ProseMirror 事务，
- * 因此替换是可撤销的、且序列化只看文档本身。
- * ------------------------------------------------------------------ */
+/* 查找 / 替换面板（Ctrl+F / Ctrl+H）：画在 webview 里，位置由 searchPanel.place() 计算。 */
 
 const searchBridge = createSearchBridge(() => editor, editorHost);
 
 
 /**
- * Put the line at `fileLine` (1-based) at the top of the rich view - without
- * touching the caret.
- *
- * The mirror of `viewport.line`. Used when the SOURCE pane is scrolled: the
- * user is reading the raw text, so the rich view has to catch up. Selection is
- * deliberately not moved - scrolling a pane is not editing, and moving the
- * caret would make the two panes fight over where the next keystroke lands.
- *
- * Interpolated inside the block, exactly like `topVisibleSourceLine` does in the
- * other direction. Top-aligning the block instead would make the two directions
- * disagree: the rich view would report the block's FIRST line no matter where in
- * the block it landed, and the pane would be dragged back up to that line. Doing
- * both proportionally is what makes a round trip come back where it started.
+ * Scroll the rich view to a 1-based FILE line. `highlight` = target jump
+ * (center + flash); false = source-pane scroll sync (align block top only).
  */
-function revealSourceLineTop(fileLine: number, flash = false): void {
+function revealSourceLine(fileLine: number, highlight = false): void {
   // The host speaks file lines; the block map below counts body lines.
   const spot = sourceLineToSpot(fileLine - linesAboveBody(frontMatter, bodyPrefix));
   if (!spot) return;
+  if (highlight) flashJumpRange(null);
   const dom = editor.view.nodeDOM(spot.pos) as HTMLElement | null;
   if (!dom || dom.nodeType !== Node.ELEMENT_NODE) return;
-  const hostRect = editorHost.getBoundingClientRect();
-  const rect = (dom as HTMLElement).getBoundingClientRect();
-  editorHost.scrollTop += rect.top - hostRect.top + spot.fraction * rect.height;
-  if (flash) {
-    const el = dom as HTMLElement;
-    el.classList.add('mle-external-changed');
-    window.setTimeout(() => el.classList.remove('mle-external-changed'), 2000);
+  if (highlight) {
+    scrollBlockToCenter(editorHost, dom);
+    flashTarget(dom);
+    return;
   }
+  const hostRect = editorHost.getBoundingClientRect();
+  const rect = dom.getBoundingClientRect();
+  editorHost.scrollTop += rect.top - hostRect.top + spot.fraction * rect.height;
 }
 
-/**
- * The ProseMirror position of the top-level block holding source line `line`,
- * plus how far INTO that block the line sits (0…1 of the block's source span).
- *
- * Inverse of `topVisibleSourceLine`: same cached block -> line map, searched
- * backwards for the last block that starts at or before `line`. A line in the
- * middle of a block belongs to that block; `fraction` says where. A single-line
- * block, or one whose successor starts on the same line, yields fraction 0 -
- * there is nothing to interpolate across, and top-aligning is then exact.
- *
- * Returns null when the line precedes every block (or there is no map), and the
- * caller leaves the viewport alone.
- */
+let jumpFlashTimer: number | undefined;
+function flashJumpRange(range: { from: number; to: number } | null): void {
+  if (jumpFlashTimer !== undefined) {
+    window.clearTimeout(jumpFlashTimer);
+    jumpFlashTimer = undefined;
+  }
+  if (!editor) return;
+  setJumpFlash(editor.view, range && range.to > range.from ? [range] : []);
+  if (!range || range.to <= range.from) return;
+  jumpFlashTimer = window.setTimeout(() => {
+    jumpFlashTimer = undefined;
+    if (editor) setJumpFlash(editor.view, []);
+  }, 2000);
+}
+
+/** ProseMirror position of the top-level block holding source line `line` + fraction into it. */
 function sourceLineToSpot(line: number): { pos: number; fraction: number } | null {
   const lines = sourceAnchors();
   if (!lines) return null;
@@ -736,17 +644,7 @@ function showOutOfSync(detail: string): void {
   banner.textContent = `${detail} Reload the editor to resynchronize.`;
 }
 
-/**
- * Transient feedback, anchored where the user is actually looking.
- *
- * Kept separate from the banner on purpose: the banner means "something is wrong
- * and stays wrong", this means "that key did something".
- *
- * It takes an anchor instead of always centring at the bottom because a toast
- * parked at the far corner is the same failure as the top-of-window input box:
- * the user has to hunt for the reply to their own action. When we know where the
- * gesture happened (the caret, the click), the notice belongs there.
- */
+/** Transient feedback anchored where the user is looking (banner is for persistent errors). */
 let toastEl: HTMLDivElement | null = null;
 let toastTimer: number | undefined;
 function toast(message: string, anchor?: { x: number; y: number }, ms = 1800): void {
@@ -802,20 +700,8 @@ function posAnchor(pos: number): { x: number; y: number } | null {
   }
 }
 
-/**
- * Requests that genuinely need the host: a native file dialog, a workbench
- * command. Prompting for TEXT is deliberately absent — the host's input box is
- * drawn at the top of the window, so text prompts are drawn in the webview at
- * the anchor instead (see `anchoredPrompt.ts`).
- */
-type HostRequest =
-  | 'insertImage'
-  | 'toggleSourceMode'
-  | 'toggleSidebar'
-  | 'docx.exportDialog'
-  | 'docx.exportAgain'
-  | 'exportCsv'
-  | 'diagnostics';
+/** Requests that genuinely need the host (native dialog / workbench command). */
+type HostRequest = HostRequestMessage['request'];
 
 function requestHost(request: HostRequest, line?: number): void {
   vscode.postMessage(line === undefined ? { type: 'host.request', request } : { type: 'host.request', request, line });
@@ -829,6 +715,7 @@ let readOnly = false;
 function toggleReadOnly(): void {
   readOnly = !readOnly;
   editor?.setEditable(!readOnly);
+  if (editor) refreshHeadingFold(editor);
   editorHost.classList.toggle('is-readonly', readOnly);
   toolbar?.refresh();
   toast(readOnly ? '只读预览已开启（Ctrl+Alt+R 退出）' : '只读预览已关闭');
@@ -837,13 +724,48 @@ function toggleReadOnly(): void {
 let lintIssueCount = 0;
 let lintTimer: number | undefined;
 
-function jumpToBlock(pos: number): void {
+const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TD', 'TH', 'TR', 'BLOCKQUOTE', 'PRE']);
+function isBlockTarget(el: HTMLElement): boolean {
+  return BLOCK_TAGS.has(el.tagName) || el.classList.contains('mle-diagram-wrap') || el.classList.contains('tableWrapper');
+}
+
+/** Nearest visible block element around a document position (works inside lists/tables). */
+function blockDomAt(pos: number): HTMLElement | null {
+  if (!editor) return null;
+  try {
+    const { node } = editor.view.domAtPos(pos);
+    let el: HTMLElement | null = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+    while (el && el !== editor.view.dom) {
+      if (isBlockTarget(el)) return el;
+      el = el.parentElement;
+    }
+  } catch {
+    // fall through to top-level fallback
+  }
+  const blockPos = blockPosAt(editor.state.doc, pos);
+  return editor.view.nodeDOM(blockPos) as HTMLElement | null;
+}
+
+function jumpToIssue(issue: LintIssue): void {
   if (!editor) return;
-  const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
-  if (!dom || dom.nodeType !== Node.ELEMENT_NODE) return;
-  scrollBlockToCenter(editorHost, dom);
-  dom.classList.add('mle-external-changed');
-  window.setTimeout(() => dom.classList.remove('mle-external-changed'), 2000);
+  const from = issue.from ?? issue.pos;
+  const to = issue.to ?? from;
+  // 先派发精确范围 decoration，再取目标 DOM：避免 decoration 更新替换节点后
+  // 把 class 加到旧节点上（表现为块高亮完全看不到）。
+  if (issue.inline && to > from) flashJumpRange({ from, to });
+  else flashJumpRange(null);
+  let target: HTMLElement | null = null;
+  if (!issue.inline) {
+    const exactDom = editor.view.nodeDOM(from) as HTMLElement | null;
+    // 只接受块级目标（含表格行）；标题带加粗/链接时 nodeDOM 可能返回内联
+    // <strong>/<a>，直接用会把 overlay 缩成一小段，必须退回最近块级元素。
+    if (exactDom && exactDom.nodeType === Node.ELEMENT_NODE && isBlockTarget(exactDom)) target = exactDom;
+  }
+  if (!target) target = blockDomAt(from);
+  if (target && target.nodeType === Node.ELEMENT_NODE) {
+    scrollBlockToCenter(editorHost, target);
+    flashTarget(target);
+  }
 }
 
 const lintPathWaiters = new Map<string, (missing: string[]) => void>();
@@ -859,7 +781,7 @@ function checkMissingPaths(paths: string[]): Promise<string[]> {
   });
 }
 
-const lintPanel = createLintPanel(() => editor, jumpToBlock, checkMissingPaths);
+const lintPanel = createLintPanel(() => editor, jumpToIssue, checkMissingPaths);
 
 const metaPanel = createMetaPanel(
   () => frontMatter,
@@ -897,11 +819,7 @@ window.addEventListener(
   true
 );
 
-/**
- * Focus mode needs to know which block the caret is in. Marking it with an
- * attribute is cheaper and more reliable than trying to express ":has(caret)"
- * in CSS.
- */
+/** Focus mode marks the caret's block with data-mle-active (cheaper than :has(caret)). */
 function markActiveBlock(): void {
   const previous = editorHost.querySelector('[data-mle-active]');
   previous?.removeAttribute('data-mle-active');
@@ -962,15 +880,7 @@ function currentLinkHref(): string {
  * Formatting toolbar.
  * ------------------------------------------------------------------ */
 
-/** Toolbar button groups. `binding.run` is shared with the keyboard, so a mouse
- * click and the keystroke can never disagree about what a command does.
- *
- * IMPORTANT: this is a FUNCTION, not a top-level const. esbuild folds the
- * shortcut bindings into the same bundle; a top-level `toolbarGroups` would be
- * evaluated before `SHORTCUT_BINDINGS` is initialized (模块提升顺序) and throw
- * `Cannot read properties of undefined` at load. Building lazily after the
- * editor exists guarantees the bindings are ready.
- */
+/** Top formatting toolbar: buttons share the Binding entries with the keyboard. */
 function buildToolbarGroups(): ToolbarGroup[] {
   return [
     {
@@ -1024,6 +934,11 @@ const ACTIVE_BY_BINDING: Record<string, () => boolean> = {
   'Mod+Shift+I': () => false, // 图片插入无激活态
 };
 
+function shortcutHint(key: string, fallback = ''): string {
+  const binding = SHORTCUT_BINDINGS.find(b => b.keys === key);
+  return binding ? shortcutLabelFor(binding) || fallback : fallback;
+}
+
 function tbOf(key: string): ToolbarButton | null {
   const binding = SHORTCUT_BINDINGS.find(b => b.keys === key);
   // 找不到绑定时返回 null（上层过滤），绝不 throw——模块顶层抛错会杀死整个
@@ -1042,7 +957,8 @@ function tbOf(key: string): ToolbarButton | null {
   return {
     id: bindingId(binding),
     label: binding.label,
-    hint: shortcutLabelFor(binding) || '未设置',
+    icon: TOOLBAR_ICONS[bindingId(binding)],
+    hint: shortcutHint(key) || '未设置',
     isActive: ACTIVE_BY_BINDING[key] ?? (() => false),
     isDisabled: () => !editor || (readOnly && !binding.allowReadOnly),
     // 按钮不另写命令，只调 `binding.run`——键盘与鼠标因此永远走同一条路径，
@@ -1052,18 +968,8 @@ function tbOf(key: string): ToolbarButton | null {
 }
 
 /**
- * Should the rich editor take the keyboard back after a command ran?
- *
- * The old wrapper was `binding.run(ctx); editor.commands.focus();` with no
- * question asked, which is wrong whenever the command just opened something the
- * user must type into or arrow through:
- *  - `Ctrl+K` opens the anchored link prompt and focuses its input. The trailing
- *    `focus()` on the editor yanked the caret straight back out, so the user had
- *    to CLICK the box they had just summoned. Reported by the user.
- *  - `Alt+.` opens the suggestion menu, which is keyboard-navigable. Stealing
- *    focus made ↑/↓ dead.
- * Formatting buttons have no such overlay and still must return focus to the
- * document, so this is a question, not a removal.
+ * Give focus back to the editor after a command unless it opened an overlay
+ * (prompt / context menu / export dialog / shortcut dialog).
  */
 function refocusEditorUnlessOverlay(): void {
   if (promptOpen() || contextMenuOpen() || exportDialogOpen() || shortcutDialogOpen()) return;
@@ -1076,12 +982,11 @@ function tbList(keys: string[]): ToolbarButton[] {
 }
 
 function tbHeading(level: 1 | 2 | 3): ToolbarButton {
-  const binding = SHORTCUT_BINDINGS.find(b => b.keys === `Mod+${level}`);
-  const hint = binding ? (shortcutLabelFor(binding) || '未设置') : `Ctrl+${level}`;
   return {
     id: `heading-${level}`,
     label: `H${level}`,
-    hint,
+    icon: TOOLBAR_ICONS[`heading${level}`],
+    hint: shortcutHint(`Mod+${level}`, `Ctrl+${level}`),
     // 两参形式，不是 `isActive({ heading: { level } })` —— 后者在 TipTap 3 里
     // 恒为 false（对象形式把 name 传成 null，见 `shortcuts.ts` 里 headingLevel
     // 的注释与实测），按钮于是永远不亮。
@@ -1091,61 +996,53 @@ function tbHeading(level: 1 | 2 | 3): ToolbarButton {
   };
 }
 
-/* ------------------------------------------------------------------ *
- * 视图组：拼写开关 + 缩放。
- *
- * 这两件事原本只能靠「知道有这回事」才能用上：拼写检查一直开着且没有任何开关，
- * 缩放则完全不存在。放进工具栏是用户「不用找」的前提。
- * ------------------------------------------------------------------ */
+/** 视图/开关类按钮：图标按 id 查表，禁用态默认「无编辑器即禁用」。 */
+function tbToggle(
+  id: string,
+  label: string,
+  hint: string,
+  isActive: () => boolean,
+  run: () => void,
+  extra: Partial<ToolbarButton> = {}
+): ToolbarButton {
+  return {
+    id,
+    label,
+    icon: TOOLBAR_ICONS[id],
+    hint,
+    isActive,
+    isDisabled: () => !editor,
+    run,
+    ...extra,
+  };
+}
+
+/** 视图组：拼写开关 + 缩放。 */
 
 /** 拼写检查开关。提示里写明「仅英文」——中文本来就不查（没有词边界），
  *  不写清楚会被当成「这功能坏了」。 */
 function tbSpell(): ToolbarButton {
-  return {
-    id: 'spell-toggle',
-    label: '拼写',
-    hint: '仅英文',
-    isActive: () => spellEnabled(spellState),
-    isDisabled: () => !editor,
-    run: () => {
-      const turningOn = !spellEnabled(spellState);
-      void setSpellEnabled(turningOn).then(() => {
-        toolbar.refresh();
-        toast(turningOn ? '拼写检查已开启（仅英文）' : '拼写检查已关闭');
-      });
-    },
-  };
+  return tbToggle('spell-toggle', '拼写', '仅英文', () => spellEnabled(spellState), () => {
+    const turningOn = !spellEnabled(spellState);
+    void setSpellEnabled(turningOn).then(() => {
+      toolbar.refresh();
+      toast(turningOn ? '拼写检查已开启（仅英文）' : '拼写检查已关闭');
+    });
+  });
 }
 
 /** 标题自动编号开关（按文件记住；未切换过的文件跟随 `mdman.headingNumbering`）。 */
 function tbHeadingNumbering(): ToolbarButton {
-  return {
-    id: 'heading-numbering',
-    label: '编号',
-    hint: '标题自动编号',
-    isActive: () => headingNumberingOn(),
-    isDisabled: () => !editor,
-    run: () => setHeadingNumbering(!headingNumberingOn()),
-  };
+  return tbToggle('heading-numbering', '编号', '标题自动编号', () => headingNumberingOn(), () => setHeadingNumbering(!headingNumberingOn()));
 }
 
-/**
- * 平铺显示开关（按文件记住，默认关）：正文撑满可用宽度并保留 16px 呼吸边距，
- * 表格 / 图片 / Mermaid 图随之变宽；关闭回到默认的居中窄栏。
- */
+/** 平铺显示开关（按文件记住，默认关）：正文撑满可用宽度，左右留 16px。 */
 function fillWidthOn(): boolean {
   return isFillWidthOn(vscode.getState<unknown>());
 }
 
 function tbFillWidth(): ToolbarButton {
-  return {
-    id: 'fill-width-toggle',
-    label: '平铺',
-    hint: '撑满窗口宽度',
-    isActive: () => fillWidthOn(),
-    isDisabled: () => !editor,
-    run: () => setFillWidth(!fillWidthOn()),
-  };
+  return tbToggle('fill-width-toggle', '平铺', '撑满窗口宽度', () => fillWidthOn(), () => setFillWidth(!fillWidthOn()));
 }
 
 function setFillWidth(on: boolean): void {
@@ -1158,110 +1055,61 @@ function setFillWidth(on: boolean): void {
 
 /** 插入示例公式块并展开源码编辑区（对应工具栏「公式」按钮）。 */
 function tbFormula(): ToolbarButton {
-  const binding = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Shift+N');
-  const hint = binding ? shortcutLabelFor(binding) : '';
-  return {
-    id: 'formula',
-    label: '公式',
-    hint: hint || '插入示例并编辑',
-    isActive: () => false,
-    isDisabled: () => !editor || readOnly,
-    run: () => { if (editor) insertBlockMath(editor, EXAMPLE_BLOCK_MATH, true); },
-  };
+  return tbToggle('formula', '公式', shortcutHint('Mod+Shift+N', '插入示例并编辑'), () => false, () => {
+    if (editor) insertBlockMath(editor, EXAMPLE_BLOCK_MATH, true);
+  }, { isDisabled: () => !editor || readOnly });
 }
 
 /** 插入分页符（自定义标记 `<!-- pagebreak -->`，导出 DOCX 时另起一页）。 */
 function tbPageBreak(): ToolbarButton {
-  return {
-    id: 'page-break',
-    label: '分页',
-    hint: '插入分页符',
-    isActive: () => false,
-    isDisabled: () => !editor || readOnly,
-    run: () => { editor!.chain().focus().insertContent({ type: 'pageBreak' }).run(); },
-  };
+  return tbToggle('page-break', '分页', '插入分页符', () => false, () => {
+    editor!.chain().focus().insertContent({ type: 'pageBreak' }).run();
+  }, { isDisabled: () => !editor || readOnly });
 }
 
 function tbLint(): ToolbarButton {
-  return {
-    id: 'lint-toggle',
-    label: '文档体检',
-    hint: '检查结构 / 表格 / 图表 / 占位内容',
-    isActive: () => lintPanel.isOpen(),
-    isDisabled: () => !editor,
+  return tbToggle('lint-toggle', '文档体检', '检查结构 / 表格 / 图表 / 占位内容', () => lintPanel.isOpen(), () => {
+    lintPanel.toggle();
+    lintPanel.refresh();
+    toolbar?.refresh();
+  }, {
     dynamicLabel: () => ({
       label: '文档体检',
       hint: lintIssueCount > 0 ? `${lintIssueCount} 项问题` : '检查结构 / 表格 / 图表 / 占位内容',
     }),
-    run: () => {
-      lintPanel.toggle();
-      lintPanel.refresh();
-      toolbar?.refresh();
-    },
-  };
+  });
 }
 
 function tbMeta(): ToolbarButton {
-  return {
-    id: 'meta-toggle',
-    label: '属性',
-    hint: '文档元数据（标题 / 作者 / 版本 / 状态 / 评审人）',
-    isActive: () => metaPanel.isOpen(),
-    isDisabled: () => !editor,
-    run: () => {
-      metaPanel.toggle();
-      toolbar?.refresh();
-    },
-  };
+  return tbToggle('meta-toggle', '属性', '文档元数据（标题 / 作者 / 版本 / 状态 / 评审人）', () => metaPanel.isOpen(), () => {
+    metaPanel.toggle();
+    toolbar?.refresh();
+  });
 }
 
 function tbReadOnly(): ToolbarButton {
-  const binding = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Alt+R');
-  const hint = binding ? shortcutLabelFor(binding) || '预览' : '预览';
-  return {
-    id: 'readonly-toggle',
-    label: '只读',
-    hint,
-    isActive: () => readOnly,
-    isDisabled: () => !editor,
-    run: () => toggleReadOnly(),
-  };
+  return tbToggle('readonly-toggle', '只读', shortcutHint('Mod+Alt+R', '预览'), () => readOnly, () => toggleReadOnly());
 }
 
 function tbZoomIn(): ToolbarButton {
-  return {
-    id: 'zoom-in',
-    label: 'A+',
-    hint: 'Ctrl+滚轮',
-    isActive: () => false,
+  return tbToggle('zoom-in', 'A+', 'Ctrl+滚轮', () => false, () => zoom.apply(stepZoom(zoom.level, 1)), {
     isDisabled: () => zoom.level >= MAX_ZOOM,
-    run: () => zoom.apply(stepZoom(zoom.level, 1)),
-  };
+  });
 }
 
 function tbZoomOut(): ToolbarButton {
-  return {
-    id: 'zoom-out',
-    label: 'A-',
-    hint: 'Ctrl+滚轮',
-    isActive: () => false,
+  return tbToggle('zoom-out', 'A-', 'Ctrl+滚轮', () => false, () => zoom.apply(stepZoom(zoom.level, -1)), {
     isDisabled: () => zoom.level <= MIN_ZOOM,
-    run: () => zoom.apply(stepZoom(zoom.level, -1)),
-  };
+  });
 }
 
 /** 百分比按钮：既是「当前多少」的显示，也是「点一下回 100%」的复位。
  *  100% 时禁用——已经在默认档位，再点没有意义。 */
 function tbZoomLevel(): ToolbarButton {
-  return {
-    id: 'zoom-reset',
-    label: '100%',
-    hint: '点击恢复',
-    isActive: () => zoom.level !== 1,
+  return tbToggle('zoom-reset', '100%', '点击恢复', () => zoom.level !== 1, () => zoom.apply(1), {
     isDisabled: () => zoom.level === 1,
     dynamicLabel: () => ({ label: zoomLabel(zoom.level), hint: zoom.level === 1 ? '' : '点击恢复 100%' }),
-    run: () => zoom.apply(1),
-  };
+  });
 }
 
 /** Toolbar hidden state persisted in the webview so tab switches keep it. */
@@ -1279,8 +1127,7 @@ function persistToolbarHidden(hidden: boolean): void {
 let toolbar: ReturnType<typeof createToolbar>;
 
 function setupToolbar(): void {
-  const toggleBinding = SHORTCUT_BINDINGS.find(b => b.keys === 'Mod+Alt+H');
-  const hideShortcut = toggleBinding ? shortcutLabelFor(toggleBinding) : 'Ctrl+Alt+H';
+  const hideShortcut = shortcutHint('Mod+Alt+H', 'Ctrl+Alt+H');
   toolbar = createToolbar(buildToolbarGroups(), persistToolbarHidden, !toolbarHidden(), hideShortcut);
   // 组装 DOM：banner（告警）→ toolbar → 编辑器。按钮 run 用的是闭包里的
   // editor，此时 editor 已就绪。root 在第 49-50 行已空值守卫。
@@ -1297,30 +1144,16 @@ function rebuildToolbar(): void {
   toolbar?.dispose();
   toolbar?.el.remove();
   setupToolbar();
-window.addEventListener('resize', () => syncTableLayout(editorHost));
   if (!visible) toolbar.hide();
 }
 
-/* ------------------------------------------------------------------ *
- * Right-click menu + export dialog.
- *
- * VS Code never fires `editor/context` for a custom editor, so the rich view
- * owns its own menu. Items are rebuilt on every gesture because availability
- * depends on the live selection.
- * ------------------------------------------------------------------ */
+/** Right-click menu + export dialog. */
 
 function sendExportDialog(action: ExportDialogAction): void {
   vscode.postMessage({ type: 'export.dialog', ...action });
 }
 
-/**
- * Right-click hit-test for the block-level nodes whose deletion needs a whole-node
- * selection (Mermaid, block math).
- *
- * It both finds the node and MAKES the selection, because the menu's action is
- * `deleteSelection()`: without moving the selection first, "删除图表" would
- * delete whatever was selected before the right-click - a table row, say.
- */
+/** Hit-test diagram/formula blocks for the context menu and select the whole node. */
 function blockNodeAt(x: number, y: number): { kind: 'mermaid' | 'plantuml' | 'blockMath' } | null {
   if (!editor) return null;
   let pos: number | undefined;
@@ -1352,14 +1185,44 @@ async function pasteAsPlainText(): Promise<void> {
   }
 }
 
+function copySelectionRich(): void {
+  if (!editor) return;
+  const { from, to } = editor.state.selection;
+  if (from === to) return;
+  editor.commands.focus();
+  let copied = false;
+  try {
+    copied = document.execCommand?.('copy') ?? false;
+  } catch {
+    copied = false;
+  }
+  if (!copied) void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, '\n'));
+}
+
+function copySelectionText(): void {
+  if (!editor) return;
+  const { from, to } = editor.state.selection;
+  if (from === to) return;
+  void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, '\n'));
+}
+
+function copySelectionMarkdown(): void {
+  if (!editor) return;
+  const { from, to } = editor.state.selection;
+  if (from === to) return;
+  void navigator.clipboard?.writeText(markdownForSelection(editor));
+}
+
 function contextMenuItems(x: number, y: number): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
+  const pushSeparator = (id: string): void => {
+    if (items.length === 0 || items[items.length - 1].separator) return;
+    items.push({ id, label: '', separator: true });
+  };
 
-  // 表格操作放在最前面：右键点在表格里时，用户要的多半就是增删行列。
-  //
-  // 先把光标放进右键的那一格 —— 右键本身不改选区（ProseMirror 的 contextmenu
-  // handler 只 endComposition），不搬的话「删行」会删掉光标所在的那一行，而不是
-  // 右键点到的那一行。搬完再判 `isActive('table')` 才是「这一格在表格里」的意思。
+  // 表格操作收进「表格 ▸」子菜单：右键点在表格里时最常用的是增删行列。
+  // 先把光标放进右键的那一格——右键本身不改选区（ProseMirror 的 contextmenu
+  // handler 只 endComposition），不搬的话「删行」会删掉光标所在的那一行。
   let inTable = false;
   try {
     const hit = editor?.view.posAtCoords({ left: x, top: y })?.pos;
@@ -1368,13 +1231,11 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
     inTable = false;
   }
   if (!readOnly && inTable && editor) {
-    items.push(...tableMenuItems(editor));
-    items.push({ id: 'sep-table', label: '', separator: true });
+    items.push({ id: 'table-menu', label: '表格', children: tableMenuItems(editor) });
+    pushSeparator('sep-table');
   }
 
   // 右键点在图上/公式上：直接给「删除」，不必先进编辑态再清空。
-  // mermaid 的语言标记在节点上、不在文字里，所以清空文字会留下 ``` 围栏——
-  // 这正是用户报的「删不干净」。整块删除才是他要的那个结果。
   const block = blockNodeAt(x, y);
   if (!readOnly && block) {
     items.push({
@@ -1384,13 +1245,12 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
       danger: true,
       run: () => {
         if (!editor) return;
-        // 记下删除前的位置：右键菜单已把光标放进目标块，撤销时回到这里，
-        // 而不是 prosemirror-history 推导出的「被删范围末端」。
+        // 记下删除前的位置：右键菜单已把光标放进目标块，撤销时回到这里。
         rememberPreDeleteAnchor(editor);
         editor.chain().focus().deleteSelection().run();
       },
     });
-    items.push({ id: 'sep-block', label: '', separator: true });
+    pushSeparator('sep-block');
   }
 
   // 编辑工具栏被隐藏时，右键提供「显示编辑工具栏」找回。
@@ -1401,11 +1261,10 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
       hint: '加粗 / 斜体 / 标题…',
       run: () => toolbar.show(),
     });
-    items.push({ id: 'sep-toolbar', label: '', separator: true });
+    pushSeparator('sep-toolbar');
   }
 
-  // Spelling suggestions: only when the right-click landed inside a red-squiggled
-  // word. The menu is built per-gesture, so x/y is the click point.
+  // 拼写建议只在右键落在红色波浪线单词上时出现，收进一个子菜单。
   let spell: ReturnType<typeof misspellingAt> | null = null;
   try {
     const withPoint = document as Document & {
@@ -1419,17 +1278,15 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
   } catch {
     spell = null;
   }
-
   if (!readOnly && spell && spell.suggestions.length > 0) {
-    for (const suggestion of spell.suggestions) {
-      items.push({
-        id: `spell-${suggestion}`,
-        label: suggestion,
-        hint: '拼写建议',
-        run: () => replaceMisspelling(editor, spell!.from, spell!.to, suggestion),
-      });
-    }
-    items.push({
+    const suggestions: ContextMenuItem[] = spell.suggestions.map(suggestion => ({
+      id: `spell-${suggestion}`,
+      label: suggestion,
+      hint: '替换',
+      run: () => replaceMisspelling(editor, spell!.from, spell!.to, suggestion),
+    }));
+    suggestions.push({ id: 'sep-spell-ignore', label: '', separator: true });
+    suggestions.push({
       id: 'spell-ignore',
       label: `忽略「${spell.word}」`,
       run: () => {
@@ -1438,19 +1295,23 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
         dispatchSpellRefresh(editor);
       },
     });
-    items.push({ id: 'sep-spell', label: '', separator: true });
+    items.push({ id: 'spell-menu', label: `拼写建议：${spell.word}`, children: suggestions });
+    pushSeparator('sep-spell');
   }
 
-  items.push({
-    id: 'shortcuts',
-    label: '快捷键设置…',
-    hint: '自定义全部快捷键',
-    run: () => {
-      openShortcutDialog(shortcuts => {
-        vscode.postMessage({ type: 'shortcuts.set', shortcuts });
-      });
-    },
-  });
+  // 剪贴板一组：复制 / 复制为 ▸ / 粘贴为纯文本。
+  const beforeClipboard = items.length;
+  if (!editor?.state.selection.empty) {
+    items.push({ id: 'copy', label: '复制', hint: 'Ctrl+C', run: copySelectionRich });
+    items.push({
+      id: 'copy-as',
+      label: '复制为',
+      children: [
+        { id: 'copy-as-text', label: '纯文本', run: copySelectionText },
+        { id: 'copy-as-markdown', label: 'Markdown', run: copySelectionMarkdown },
+      ],
+    });
+  }
   if (!readOnly) {
     items.push({
       id: 'paste-plain',
@@ -1459,42 +1320,68 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
       run: () => { void pasteAsPlainText(); },
     });
   }
-  if (!editor?.state.selection.empty) {
-    items.push({
-      id: 'copy',
-      label: '复制',
-      hint: 'Ctrl+C',
-      run: () => {
-        const { from, to } = editor.state.selection;
-        void navigator.clipboard?.writeText(editor.state.doc.textBetween(from, to, '\n'));
+  if (items.length > beforeClipboard) pushSeparator('sep-clip');
+
+  items.push({
+    id: 'export-menu',
+    label: '导出',
+    children: [
+      {
+        id: 'export',
+        label: '导出为 Word…',
+        hint: '模板 / 章节号 / 位置',
+        disabled: exportDialogOpen(),
+        run: () => requestHost('docx.exportDialog'),
       },
+      {
+        id: 'export-again',
+        label: '再导出（用上次的设置）',
+        disabled: exportDialogOpen(),
+        run: () => requestHost('docx.exportAgain'),
+      },
+      { id: 'sep-export-formats', label: '', separator: true },
+      { id: 'export-html', label: '导出为 HTML…', run: () => requestHost('export.html') },
+      { id: 'export-epub', label: '导出为 EPUB…', run: () => requestHost('export.epub') },
+    ],
+  });
+
+  if (readOnly) {
+    items.push({
+      id: 'fold-menu',
+      label: '折叠',
+      children: [
+        { id: 'fold-all', label: '折叠全部章节', run: () => { if (editor) foldAllHeadings(editor); } },
+        { id: 'unfold-all', label: '展开全部章节', run: () => { if (editor) unfoldAllHeadings(editor); } },
+      ],
     });
   }
-  items.push({ id: 'sep-copy', label: '', separator: true });
-  items.push(
-    {
-      id: 'export',
-      label: '导出为 Word…',
-      hint: '模板 / 章节号 / 位置',
-      disabled: exportDialogOpen(),
-      run: () => requestHost('docx.exportDialog'),
-    },
-    {
-      id: 'export-again',
-      label: '再导出（用上次的设置）',
-      disabled: exportDialogOpen(),
-      run: () => requestHost('docx.exportAgain'),
-    },
-    { id: 'sep-doc', label: '', separator: true },
+
+  items.push({
+    id: 'readonly',
+    label: readOnly ? '退出只读预览' : '只读预览',
+    hint: 'Ctrl+Alt+R',
+    run: () => toggleReadOnly(),
+  });
+
+  const more: ContextMenuItem[] = [
     { id: 'source', label: '打开/关闭原始源码', hint: '并排', run: () => requestHost('toggleSourceMode', topVisibleFileLine()) },
-    { id: 'readonly', label: readOnly ? '退出只读预览' : '只读预览', hint: 'Ctrl+Alt+R', run: () => toggleReadOnly() },
-    { id: 'figure-ref', label: '插入图表引用…', run: () => { if (editor) openFigureRefPicker(editor); } },
-    { id: 'meta', label: '文档属性…', run: () => { metaPanel.open(); toolbar?.refresh(); } },
     { id: 'lint', label: '文档体检', run: () => { lintPanel.open(); toolbar?.refresh(); } },
-    { id: 'fold-all', label: '折叠全部章节', run: () => { if (editor) foldAllHeadings(editor); } },
-    { id: 'unfold-all', label: '展开全部章节', run: () => { if (editor) unfoldAllHeadings(editor); } },
+    { id: 'meta', label: '文档属性…', run: () => { metaPanel.open(); toolbar?.refresh(); } },
+  ];
+  more.push(
+    {
+      id: 'shortcuts',
+      label: '快捷键设置…',
+      hint: '自定义全部快捷键',
+      run: () => {
+        openShortcutDialog(shortcuts => {
+          vscode.postMessage({ type: 'shortcuts.set', shortcuts });
+        });
+      },
+    },
     { id: 'diagnostics', label: '显示诊断', run: () => requestHost('diagnostics') }
   );
+  items.push({ id: 'more', label: '更多', children: more });
   return items;
 }
 
@@ -1515,7 +1402,6 @@ const exportDialogBridge: ExportDialogBridge = {
   deleteTemplate: key => sendExportDialog({ action: 'deleteTemplate', key }),
   submit: values => sendExportDialog({ action: 'submit', values }),
   cancel: () => sendExportDialog({ action: 'cancel' }),
-  openSettings: () => sendExportDialog({ action: 'openSettings' }),
 };
 
 function applyLink(href: string | null): void {
@@ -1528,18 +1414,7 @@ function applyLink(href: string | null): void {
     .run();
 }
 
-/**
- * Edit a formula in place.
- *
- * The prompt opens at the formula, prefilled with its LaTeX, so changing `$a+b$`
- * to `$a-b$` is one edit instead of delete-then-retype. An empty submission
- * deletes the formula - that is the natural meaning of "leave it blank", and it
- * saves the user from a separate delete gesture.
- *
- * The node is looked up by position at submit time: the document may have moved
- * under an open prompt (an agent writing the file, say), and writing to a stale
- * position would corrupt the block next door.
- */
+/** Edit a formula in place at its anchor, prefilled with the current LaTeX. */
 function editMath(kind: 'inline' | 'block', latex: string, pos: number): void {
   const anchor = posAnchor(pos) ?? { x: window.innerWidth / 2, y: 120 };
   showPrompt({
@@ -1581,7 +1456,7 @@ editor = createEditor(editorHost, {
   onDocumentChanged: () => {
     // A local edit means the host's next push, if any, is genuinely different.
     lastKnownContent = null;
-    requestAnimationFrame(() => syncTableLayout(editorHost));
+    scheduleTableLayout();
     scheduleLint();
     markActiveBlock();
     typewriterScroll();
@@ -1620,9 +1495,6 @@ editor = createEditor(editorHost, {
   toggleToolbar: () => toolbar?.toggle(),
   toggleReadOnly: () => toggleReadOnly(),
   isReadOnly: () => readOnly,
-  onFigureRefPicker: () => {
-    if (editor) openFigureRefPicker(editor);
-  },
 });
 
 editor.on('selectionUpdate', persistPresentationState);
@@ -1640,8 +1512,17 @@ setupToolbar();
 // 平铺显示状态（按文件记住）：渲染器重建后、第一次渲染前恢复，按钮与版式一起就位。
 applyFillWidth(editorHost, fillWidthOn());
 // 格式化工具栏的激活态跟随当前选区：光标进了加粗段，按钮就点亮。
-editor.on('selectionUpdate', () => toolbar.refresh());
-editor.on('transaction', () => toolbar.refresh());
+// 同一帧内的多次 transaction / selectionUpdate 合并成一次 refresh。
+let toolbarRefreshFrame: number | undefined;
+function scheduleToolbarRefresh(): void {
+  if (toolbarRefreshFrame !== undefined) return;
+  toolbarRefreshFrame = requestAnimationFrame(() => {
+    toolbarRefreshFrame = undefined;
+    toolbar?.refresh();
+  });
+}
+editor.on('selectionUpdate', scheduleToolbarRefresh);
+editor.on('transaction', scheduleToolbarRefresh);
 // 字数统计：正文或选区变了都重算（宿主自己按文档变化刷新行数）。
 editor.on('transaction', ({ transaction }) => {
   if (transaction.docChanged || transaction.selectionSet) scheduleStats();
@@ -1729,10 +1610,10 @@ window.addEventListener('message', event => {
       break;
     }
     case 'reveal.heading':
-      revealHeading(message.text, message.level);
+      revealHeading(message.text, message.level, message.line);
       break;
     case 'reveal.line':
-      revealSourceLineTop(message.line, true);
+      revealSourceLine(message.line, message.highlight === true);
       break;
     case 'lint.open':
       lintPanel.open();
@@ -1878,16 +1759,8 @@ window.addEventListener(
   true
 );
 
-/**
- * 拼写快捷修复（Ctrl+.）：在光标处弹候选建议菜单，让用户从建议里选。
- *
- * 不自动替换第一个——候选排序并不总能命中最优词（suggest 曾经把 woold
- * 排在 world 前，自动替换就把 wrold 改成同样错的 woold），让用户从建议里选。
- */
-/**
- * 拼写词典是独立 chunk（默认关闭时不下载）。开启、或用到依赖词典的功能
- * （Alt+. 快捷修复 / 右键建议）之前，先确保它已就位。
- */
+/** 拼写快捷修复（Ctrl+.）：在光标处弹候选建议菜单，不自动替换第一个。 */
+/** 拼写词典是独立 chunk；开启或用到词典功能时才加载。 */
 function ensureSpellDictionary(): Promise<boolean> {
   if (dictionaryLoaded()) return Promise.resolve(true);
   return loadDictionary().then(loaded => {
@@ -1960,20 +1833,7 @@ function runSpellingQuickFix(): void {
   }
 }
 
-/**
- * Undo/redo ownership.
- *
- * The first version of this guard sat on `window` in the CAPTURE phase and
- * called `preventDefault()` + `stopPropagation()`. Capture runs on the way DOWN
- * to the target, so the event was killed before ProseMirror's own keymap ever
- * saw it - Ctrl+Z did nothing at all. That is the bug the user reported.
- *
- * Correct shape: let ProseMirror handle it first (its listener on `view.dom`
- * is registered before ours, and it calls `preventDefault()` when it acts),
- * then stop the chord from bubbling out to the workbench. If it reaches VS
- * Code, the workbench undoes the TextDocument a second time, rewriting the file
- * under the renderer and raising "changed outside the editor" on every Ctrl+Z.
- */
+/** Undo/redo ownership: PM history handles Ctrl+Z/Y unless a panel owns the keyboard. */
 editor.view.dom.addEventListener('keydown', event => {
   if (!isUndoRedoShortcut(event)) return;
   // ProseMirror's history already handled it (it calls preventDefault). When we
@@ -1989,11 +1849,7 @@ editor.view.dom.addEventListener('keydown', event => {
 });
 
 
-/**
- * Teardown: with `retainContextWhenHidden: false` the frame can be destroyed at
- * any moment, and a closing webview's messages are not guaranteed to arrive.
- * Flush synchronously on unload so nothing typed in the last 400 ms is lost.
- */
+/** Teardown: flush pending edits before the frame is destroyed. */
 window.addEventListener('beforeunload', () => {
   const teardown = sync.pendingForTeardown();
   if (!teardown) return;
@@ -2009,16 +1865,7 @@ window.addEventListener('beforeunload', () => {
   });
 });
 
-/**
- * Losing focus / visibility = the user is looking somewhere else, and the two
- * panes share ONE TextDocument. Push the debounced keystrokes into it NOW, so
- * the other pane (or VS Code's save prompt, on closing the last tab) sees the
- * current bytes instead of a version up to 400 ms old.
- *
- * `beforeunload` alone is not enough: a closing webview's messages are not
- * guaranteed to be delivered, while `blur` fires reliably before the tab is
- * hidden or disposed.
- */
+/** On blur / hidden visibility, flush debounced keystrokes into the shared TextDocument immediately. */
 const flushOnLeaving = (): void => {
   sync.flushForHost(() => {});
 };

@@ -19,7 +19,6 @@ export interface ExportDialogChannel {
 }
 
 export interface DocxSettings {
-  skillPath: string;
   /** Global library: shared by every project. New templates default here. */
   globalTemplateFolder: string;
   /** Workspace library; null when no folder is open. */

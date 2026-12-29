@@ -1,23 +1,7 @@
-/**
- * Full-window viewer for a rendered Mermaid diagram.
- *
- * Why this module instead of letting the NodeView draw it: the diagram's SVG
- * lives inside the editor's contentEditable tree. Putting the overlay there
- * makes ProseMirror treat it as document content (it "repairs" foreign nodes,
- * which is how NodeViews die - see `mermaid.ts`). The overlay belongs to
- * `document.body`, far from the editing surface, and is removed on close.
- *
- * Interaction rules, all chosen so a complex diagram is readable without
- * fighting the editor:
- *   - opens on a single click on the diagram; Esc or a click outside closes it;
- *   - wheel zooms around the pointer (not the centre - zooming toward what you
- *     are looking at is the whole point of zooming in);
- *   - dragging pans; double-clicking resets to fit;
- *   - the overlay swallows its own keys so typing in the editor behind it never
- *     happens by accident.
- */
+/** Full-window viewer for a rendered Mermaid/PlantUML diagram (zoom, pan, copy, delete). */
 
 import { copyDiagramImage } from './diagramCopy';
+import { el as makeEl } from '../dom';
 
 export interface ViewerHandle {
   close(): void;
@@ -31,21 +15,7 @@ const MAX_SCALE = 8;
 /** Fraction of the window a diagram may occupy (0.92 leaves an 8% margin). */
 const VIEWPORT_FILL = 0.92;
 
-/**
- * The size to draw the diagram at on open.
- *
- * Rules, in order of priority:
- *   1. never SMALLER than it was rendered in the editor - opening a viewer
- *      must not shrink the picture that prompted it;
- *   2. never larger than the natural (viewBox) size, so a diagram is not
- *      stretched into a blurry giant;
- *   3. fit the window when the natural size is too big to show at once.
- *
- * The editor copy is measured with `getBoundingClientRect()` because Mermaid
- * sizes it with `max-width:100%`, i.e. its rendered width is a layout result,
- * not an attribute. jsdom reports 0 there, which the `Math.max` with the
- * viewBox handles.
- */
+/** The size to draw the diagram at on open, from its viewBox or intrinsic size. */
 function displaySize(svg: SVGSVGElement, clone: SVGSVGElement): { width: number; height: number } {
   const box = clone.viewBox?.baseVal;
   const naturalWidth = box && box.width > 0 ? box.width : Number(clone.getAttribute('width')) || 0;
@@ -68,14 +38,7 @@ function displaySize(svg: SVGSVGElement, clone: SVGSVGElement): { width: number;
   return { width, height: width * ratio };
 }
 
-/**
- * Return focus to the editor and put the page back where it was.
- *
- * `element.focus()` scrolls the element into view by default, and the diagram
- * sits inside a scrollable host - so handing focus back that way was enough to
- * jump the editor. Both the focus call and any incidental scroll are undone
- * here; callers pass the position captured when the viewer opened.
- */
+/** Return focus to the editor and restore the page scroll position. */
 function restoreEditorFocus(host: HTMLElement | null, scrollTop: number): void {
   const content = document.querySelector('.mle-content') as HTMLElement | null;
   try {
@@ -96,19 +59,11 @@ export interface ViewerOptions {
 }
 
 /**
- * 查看层的按钮都收在顶部居中的一条工具条里。
- *
- * 原来「删除图表」钉在左上角、关闭 × 钉在右上角，眼睛在图中心、按钮在两头，
- * 用户要满屏找（而且两个角离得远，误点退出就看不到图）。收成一个居中的
- * 工具条后：编辑 / 复制 / 删除 / 退出排成一排、紧挨着视线落点，危险动作
- * （删除）用红色、退出放在最右并加分隔线，位置一眼可辨。
+ * 查看层的按钮收在顶部居中的一条工具条里：编辑 / 复制 / 删除 / 退出排成一排，
+ * 紧挨视线落点；删除用红色，退出放最右并加分隔线。
  */
 
-/**
- * Show `svg` centred in a full-window overlay. The SVG passed in is the live
- * node's own element; it is CLONED so the editor keeps rendering its inline
- * copy, and so ProseMirror never sees the overlay's mutations.
- */
+/** Show `svg` centred in a full-window overlay; the passed SVG is cloned. */
 export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {}): ViewerHandle {
   active?.close();
 
@@ -119,13 +74,11 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   const host = document.querySelector('.mle-host') as HTMLElement | null;
   const scrollTopBeforeOpen = host?.scrollTop ?? 0;
 
-  const overlay = document.createElement('div');
-  overlay.className = 'mle-diagram-viewer';
+  const overlay = makeEl('div', 'mle-diagram-viewer');
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-label', `${options.label ?? 'Mermaid'} 图`);
 
-  const stage = document.createElement('div');
-  stage.className = 'mle-diagram-stage';
+  const stage = makeEl('div', 'mle-diagram-stage');
 
   const clone = svg.cloneNode(true) as SVGSVGElement;
   // Mermaid emits `width="100%"` plus a pixel `max-width` in an inline style.
@@ -144,14 +97,10 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   clone.setAttribute('height', String(Math.round(size.height)));
   stage.appendChild(clone);
 
-  const hint = document.createElement('div');
-  hint.className = 'mle-diagram-hint';
-  hint.textContent = '滚轮缩放 · 拖动平移 · 双击复位 · Esc 关闭';
+  const hint = makeEl('div', 'mle-diagram-hint', '滚轮缩放 · 拖动平移 · 双击复位 · Esc 关闭');
 
-  const closeButton = document.createElement('button');
+  const closeButton = makeEl('button', 'mle-diagram-close', '退出');
   closeButton.type = 'button';
-  closeButton.className = 'mle-diagram-close';
-  closeButton.textContent = '退出';
   closeButton.title = '退出查看 (Esc)';
   closeButton.setAttribute('aria-label', '退出查看');
 
@@ -160,12 +109,10 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
    * 只有动作语义不同（编辑 / 复制普通色，删除危险红，退出带左边分隔线）。
    */
   const button = (className: string, label: string, title: string): HTMLButtonElement => {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = `mle-diagram-btn ${className}`;
-    el.textContent = label;
-    el.title = title;
-    return el;
+    const node = makeEl('button', `mle-diagram-btn ${className}`, label);
+    node.type = 'button';
+    node.title = title;
+    return node;
   };
 
   /** 编辑：退出查看并回到源码编辑（与双击图同一目的地，只是入口可见）。 */
@@ -219,8 +166,7 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   }
 
   /** Viewer chrome: presses here belong to the buttons, not to "click outside". */
-  const chrome = document.createElement('div');
-  chrome.className = 'mle-diagram-chrome';
+  const chrome = makeEl('div', 'mle-diagram-chrome');
   chrome.setAttribute('role', 'toolbar');
   chrome.setAttribute('aria-label', '查看工具');
   if (editButton) chrome.appendChild(editButton);
@@ -285,16 +231,9 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
   const onMouseDown = (event: MouseEvent): void => {
     if (event.button !== 0) return;
     const target = event.target as Node;
-    // A press on the chrome (close button, delete button) must reach its own
-    // click handler. This used to close on ANY non-diagram press, which fired
-    // `close()` on mousedown and removed the button before its `click` could
-    // run - "clicking 删除图表 does nothing".
+    // 工具条上的按下必须交给按钮自己的 click 处理，不能关闭查看层。
     if (chrome.contains(target)) return;
-    // Everything inside the stage counts as the diagram, not just the `<svg>`
-    // box. The SVG is only as large as its content, so pressing the breathing
-    // room around a shape (very common: you click a node's margin) used to land
-    // on the overlay and dismiss the viewer - "clicking the enlarged diagram
-    // closes it". Only the stage's own backdrop area dismisses.
+    // stage 内（含图周围留白）都算图本身，只有 backdrop 才关闭查看层。
     if (!stage.contains(target)) {
       close();
       return;
@@ -320,11 +259,7 @@ export function showDiagramViewer(svg: SVGSVGElement, options: ViewerOptions = {
     overlay.classList.remove('is-dragging');
   };
 
-  /**
-   * Double-click resets to fit - including after a drag. The hint advertises
-   * it, and without a reset a user who zoomed deep into a corner has no way
-   * back except closing and reopening.
-   */
+  /** Double-click resets to fit (including after a drag). */
   const onDoubleClick = (event: MouseEvent): void => {
     event.preventDefault();
     reset();

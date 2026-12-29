@@ -1,14 +1,4 @@
-/**
- * TipTap composition for the live Markdown view.
- *
- * Dependency policy (learned from concretios/markdown-for-humans): every direct
- * `@tiptap/*` package is pinned to ONE exact version and ProseMirror is only
- * ever imported through `@tiptap/pm/*`. Never mix families - serialization and
- * selection mapping break in ways that look like data loss.
- *
- * `buildExtensions()` is shared with `roundtripHarness.ts`, so the extension set
- * the tests measure can never drift away from the one that ships.
- */
+/** TipTap composition for the live Markdown view. */
 import { Editor, type EditorOptions } from '@tiptap/core';
 import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model';
 import { StarterKit } from '@tiptap/starter-kit';
@@ -44,8 +34,6 @@ import { SearchHighlight } from './extensions/searchHighlight';
 import { HeadingNumbering } from './extensions/headingNumbering';
 import { AutoPair } from './extensions/autoPair';
 import { HeadingFold } from './extensions/headingFold';
-import { FigureNumbering, FigureList, FigureCaption } from './extensions/figureNumbering';
-import { FigureRef } from './extensions/figureRef';
 import { ReadOnlyGuard } from './extensions/readOnlyGuard';
 import { handleSourceKey } from './sourcePanelKeys';
 import { serializeWithBlockEscapes } from './markdownEscape';
@@ -81,17 +69,11 @@ export interface EditorCallbacks {
   toggleToolbar?: () => void;
   toggleReadOnly?: () => void;
   isReadOnly?: () => boolean;
-  onFigureRefPicker?: () => void;
   /** Something about pasted content the user should be told about. */
   onPasteWarning?: (warning: string) => void;
   /** Spelling-check state (ignored words). Defaults to empty; missing = no ignore list. */
   spellState?: () => SpellState;
-  /**
-   * Only the INLINE formula case reaches this: double-clicking one opens the
-   * anchored prompt at the formula (see `anchoredPrompt.ts`). A BLOCK formula
-   * expands its own in-place panel instead, exactly like a mermaid diagram, so
-   * it needs nothing from the caller.
-   */
+  /** Only the inline formula case reaches this: open the anchored prompt. */
   onMathEdit?: (kind: 'inline' | 'block', latex: string, pos: number) => void;
   /** Called before a whole-block delete, so Undo can restore the caret position. */
   onBeforeBlockDelete?: () => void;
@@ -168,12 +150,8 @@ export function buildExtensions(
     AutoPair.configure({
       enabled: settings.autoPairEnabled ?? (() => true),
     }),
-    HeadingFold,
-    FigureNumbering,
-    FigureList,
-    FigureCaption,
-    FigureRef.configure({
-      onOpenPicker: callbacks.onFigureRefPicker ?? (() => {}),
+    HeadingFold.configure({
+      enabled: settings.readOnlyEnabled ?? (() => false),
     }),
     ReadOnlyGuard.configure({
       enabled: settings.readOnlyEnabled ?? (() => false),
@@ -237,20 +215,7 @@ function demoteTableHeaders(slice: Slice): Slice {
   return new Slice(Fragment.fromArray(content), slice.openStart, slice.openEnd);
 }
 
-/**
- * 剪掉剪贴板 HTML 里 `data-pm-slice` 的表格祖先上下文，并处理选区序列化出的单格表格外壳。
- *
- * ProseMirror 在单元格里复制一段文字时会写
- * `data-pm-slice="1 1 [\"table\",null,\"tableRow\",null,\"tableCell\",null]"`（记录祖先），
- * 粘贴时 `addContext` 按这份上下文把文字重新包成 table > row > cell，于是被
- * `handlePaste` 当成整表、挪到表格后面再落成一张表头行。去掉祖先之后文字直接
- * 落进光标所在的单元格。整表复制的上下文里没有 table/tableRow/tableCell，不受影响。
- *
- * 选区端点碰到段落边界（拖选整段 / 跨段全选）时，序列化产物不是段落而是一个单格表格
- * 外壳（`<table><tr><td><p>…</p></td></tr></table>`，上下文含 tableRow/cell）：剪上下文
- * 后仍是 `<table>`，会再次触发「整表挪到表外」。这种外壳单独拆成单元格内容；
- * 真正的整表 / 整行复制（上下文不含 row/cell，或不止一格）不拆。
- */
+/** 剪掉剪贴板 HTML 里 data-pm-slice 的表格祖先上下文，并处理单格表格外壳。 */
 export function dropTableSliceContext(html: string): string {
   if (!html.includes('data-pm-slice')) return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -330,6 +295,43 @@ export function installBlockEscapes(editor: Editor): void {
   };
 }
 
+/** Markdown for the current selection (context menu "copy as"). */
+export function markdownForSelection(editor: Editor): string {
+  const { from, to } = editor.state.selection;
+  if (from >= to) return '';
+  const slice = editor.state.doc.slice(from, to);
+  const nodes: unknown[] = [];
+  let inline: unknown[] = [];
+  const flushInline = (): void => {
+    if (inline.length === 0) return;
+    nodes.push({ type: 'paragraph', content: inline });
+    inline = [];
+  };
+  slice.content.forEach(node => {
+    if (node.isInline) {
+      inline.push(node.toJSON());
+    } else {
+      flushInline();
+      nodes.push(node.toJSON());
+    }
+  });
+  flushInline();
+
+  const manager = (editor as unknown as { markdown?: { serialize?: (json: unknown) => string } }).markdown;
+  if (manager && typeof manager.serialize === 'function' && nodes.length > 0) {
+    try {
+      const out = serializeWithBlockEscapes(
+        { type: 'doc', content: nodes } as never,
+        json => (manager.serialize as (j: unknown) => string).call(manager, json)
+      );
+      if (out.trim().length > 0) return out.replace(/\s+$/, '');
+    } catch {
+      // Fall back to plain text below.
+    }
+  }
+  return editor.state.doc.textBetween(from, to, '\n');
+}
+
 export function createEditor(
   element: HTMLElement,
   settings: EditorSettings,
@@ -345,13 +347,7 @@ export function createEditor(
     toggleSidebar: () => {},
   };
 
-  /**
-   * 下一次 paste 事件是否走「粘贴为纯文本」。
-   *
-   * Ctrl+Shift+V 在 keydown 里只打标记、不 preventDefault：让浏览器照常派发
-   * 原生 paste 事件，再由 handlePaste 从 clipboardData 取 text/plain 插入。
-   * 这样不用申请剪贴板读取权限，也不和图片粘贴的 paste 监听打架。
-   */
+  /** 下一次 paste 事件是否走「粘贴为纯文本」。 */
   let plainPastePending = false;
 
   const editor = new Editor({
@@ -394,39 +390,19 @@ export function createEditor(
         };
         return dispatchShortcut(event as KeyboardEvent, ctx);
       },
-      /**
-       * Word and Excel put HTML on the clipboard with no `<th>` at all, and GFM
-       * requires a header row. Without this the paste produced an empty header
-       * row above the real first row. Also flags merged cells, which GFM cannot
-       * represent. See pasteNormalize.ts for the measurements.
-       *
-       * 另外顺手剪掉 `data-pm-slice` 里的表格祖先上下文，见 `dropTableSliceContext`。
-       */
+      /** Word/Excel paste HTML without <th>; promote the first row to header for GFM. */
       transformPastedHTML: (html) => {
         const result = transformOfficeHtml(html);
         for (const warning of result.warnings) callbacks.onPasteWarning?.(warning);
         return dropTableSliceContext(result.untouched ? html : result.html);
       },
-      /**
-       * 把粘贴内容里的 `tableHeader` 降级成 `tableCell`。
-       *
-       * GFM 表格只有一个表头行：拖选一整行（可能含 <th>）粘进另一张表时，原样的
-       * <th> 会让外层表格出现第二个表头。粘贴内容按数据对待，只降级、不接管插入
-       * ——放在 `transformPasted` 里保留 PM 的 openStart/openEnd 与选区替换语义。
-       */
+      /** 把粘贴内容里的 tableHeader 降级成 tableCell。 */
       transformPasted: slice => {
         const headerType = slice.content.childCount > 0 ? findHeaderType(slice) : null;
         if (!headerType) return slice;
         return demoteTableHeaders(slice);
       },
-      /**
-       * 光标在表格里、而粘贴的是**整张表**时，先挪到表外再粘。
-       *
-       * 把 table 插进另一张表的单元格会被外层表格展平成第二行表头；挪到 table 之后
-       * 得到两张独立表格。这里只处理整表（含 table 节点）——行片段交给
-       * `transformPasted` 处理表头即可；单元格内复制的文字已由
-       * `dropTableSliceContext` 在解析阶段还原成普通段落。
-       */
+      /** 光标在表格里而粘贴整张表时，先挪到表外再粘，避免被外层表格展平。 */
       handlePaste: (view, event, slice) => {
         if (plainPastePending) {
           plainPastePending = false;

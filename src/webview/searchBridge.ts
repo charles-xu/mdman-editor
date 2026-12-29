@@ -22,8 +22,17 @@ export interface SearchBridge {
 }
 
 export function createSearchBridge(getEditor: () => Editor, host: HTMLElement): SearchBridge {
-  /** 搜索用的文档文本索引。每次查询重建一次，面板开着时随事务重建。 */
-  const searchIndex = () => buildSearchIndex(getEditor().state.doc);
+  /** 搜索用的文档文本索引：按 ProseMirror doc 对象缓存（doc 不可变，变了才重建）。 */
+  let cachedDoc: Editor['state']['doc'] | null = null;
+  let cachedIndex: ReturnType<typeof buildSearchIndex> | null = null;
+  const searchIndex = () => {
+    const doc = getEditor().state.doc;
+    if (doc !== cachedDoc || !cachedIndex) {
+      cachedDoc = doc;
+      cachedIndex = buildSearchIndex(doc);
+    }
+    return cachedIndex;
+  };
 
   /** 文本区间 → 文档区间；跨块的命中在这里被丢掉（见 searchIndex.ts）。 */
   const docRange = (index: ReturnType<typeof buildSearchIndex>, match: Match) =>

@@ -188,8 +188,8 @@ export function readZip(buf) {
 
 /** 写入 zip：entries = [{name, data}]；[Content_Types].xml 排在首位 */
 export function writeZip(entries) {
-  const list = [...entries].sort((a, b) =>
-    a.name === '[Content_Types].xml' ? -1 : b.name === '[Content_Types].xml' ? 1 : 0);
+  const rank = name => (name === 'mimetype' ? 0 : name === '[Content_Types].xml' ? 1 : 2);
+  const list = [...entries].sort((a, b) => rank(a.name) - rank(b.name));
   const locals = [];
   const centrals = [];
   let offset = 0;
@@ -199,7 +199,7 @@ export function writeZip(entries) {
     const name = Buffer.from(e.name, 'utf8');
     const data = Buffer.isBuffer(e.data) ? e.data : Buffer.from(e.data);
     const comp = zlib.deflateRawSync(data, { level: 6 });
-    const store = comp.length >= data.length;
+    const store = e.name === 'mimetype' || comp.length >= data.length;
     const body = store ? data : comp;
     const method = store ? 0 : 8;
     const crc = crc32(data);

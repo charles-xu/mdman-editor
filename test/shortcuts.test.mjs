@@ -1,10 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 
 const hostCalls = [];
 const host = {
@@ -15,23 +11,15 @@ const host = {
 };
 const modes = [];
 
-function open(content, extra = {}, settingsExtra = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic', ...settingsExtra }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
+const open = (content, extra = {}, settingsExtra = {}) => openTestEditor(content, {
+  settings: settingsExtra,
+  callbacks: {
     host,
     toggleFocusMode: () => modes.push('focus'),
     toggleTypewriterMode: () => modes.push('typewriter'),
     ...extra,
-  });
-  // 没有灌内容时编辑器是空文档，相关断言会失去意义。
-  if (content !== undefined) {
-    editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
-  }
-  return editor;
-}
+  },
+});
 
 /** Press a Windows/Linux chord in the canonical Ctrl+... form. */
 function press(editor, chord) {

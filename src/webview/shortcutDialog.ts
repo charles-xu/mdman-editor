@@ -5,6 +5,7 @@
  * 宿主写入 `mdman.shortcuts`。真正的键位校验 / 去重在 shortcuts.ts 的
  * `configureShortcuts` 里再做一遍，面板这边的重复检查只是即时提示。
  */
+import { button, el } from './dom';
 import { SHIFTED_BASE, SHORTCUT_BINDINGS, bindingId, isReservedShortcut, normalizeShortcut, shortcutLabelFor, type Binding } from './shortcuts';
 
 let closeActive: (() => void) | null = null;
@@ -42,47 +43,32 @@ function chordFromEvent(event: KeyboardEvent): string {
 export function openShortcutDialog(onSave: (shortcuts: Record<string, string>) => void): void {
   closeActive?.();
 
-  const backdrop = document.createElement('div');
-  backdrop.className = 'mle-shortcut-backdrop';
-  const panel = document.createElement('div');
-  panel.className = 'mle-shortcut-dialog';
+  const backdrop = el('div', 'mle-shortcut-backdrop');
+  const panel = el('div', 'mle-shortcut-dialog');
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-label', '快捷键设置');
 
-  const header = document.createElement('div');
-  header.className = 'mle-shortcut-head';
-  const title = document.createElement('h2');
-  title.textContent = '快捷键设置';
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'mle-shortcut-close';
-  closeBtn.textContent = '×';
+  const header = el('div', 'mle-shortcut-head');
+  const title = el('h2', null, '快捷键设置');
+  const closeBtn = button('mle-shortcut-close', '×');
   closeBtn.setAttribute('aria-label', '关闭');
   header.append(title, closeBtn);
 
-  const hint = document.createElement('p');
-  hint.className = 'mle-shortcut-hint';
-  hint.textContent = '点输入框后直接按下新组合键；Backspace / Delete 清空 = 禁用该快捷键；Esc 关闭。重复的键位无法保存。';
+  const hint = el('p', 'mle-shortcut-hint', '点输入框后直接按下新组合键；Backspace / Delete 清空 = 禁用该快捷键；Esc 关闭。重复的键位无法保存。');
 
-  const list = document.createElement('div');
-  list.className = 'mle-shortcut-list';
-  const error = document.createElement('span');
-  error.className = 'mle-shortcut-error';
+  const list = el('div', 'mle-shortcut-list');
+  const error = el('span', 'mle-shortcut-error');
   error.setAttribute('role', 'alert');
   const inputs = new Map<string, { input: HTMLInputElement; binding: Binding }>();
 
   for (const binding of SHORTCUT_BINDINGS) {
     const id = bindingId(binding);
-    const row = document.createElement('div');
-    row.className = 'mle-shortcut-row';
-    const label = document.createElement('span');
-    label.className = 'mle-shortcut-label';
-    label.textContent = binding.label;
-    const input = document.createElement('input');
+    const row = el('div', 'mle-shortcut-row');
+    const label = el('span', 'mle-shortcut-label', binding.label);
+    const input = el('input', 'mle-shortcut-input');
     input.type = 'text';
     input.readOnly = true;
-    input.className = 'mle-shortcut-input';
     input.dataset.shortcutId = id;
     input.setAttribute('aria-label', `${binding.label} 快捷键`);
     input.value = shortcutLabelFor(binding);
@@ -113,22 +99,11 @@ export function openShortcutDialog(onSave: (shortcuts: Record<string, string>) =
     inputs.set(id, { input, binding });
   }
 
-  const footer = document.createElement('div');
-  footer.className = 'mle-shortcut-foot';
-  const spacer = document.createElement('span');
-  spacer.className = 'mle-shortcut-spacer';
-  const resetBtn = document.createElement('button');
-  resetBtn.type = 'button';
-  resetBtn.className = 'mle-shortcut-reset';
-  resetBtn.textContent = '恢复默认';
-  const cancelBtn = document.createElement('button');
-  cancelBtn.type = 'button';
-  cancelBtn.className = 'mle-shortcut-cancel';
-  cancelBtn.textContent = '取消';
-  const saveBtn = document.createElement('button');
-  saveBtn.type = 'button';
-  saveBtn.className = 'mle-shortcut-save';
-  saveBtn.textContent = '保存';
+  const footer = el('div', 'mle-shortcut-foot');
+  const spacer = el('span', 'mle-shortcut-spacer');
+  const resetBtn = button('mle-shortcut-reset', '恢复默认');
+  const cancelBtn = button('mle-shortcut-cancel', '取消');
+  const saveBtn = button('mle-shortcut-save', '保存');
   footer.append(error, spacer, resetBtn, cancelBtn, saveBtn);
 
   panel.append(header, hint, list, footer);

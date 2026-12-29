@@ -1,20 +1,4 @@
-/**
- * Word / character / line counting rules shared by the renderer and the host.
- *
- * The renderer owns the live document text (what the reader sees) and counts
- * words and characters there; the host owns the TextDocument and supplies the
- * file's source line count. Formatting lives here too so the status bar text,
- * tooltip and detail popup can never disagree about what a number means.
- *
- * Counting rules (also stated in the tooltip/README):
- *   - 字数 (words): every CJK ideograph / kana / hangul syllable counts as one
- *     word; a run of Latin letters / digits counts as one word, with internal
- *     apostrophes and hyphens kept inside it (`don't`, `well-known` = 1).
- *     Punctuation, whitespace and symbols count as nothing.
- *   - 字符 (characters): every code point except line breaks (spaces count).
- *   - 行 (lines): lines of text, a trailing newline does not open an extra
- *     empty line; empty text is 0 lines.
- */
+/** Word / character / line counting rules shared by the renderer and the host. */
 export interface TextCount {
   words: number;
   characters: number;

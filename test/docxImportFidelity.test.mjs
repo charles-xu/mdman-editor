@@ -346,3 +346,36 @@ test('列表续段：编号项之间的正文段加 numId=0，下一编号项仍
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });
+
+test('表格单元格内的直接 numPr 列表：按缩进重写 ilvl 不崩溃', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-celllist-'));
+  try {
+    const src = path.join(dir, 'in.docx');
+    const out = path.join(dir, 'patched.docx');
+    const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+<w:tbl><w:tr><w:tc>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="0"/></w:pPr><w:r><w:t>一级条目</w:t></w:r></w:p>
+<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="420"/></w:pPr><w:r><w:t>二级条目</w:t></w:r></w:p>
+</w:tc></w:tr></w:tbl>
+</w:body></w:document>`;
+    const numberingXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:abstractNum w:abstractNumId="0">
+<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:left="420"/></w:pPr></w:lvl>
+<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%2."/><w:pPr><w:ind w:left="840"/></w:pPr></w:lvl>
+</w:abstractNum>
+<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+</w:numbering>`;
+    fs.writeFileSync(src, pkgZip.writeZip([
+      { name: 'word/document.xml', data: Buffer.from(docXml, 'utf8') },
+      { name: 'word/numbering.xml', data: Buffer.from(numberingXml, 'utf8') },
+    ]));
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const patched = readZip(fs.readFileSync(out)).get('word/document.xml').toString('utf8');
+    assert.match(patched, /<w:ilvl w:val="1"\/>/, '二级条目应按缩进改写为 ilvl=1');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+});

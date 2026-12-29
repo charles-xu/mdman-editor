@@ -7,7 +7,7 @@
 这条不是口号，`npm test` 与真机集成测试会量给你看。
 
 状态：源文件安全、交互层、拼写检查、DOCX 导出、查找替换均已完成。
-836 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
+873 个测试 + 宿主 smoke 全绿（真机集成测试另跑 `npm run test:integration`，需本机 VS Code）。
 
 本文只保留「为什么这么做」和结论。逐文件的改动清单看 git 历史，逐条实现细节看代码注释。
 
@@ -18,7 +18,7 @@
 ```bash
 npm install
 npm run build          # dist/extension.js + dist/webview.js + dist/webview.css
-npm test               # 836 个测试 + 宿主 smoke，约 45 秒
+npm test               # 873 个测试 + 宿主 smoke，约 45 秒
 ```
 
 在本目录按 `F5`（`.vscode/launch.json` 已配好）。或：
@@ -2126,3 +2126,23 @@ PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退�
 - **测试**：新增 `test/plantuml.test.mjs`（围栏解析 / `puml` 别名 / 普通代码围栏不误判 / `Ctrl+Shift+U` 插入 / 绑定与动作 ID / 斜杠菜单项 / 图表索引摘要跳过 `@startuml` 与注释），`security.test.mjs` 补重复属性净化用例，`roundtrip.realEditor.test.mjs` 补 PlantUML 文档；`diagramViewer.test.mjs` 的双击窗口断言改为指向抽取后的 `diagramNodeView.ts`；`shortcuts.test.mjs` 的自定义键用例改用不冲突的 `Ctrl+Alt+U`。
 - 验证：`npm run preflight` 全绿（836 测试 + 宿主 smoke + 类型 + 架构 + 隐私 + 卫生）。
 - 已知边界：导出 Word 时 PlantUML 围栏按代码块原样进入文档（docx 管线只渲染 Mermaid）；README §2 与 §5.6 已写明。
+
+### 独立运行、只读折叠、标题清理与菜单工具栏优化（2026-12-28）
+
+- **只随扩展打包 docx 管线**：删除 `mdman.docx.skillPath` 设置以及 `MDMAN_DOCX_SKILL`、`~/.pi/agent` 外部技能回退，`docxCore` 只解析扩展自带的 `resources/docx-pipeline`（`findPipelineScripts`）。内置管线缺失时导出提示改为「重装扩展」，并移除配套的「打开设置」占位界面与协议动作；README 设置表与 `resources/docx-pipeline/README.md` 同步。
+- **章节折叠收归只读预览**：`Ctrl+Alt+R` 进入只读后才显示标题左侧折叠箭头与右键「折叠/展开全部章节」，退出只读即清空折叠状态、恢复普通编辑（编辑模式下折叠命令不生效）。只读切换时刷新折叠装饰，右键菜单的折叠项仅在只读时出现。
+- **右键菜单分组与子菜单**：右键菜单支持子菜单（悬停或 `→` / `←` 展开收起、`Esc` 逐级关闭、禁用项跳过、贴边自动翻转），并把平铺入口收为固定分组——表格操作收进「表格 ▸」、拼写建议与忽略收进「拼写建议 ▸」、两个导出项收进「导出 ▸」、原始源码/文档体检/文档属性/快捷键设置/显示诊断收进「更多 ▸」、只读模式下的折叠全部/展开全部收进「折叠 ▸」。
+- **右键复制格式明确化**：顶层「复制」与 `Ctrl+C` 一样写入 `text/html` + `text/plain`；新增「复制为 ▸ 纯文本 / Markdown」，Markdown 按当前选区序列化（保留粗体、行内代码、列表、多段空行等标记）。
+- **移除图表自动编号与标题**：删除编辑区的自动编号、「＋标题」题注编辑、图表目录/表目录、`{{图:标题}}` 引用与对应体检，以及斜杠菜单「引用图表」、引用选择器、Word / HTML / EPUB 导出时的自动编号/补标题/目录/引用改写和 `--no-figure-numbering` 选项；导入与渲染也不再给图片补序号标题或改写引用。侧栏「图表」导航保留：只读列出图与表格，已有 `图: 标题` 或 `图 1 标题` 标题行作为显示名，不再显示序号；文档内容与既有标题原样保留。
+- **工具栏图标化**：顶部工具栏按钮改成紧凑图标（字母/符号与线描 SVG），其中 Mermaid 用流程图节点与菱形判断、悬停提示直接写 `Mermaid`，「PlantUML」用 `UML` 文字标识；悬停提示仍显示按钮名与快捷键；隐藏按钮改成收起箭头图标，按钮宽度固定、整体占用大幅收窄，缩放百分比按钮保持文字显示。
+- **导出图片完整显示**：图片段落强制关闭网格对齐、显式设置行高为「最小值 atLeast ≥ 图片实际高度（twip）」、缩进清零并居中，避免模板的固定行距把 Word 内嵌图片裁成一条或向上溢出遮住前文；超过页面可显示区域的图片按宽高比缩小（同步更新 `wp:extent` 与 `a:ext`），长图在 Word 里整张可见。
+- **公式导出**：Word 导出启用 `gfm+tex_math_dollars`，行内 `$...$` 与块级 `$$...$$` 转为 Word 原生公式（OMML）；HTML / EPUB 输出 MathML（行内与块级均不再留 TeX 源文）。
+- **EPUB 排版样式重做**：参考 Readium CSS（Thorium Reader 的 EPUB 参考样式：1.2 类型比例、相对字号、垂直节奏）与 Koodo Reader 的阅读默认思路重写 `styles/epub.css`：去掉生硬灰线、中性透明色适配深浅主题、不覆盖阅读器字体选择，统一标题/正文/列表/引用/代码块/表格/导航样式；超长图限制 `max-height: 88vh` 等比缩放；文档无一级标题时去掉 pandoc 自动插入的文件名书名 h1 与空壳 section，不再把 `hello` 之类文件名当可见正文标题。
+- **HTML / EPUB 标题计数**：源端标题统计补齐 setext 标题、引用块与列表项内标题、原始 HTML `<h1>`–`<h6>`；文档没有一级标题时 pandoc EPUB 自动插入的书名 h1 不计入自检统计——不再把合法文档误报为「标题数与源文件不一致」。
+- **PlantUML 引擎构建修复**：webview 构建关闭 esbuild 语法压缩（`minifySyntax`），保留空白与标识符压缩——TeaVM 生成的标签语句被语法压缩后变成非法 JS（动态导入即报 `SyntaxError: Undefined label`），插入的 PlantUML 示例也显示 `PlantUML: Undefined label 'l'`。修复后示例在真实 Chromium 中正常渲染为 SVG。
+- **PlantUML 参与 DOCX / HTML / EPUB 导出**：新增 `render-plantuml.mjs`（本地 Chrome/Edge + 内置 `@plantuml/core` 引擎渲染 PNG）；`md2docx.mjs` 与 mermaid 共用同一份围栏扫描和按原文位置合并替换（支持 `--no-plantuml` 保留代码块）；`esbuild.mjs` 构建时把引擎复制到 `resources/docx-pipeline/vendor/`；HTML / EPUB 导出同样把 PlantUML 渲染成图片（HTML 内嵌、EPUB 打包）。
+- **导出 HTML / EPUB 3**：编辑区右键「导出 ▸」与命令面板新增导出入口；新增 `md2html.mjs` / `md2epub.mjs`（复用 Mermaid/PlantUML 渲染与章节编号）与内置 `styles/html.css` / `styles/epub.css`：HTML 为单文件自包含（CSS/图片/Mermaid/PlantUML 全内嵌），EPUB 为 EPUB 3（OPF/nav/正文 XHTML + 元数据，Mermaid/PlantUML 渲染为图片打包）；支持 `[toc]` 锚点目录、MathML 公式、分页符、front matter 元数据；缺 pandoc / 管线时复用现有前置提示；导出成功通知的「打开文件」按平台调用系统默认程序（Windows 文件关联 / rundll32、Linux xdg-open / gio open / wslview、macOS open），本地路径原样传递，不经 `openExternal` 的百分号编码；Chromium 关联命令里的 `--single-argument` 开关不再传给子进程，避免 Node 给带空格路径加引号后被 Chrome 当 URL 打开成 `http://"d/...`。
+- **DOCX 导入表格列表修复**：表格单元格内带直接 `<w:numPr>` 的列表在按缩进重写 `ilvl` 时取错原始片段，导致批量导入直接报 `Cannot read properties of undefined (reading 'replace')`；现使用解析结果里的原始 `<w:numPr>` 片段，并补表格单元格列表回归测试。
+- **图表导航标题识别**：侧栏图表索引支持中英文标题前缀（`图` / `表` / `Figure` / `Fig.` / `Table` / `Tab.`，可带编号、附录字母编号如 `图A.1` / `表A.1`、分隔符与 Markdown 强调），图表上下方均可识别（图优先下方、表优先上方，另一侧回退），并避免同一标题被相邻图表重复占用；导航标签显示标题里的序号（如 `图 A.1 · 标题` / `表 1 · 标题`）；独立图片显示名按「上下标题 > `alt` > 文件名」取值；标题仍是普通段落，导航条目行号始终指向图/表本体，点击高亮图/表，删除标题后撤销高亮恢复的标题。
+- **撤销高亮定位**：撤销/重做高亮按 step 类型区分插入与删除——撤销删除时直接标恢复出的内容，不再一律往落点左侧取字符；删除 mermaid 下方文字后撤销会高亮恢复的文字与所在段落，而不是上面的图。
+- **测试**：`docxCore.test.mjs` 改断言只认扩展包内管线、缺失时不回退外部路径；`exportDialog.test.mjs` 改验缺管线提示不出现设置按钮；`headingFold.test.mjs` 补编辑模式无折叠与只读切换（进入显示箭头、退出清空）用例；新增 `contextMenu.test.mjs`（子菜单点击/悬停/键盘/禁用项）与 `markdownCopy.test.mjs`（选区 Markdown 片段）；`toolbar.test.mjs` 补图标按钮与动态提示用例；`plantuml.test.mjs` 补构建产物里的 PlantUML 引擎 chunk 可被 JS 解析用例，`mermaidFences.test.mjs` 补 PlantUML 围栏扫描用例；新增 `webExport.test.mjs`（CLI 参数/报告解析 + 真实 pandoc 的 HTML/EPUB 端到端导出、双图渲染、标题计数、未闭合围栏报错）、`plantumlDocx.test.mjs`（PlantUML 与 Mermaid 混排的 DOCX 端到端）、`docxImageFit.test.mjs`（图片段落行高与超高图等比缩放）、`docxMath.test.mjs`（OMML 公式）、无一级标题 EPUB 自动书名 h1 不误报用例；删除图表编号/引用测试，侧栏导航测试补已有 `图 N 标题` 显示名用例；`package.json` 的 `npm test` 加 `--test-concurrency=4 --test-force-exit`，857 条用例全过。

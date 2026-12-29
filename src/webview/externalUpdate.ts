@@ -10,6 +10,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { applyExternalContent } from './externalContent';
+import { flashChange } from './revealFeedback';
 
 export interface BlockDiff {
   /** Unchanged block index pairs: [oldIndex, newIndex]. */
@@ -169,16 +170,8 @@ export function applyExternalUpdate(editor: Editor, markdownBody: string): Exter
     const block = newBlocks[index];
     if (!block) continue;
     const dom = editor.view.nodeDOM(block.pos);
-    if (dom && dom.nodeType === 1) {
-      const el = dom as HTMLElement;
-      el.classList.add('mle-external-changed');
-      flashed.push(el);
-    }
+    if (dom && dom.nodeType === 1) flashed.push(dom as HTMLElement);
   }
-  if (flashed.length > 0) {
-    window.setTimeout(() => {
-      for (const el of flashed) el.classList.remove('mle-external-changed');
-    }, 3000);
-  }
+  flashChange(flashed);
   return { changed: true, changedCount };
 }

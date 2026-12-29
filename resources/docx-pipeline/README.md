@@ -4,9 +4,9 @@ Markdown ↔ Word 双向转换的脚本与资产，随扩展打包，**无需任
 
 ## 它是什么
 
-`MDMan` 的「导出为 Word…」完全由这个目录驱动：把 `.md`/`.mdtxt` 交给 `md2docx.mjs`，由它完成 mermaid → PNG、pandoc 转 OOXML、模板页眉页脚注入、目录域、结构自检。
+`MDMan` 的导出能力由这个目录驱动：Word 走 `md2docx.mjs`（mermaid/PlantUML → PNG、公式 → OMML、pandoc 转 OOXML、模板页眉页脚注入、目录域、结构自检）；HTML / EPUB 分别走 `md2html.mjs` / `md2epub.mjs`（mermaid/PlantUML → PNG、pandoc 输出、样式与元数据、结构自检）。
 
-扩展在运行时通过 `findSkillScripts` 解析脚本位置：**优先用这个包内目录**；用户配置 `mdman.docx.skillPath` 或环境变量 `MDMAN_DOCX_SKILL` 可覆盖；`~/.pi/agent` 下的旧 skill 路径仅作回退（老工作区升级后仍可用）。
+扩展在运行时通过 `findPipelineScripts` 定位脚本：只用随扩展打包的 `resources/docx-pipeline`，不读取任何外部 skill 路径或覆盖设置（插件独立运行）。
 
 ## 组成
 
@@ -16,9 +16,13 @@ Markdown ↔ Word 双向转换的脚本与资产，随扩展打包，**无需任
 | `scripts/docx2md.mjs` | 导入主入口（与 md2docx 成对）：修标题结构 → pandoc → 后处理 → 结构自检/保真校验 |
 | `scripts/patch-document-xml.mjs` | docx2md 第 1 步：大纲级别/自动编号标题修成 Heading，保留分页符哨兵 |
 | `scripts/normalize.lua` | docx2md 的 pandoc 过滤器：标题编号、图片属性清理、空 Div |
-| `scripts/postprocess.mjs` | docx2md 第 3 步：图片重命名与图题、表格/列表/交叉引用/ASCII 图整理 |
+| `scripts/postprocess.mjs` | docx2md 第 3 步：图片重命名（保留已有图题）、表格/列表/交叉引用/ASCII 图整理 |
 | `scripts/lint.mjs` / `fix-numbering.mjs` / `verify.mjs` | docx2md 的结构自检、编号体检、逐段保真校验 |
 | `scripts/render-mermaid.mjs` | mermaid 块 → PNG（本地 Chrome/Edge 无头渲染，解析像素级质检） |
+| `scripts/render-plantuml.mjs` | PlantUML 块 → PNG（本地 Chrome/Edge + 内置 `@plantuml/core` 引擎） |
+| `scripts/md2html.mjs` | 导出单文件自包含 HTML（`lib/web-export.mjs`） |
+| `scripts/md2epub.mjs` | 导出 EPUB 3（`lib/web-export.mjs`） |
+| `styles/html.css` / `styles/epub.css` | HTML / EPUB 的内置阅读样式 |
 | `scripts/build-reference.mjs` | style 档案 → reference.docx |
 | `scripts/extract-style.mjs` | 从用户 DOCX 抽取 style 档案 |
 | `scripts/make-reference.mjs` | 生成默认 reference.docx |
@@ -26,10 +30,11 @@ Markdown ↔ Word 双向转换的脚本与资产，随扩展打包，**无需任
 | `scripts/lib/` | 共享库：zip / page-furniture / docx-style / style-override / args |
 | `templates/reference.docx` | 无模板时的默认 Word 模板 |
 | `vendor/mermaid.min.js` | mermaid 运行库（**构建产物**：`esbuild.mjs` 构建时从 `node_modules/mermaid` 生成，不入库；版本跟随 `package.json` 的 `mermaid` 依赖） |
+| `vendor/plantuml.js` / `plantuml-themes.js` | PlantUML 引擎与主题（**构建产物**：`esbuild.mjs` 从 `node_modules/@plantuml/core` 复制，不入库） |
 
 ## 来源与更新
 
-这套脚本源自 `pi-docx-markdown` 技能的 `docx-markdown` skill（同一作者维护），本目录是它的**固化副本**：保证扩展在无 `.pi/agent` 环境也能开箱导出，并允许在插件侧修 bug（例如缩进 mermaid 围栏）。
+这套脚本随扩展一起分发：无需任何外部 skill 或 `.pi/agent` 目录即可开箱导出，并允许在插件侧修 bug（例如缩进 mermaid 围栏）。
 
 更新方式：从 skill 同步脚本时，把 `scripts/`、`templates/` 两个子目录整块替换，并**对照本 README 检查是否有新成员**。`vendor/` 不再从 skill 同步——它由扩展构建时从 `node_modules/mermaid` 生成（见下方差异说明）。改过脚本后必须跑：
 

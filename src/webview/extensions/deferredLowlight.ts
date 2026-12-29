@@ -1,17 +1,4 @@
-/**
- * Syntax highlighting that is not in the entry bundle.
- *
- * `createLowlight(common)` pulls highlight.js grammars for every common
- * language into the entry - measured ~1.4 MB, paid on every cold start even by
- * a document with no fenced code. Code blocks are rare enough that loading on
- * first sight is the right trade (same reasoning as mermaid, KaTeX and the
- * spelling dictionary).
- *
- * TipTap's `CodeBlockLowlight` calls into lowlight synchronously from a
- * ProseMirror plugin, so this module hands it a stand-in object that returns
- * an empty highlight result until the real grammars arrive, then asks the
- * editor to re-run the decoration pass.
- */
+/** Syntax highlighting loaded on demand instead of living in the entry bundle. */
 import type { Editor } from '@tiptap/core';
 
 /**

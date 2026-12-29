@@ -1,14 +1,4 @@
-/**
- * 从 DOCX 导入 Markdown，并可选把 DOCX 的样式抽成模板。
- *
- * 模板落点取决于当前状态：
- *   - 打开工作区（项目）：可存到项目模板库（本地 .mdman/templates）或全局库；
- *   - 单个文件（没有工作区）：项目库不存在，只能存到全局库，或丢弃模板。
- *
- * 导入本身走内置管线的 docx2md.mjs（pandoc → GFM，再规范化图片语法）；模板抽取
- * 复用 `createTemplateFromSource`，所以重名覆盖、项目/全局同名规则与「新建模板」
- * 命令完全一致。
- */
+/** 从 DOCX 导入 Markdown，并可选把 DOCX 的样式抽成模板（复用 createTemplateFromSource）。 */
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -61,7 +51,7 @@ export async function importDocxToMarkdown(
     return;
   }
   // docxBlocker 已经确认过 scriptsDirFor 非空；这里只做类型收窄与导入脚本存在性检查，
-  // 不重复弹第二条缺脚本提示（旧版自定义 skillPath 可能没有 docx2md）。
+  // 不重复弹第二条缺脚本提示。
   const scriptsDir = scriptsDirFor(settings);
   if (!scriptsDir) return;
   if (!fs.existsSync(path.join(scriptsDir, 'docx2md.mjs'))) {

@@ -1,21 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-
-function openMermaid() {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  editor.commands.setContent('```mermaid\ngraph LR\n  A --> B\n```\n', { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const openMermaid = () => openTestEditor('```mermaid\ngraph LR\n  A --> B\n```\n');
 
 /**
  * 回归：mermaid 默认只显示图，源码收起。

@@ -1,13 +1,4 @@
-/**
- * Image pipeline: pasted / dropped bytes -> file on disk -> Markdown-ready path.
- *
- * Rules that matter in practice:
- *  - the folder is relative to the Markdown file, so images travel with the doc;
- *  - `${projectRoot}` anchors it at the containing workspace folder instead;
- *  - the returned path is POSIX, percent-encoded per segment, and usable as-is
- *    inside `![](...)`;
- *  - a name collision never overwrites: `-1`, `-2` … is appended.
- */
+/** Image pipeline: pasted/dropped bytes -> file on disk -> Markdown-ready path. */
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { extensionFor, hasImageExtension, sanitizeName } from './imageNames';

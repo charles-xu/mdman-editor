@@ -2,44 +2,118 @@
  * Figure/table index for the MDMan sidebar.
  *
  * Parsed from the host's TextDocument like the outline, so it never disagrees
- * with the file on disk. Mermaid fences and GFM pipe tables get separate
- * numbering; clicking an item reveals its source line in the rich view.
+ * with the file on disk. Mermaid/PlantUML fences, standalone images and GFM pipe
+ * tables are listed for navigation; clicking an item reveals its source line.
  */
 import * as vscode from 'vscode';
 
 export interface FigureEntry {
   kind: 'figure' | 'table';
-  index: number;
   line: number;
-  /** Caption from a `图: 标题` / `表: 标题` line after the block, when present. */
+  /** Caption from an existing `图: 标题` / `图 1 标题` line, when present. */
   caption?: string;
+  /** Caption sequence from the title, e.g. `1`, `2-1`, `A.1`. */
+  number?: string;
   /** Display text: caption when present, otherwise the diagram type / table header. */
   detail: string;
 }
 
 const FENCE_OPEN = /^ {0,3}(```+|~~~+)\s*([^\s`]*)/;
 const TABLE_DELIM = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
-const CAPTION_LINE = /^[ \t]{0,3}(图|表)[ \t]*[:：][ \t]*(.*)$/;
 const IMAGE_LINE = /^[ \t]*!\[([^\]]*)\]\(([^)]+)\)[ \t]*$/;
 
-function captionAfter(lines: string[], from: number, kindChar: '图' | '表'): string | undefined {
-  let i = from;
-  while (i < lines.length && lines[i].trim() === '') i += 1;
-  if (i >= lines.length) return undefined;
-  const match = CAPTION_LINE.exec(lines[i]);
-  if (!match || match[1] !== kindChar) return undefined;
-  const caption = match[2].trim();
-  return caption || undefined;
+type CaptionKind = 'figure' | 'table';
+
+/**
+ * Caption markers used by Chinese and English documents:
+ *   图 1 系统架构 / 图 1：系统架构 / 图：系统架构 / 图 2-1 流程
+ *   Figure 1: Architecture / Fig. 2 Flow / Table 1 Fields / Tab. 2 Results
+ * The marker must be followed by a delimiter, whitespace, or a number so
+ * ordinary prose such as "Tabletop" or "图论" is not mistaken for a caption.
+ */
+const CAPTION_MARKER = /^[ \t]{0,3}(图|表|figure|fig\.?|table|tab\.?)(?=[ \t]|[:：、.\-—]|[0-9０-９]|[A-Za-z]|[一二三四五六七八九十百千零〇]|$)/i;
+const CAPTION_NUMBER = /^(?:[A-Za-z]{1,3}(?:[.\-－—]?[0-9０-９]+)+|[0-9０-９]+(?:[.\-－—][0-9０-９]+)*|[一二三四五六七八九十百千零〇]+)/;
+const CAPTION_SEPARATOR = /^[:：、.\-—]+[ \t]*/;
+
+function stripOuterEmphasis(text: string): string {
+  const trimmed = text.trim();
+  const paired = /^(\*\*|__|\*|_)(.+?)\1$/.exec(trimmed);
+  return paired ? paired[2].trim() : trimmed;
 }
 
-function captionBefore(lines: string[], from: number, kindChar: '图' | '表'): string | undefined {
-  let i = from - 1;
-  while (i >= 0 && lines[i].trim() === '') i -= 1;
-  if (i < 0) return undefined;
-  const match = CAPTION_LINE.exec(lines[i]);
-  if (!match || match[1] !== kindChar) return undefined;
-  const caption = match[2].trim();
-  return caption || undefined;
+function parseCaption(rawLine: string): { kind: CaptionKind; number?: string; title: string } | null {
+  const line = stripOuterEmphasis(rawLine);
+  const marker = CAPTION_MARKER.exec(line);
+  if (!marker) return null;
+  const token = marker[1].toLowerCase();
+  const kind: CaptionKind = token === '图' || token === 'figure' || token === 'fig' || token === 'fig.' ? 'figure' : 'table';
+
+  let rest = line.slice(marker[0].length).replace(/^[ \t]+/, '');
+  let number: string | undefined;
+  const num = CAPTION_NUMBER.exec(rest);
+  if (num) {
+    number = num[0];
+    rest = rest.slice(num[0].length).replace(/^[ \t]+/, '');
+  } else if (!CAPTION_SEPARATOR.test(rest)) {
+    return null;
+  }
+  rest = rest.replace(CAPTION_SEPARATOR, '').trim();
+  const title = stripOuterEmphasis(rest);
+  if (!title) return { kind, ...(number ? { number } : {}), title: '' };
+  // A sentence ending with punctuation is prose, not a caption line.
+  if (/[。！？.!?]$/.test(title)) return null;
+  return { kind, ...(number ? { number } : {}), title };
+}
+
+interface FoundCaption {
+  title: string;
+  number?: string;
+  line: number;
+}
+
+function nearestCaption(
+  lines: string[],
+  from: number,
+  step: 1 | -1,
+  kind: CaptionKind,
+  used: Set<number>
+): FoundCaption | undefined {
+  let i = from;
+  while (i >= 0 && i < lines.length && lines[i].trim() === '') i += step;
+  if (i < 0 || i >= lines.length || used.has(i)) return undefined;
+  const parsed = parseCaption(lines[i]);
+  if (!parsed || parsed.kind !== kind) return undefined;
+  return parsed.title || parsed.number
+    ? { title: parsed.title, ...(parsed.number ? { number: parsed.number } : {}), line: i }
+    : undefined;
+}
+
+/** Prefer the conventional side (figure below, table above), then the other side. */
+function findCaption(
+  lines: string[],
+  beforeLine: number,
+  afterLine: number,
+  kind: CaptionKind,
+  preferAfter: boolean,
+  used: Set<number>
+): FoundCaption | undefined {
+  const first = preferAfter
+    ? nearestCaption(lines, afterLine, 1, kind, used)
+    : nearestCaption(lines, beforeLine, -1, kind, used);
+  const found = first ?? (preferAfter
+    ? nearestCaption(lines, beforeLine, -1, kind, used)
+    : nearestCaption(lines, afterLine, 1, kind, used));
+  if (!found) return undefined;
+  used.add(found.line);
+  return found;
+}
+
+function captionFields(found: FoundCaption | undefined): { caption?: string; number?: string } {
+  if (!found) return {};
+  return {
+    ...(found.title ? { caption: found.title } : {}),
+    ...(found.number ? { number: found.number } : {}),
+  };
 }
 
 function splitCells(line: string): string[] {
@@ -47,11 +121,16 @@ function splitCells(line: string): string[] {
   return trimmed.split('|').map(cell => cell.trim());
 }
 
+function imageFallback(src: string): string {
+  const clean = src.trim().replace(/[?#].*$/, '');
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || src.trim();
+}
+
 export function extractFigures(text: string): FigureEntry[] {
   const lines = text.split(/\r?\n/);
   const entries: FigureEntry[] = [];
-  let figures = 0;
-  let tables = 0;
+  const usedCaptions = new Set<number>();
   let i = 0;
   while (i < lines.length) {
     const fence = FENCE_OPEN.exec(lines[i]);
@@ -76,14 +155,12 @@ export function extractFigures(text: string): FigureEntry[] {
         i += 1;
       }
       if (isMermaid || isPlantuml) {
-        figures += 1;
-        const caption = captionAfter(lines, i + 1, '图');
+        const found = findCaption(lines, start - 1, i + 1, 'figure', true, usedCaptions);
         entries.push({
           kind: 'figure',
-          index: figures,
           line: start,
-          ...(caption ? { caption } : {}),
-          detail: (caption ?? body[0] ?? (isPlantuml ? 'plantuml' : 'mermaid')).slice(0, 48),
+          ...captionFields(found),
+          detail: (found?.title || body[0] || (isPlantuml ? 'plantuml' : 'mermaid')).slice(0, 48),
         });
       }
       i += 1;
@@ -91,14 +168,14 @@ export function extractFigures(text: string): FigureEntry[] {
     }
     const image = IMAGE_LINE.exec(lines[i]);
     if (image) {
-      figures += 1;
-      const caption = captionAfter(lines, i + 1, '图');
+      const found = findCaption(lines, i - 1, i + 1, 'figure', true, usedCaptions);
+      const alt = image[1].trim();
+      const fallback = alt || imageFallback(image[2]) || '图片';
       entries.push({
         kind: 'figure',
-        index: figures,
         line: i,
-        ...(caption ? { caption } : {}),
-        detail: (caption ?? (image[1].trim() || '图片')).slice(0, 48),
+        ...captionFields(found),
+        detail: (found?.title || fallback).slice(0, 48),
       });
       i += 1;
       continue;
@@ -106,16 +183,14 @@ export function extractFigures(text: string): FigureEntry[] {
     if (lines[i].includes('|') && i + 1 < lines.length && TABLE_DELIM.test(lines[i + 1])) {
       const startLine = i;
       const header = splitCells(lines[i]).filter(Boolean);
-      tables += 1;
-      const caption = captionBefore(lines, startLine, '表');
       i += 2;
       while (i < lines.length && lines[i].includes('|') && lines[i].trim().length > 0) i += 1;
+      const found = findCaption(lines, startLine - 1, i, 'table', false, usedCaptions);
       entries.push({
         kind: 'table',
-        index: tables,
         line: startLine,
-        ...(caption ? { caption } : {}),
-        detail: (caption ?? header.join(' / ')).slice(0, 48),
+        ...captionFields(found),
+        detail: (found?.title || header.join(' / ')).slice(0, 48),
       });
       continue;
     }
@@ -124,15 +199,19 @@ export function extractFigures(text: string): FigureEntry[] {
   return entries;
 }
 
+function entryLabel(entry: FigureEntry): string {
+  const kind = entry.kind === 'figure' ? '图' : '表';
+  return `${kind}${entry.number ? ` ${entry.number}` : ''} · ${entry.detail}`;
+}
+
 export class FigureItem extends vscode.TreeItem {
   readonly entry: FigureEntry;
 
   constructor(entry: FigureEntry) {
-    super(entry.kind === 'figure' ? `图 ${entry.index}` : `表 ${entry.index}`);
+    super(entryLabel(entry));
     this.entry = entry;
     this.id = `mdman.${entry.kind}.${entry.line}`;
-    this.description = entry.detail;
-    this.tooltip = `${entry.kind === 'figure' ? '图' : '表'} ${entry.index} · ${entry.detail}`;
+    this.tooltip = entryLabel(entry);
     this.contextValue = 'mdmanFigure';
     this.command = {
       command: 'mdman.revealFigure',
@@ -181,7 +260,12 @@ export class FigureProvider implements vscode.TreeDataProvider<FigureItem> {
     const items = extractFigures(text).map(entry => {
       const id = `mdman.${entry.kind}.${entry.line}`;
       const old = previous.get(id);
-      if (old && old.entry.detail === entry.detail && old.entry.index === entry.index) return old;
+      if (
+        old &&
+        old.entry.detail === entry.detail &&
+        old.entry.caption === entry.caption &&
+        old.entry.number === entry.number
+      ) return old;
       return new FigureItem(entry);
     });
     this.cache = { text, items };

@@ -4,23 +4,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { openTestEditor } from './fixtures/editor.mjs';
 const { computeStats, visibleText } = await import('../dist/test/wordCount.js');
 
-function open(markdown) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, {
-    mermaidTheme: 'default',
-    mermaidLook: 'classic',
-  }, { onDocumentChanged: () => {}, onLinkClick: () => {} });
-  editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const open = markdown => openTestEditor(markdown);
 
 function rangeOf(editor, needle) {
   let found;

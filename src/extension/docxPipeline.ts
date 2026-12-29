@@ -1,29 +1,11 @@
-/**
- * The DOCX export pipeline + shared DOCX prerequisites (export/import), with no UI in it.
- *
- * Split out of `docxCommands.ts`, which had grown a single 535-line
- * `registerDocxCommands` holding the pipeline, the template library store and
- * every command. Three things were entangled there:
- *
- *   - running pandoc and interpreting its report (this file),
- *   - reading/writing the template libraries (`docxTemplates.ts`),
- *   - wiring commands and driving the dialog (`docxCommands.ts`).
- *
- * They changed for different reasons, and mixing them meant a change to any one
- * had to be read through a function that could not fit on a screen. The
- * dependency arrow now only points one way: commands -> pipeline -> core.
- *
- * "No UI" is literal: everything here reports through return values. Callers
- * decide whether a failure becomes a dialog line, a notification, or silence.
- */
+/** DOCX export pipeline + shared prerequisites, free of the vscode import for tests. */
 import * as vscode from 'vscode';
 import { pandocAvailable } from './pandocProbe';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   buildMd2DocxArgs, checkFurniture, compareCounts, defaultOutputPath,
-  findSkillScripts, parseExportReport, furnitureExpectation,
+  findPipelineScripts, parseExportReport, furnitureExpectation,
   type ExportReport,
 } from './docxCore';
 import { applyNumbering, numberedScratchPath } from './numbering';
@@ -46,9 +28,7 @@ export async function flushAndSave(
 /** The scripts directory, or null when the bundled pipeline cannot be found. */
 export function scriptsDirFor(settings: DocxSettings): string | null {
   return (
-    findSkillScripts(
-      settings.skillPath,
-      os.homedir(),
+    findPipelineScripts(
       { existsSync: p => fs.existsSync(p) },
       settings.extensionUriFsPath
     )?.scriptsDir ?? null
@@ -64,10 +44,9 @@ export async function docxBlocker(settings: DocxSettings): Promise<ExportBlocker
   if (!scriptsDirFor(settings)) {
     return {
       kind: 'skill',
-      title: '内置 docx 管线缺失',
+      title: '内置导出管线缺失',
       detail:
-        'DOCX 双向转换脚本应该随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展，或用下方设置指到自定义的脚本目录。',
-      setting: 'mdman.docx.skillPath',
+        '导出/导入脚本随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展。',
     };
   }
   if (!(await pandocAvailable())) {

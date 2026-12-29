@@ -1,14 +1,4 @@
-/**
- * 分页符：自定义扩展语法 `<!-- pagebreak -->`。
- *
- * Markdown（CommonMark / GFM）规范里没有分页符，`---` 是主题分隔线（`<hr>`），
- * 不是分页符。这里单独定义一条标记行，在标准 Markdown 阅读器里它是一条 HTML
- * 注释、不显示任何东西；在 MDMan 里显示成一条带「分页符」字样的分隔线，导出
- * DOCX 时由 `md2docx.mjs` 换成 Word 分页符。
- *
- * 与 `[toc]` 同样的做法：自带 block tokenizer 与序列化器，保证标记原样往返，
- * 不会像普通段落那样被转义或改写。
- */
+/** 分页符：自定义扩展语法 `<!-- pagebreak -->`。 */
 import { InputRule, Node, mergeAttributes, type NodeViewRendererProps } from '@tiptap/core';
 import { Selection } from '@tiptap/pm/state';
 

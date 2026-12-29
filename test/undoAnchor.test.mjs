@@ -9,12 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-const { applyExternalContent } = await import('../dist/test/externalContent.js');
+import { openTestEditor } from './fixtures/editor.mjs';
 const {
   rememberPreDeleteAnchor,
   undoRestoringAnchor,
@@ -26,15 +21,7 @@ const filler = Array.from({ length: 60 }, (_, i) => `第 ${i} 段。`).join('\n\
 const DOC = '# 标题\n\n' + filler + '\n\n```mermaid\ngraph LR\n  A --> B\n```\n\n' + filler + '\n';
 
 /** 装载文档但不污染 undo 历史（真实应用也是这条路）。 */
-function open() {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {}, onLinkClick: () => {},
-  });
-  applyExternalContent(editor, DOC);
-  return editor;
-}
+const open = () => openTestEditor(DOC, { external: true });
 
 function findMermaid(editor) {
   let pos = -1;

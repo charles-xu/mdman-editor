@@ -1,22 +1,8 @@
-/**
- * 列编辑模式（Alt + 拖选）：跨上/下多行选中同一竖列的文字，然后整列删除或替换。
- *
- * 浏览器 / ProseMirror 的原生选区都是单一连续范围，表达不了「每行各选一段、
- * 彼此不相邻」的矩形选区；这里按字符的视觉矩形算出每一视觉行被选中的文字范围，
- * 用独立高亮层画出来（半透明底色 + 每行左缘光标线，不遮文字）。
- *
- * 交互：
- *   - 按住 Alt 拖出矩形，松手后在选区旁弹出就地输入条并自动聚焦；
- *   - 输入文字后按 Enter 或点「替换」：整列替换；输入框留空、点「删除」或空输入框
- *     按 Backspace：整列删除；
- *   - Esc /「取消」/ 普通点击：退出列编辑。
- *
- * 列位置按鼠标坐标而非字符下标计算：比例字体下同一字符下标并不在视觉同一列，
- * 视觉对齐才是「同列」的语义。
- */
+/** 列编辑模式（Alt + 拖选）：跨行选中同一竖列，整列删除或替换。 */
 import { Extension } from '@tiptap/core';
 import { Plugin, TextSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
+import { button, el } from './dom';
 
 export interface Rect {
   left: number;
@@ -176,34 +162,22 @@ function columnEditPlugin(): Plugin {
       let startY = 0;
       let ranges: ColumnRange[] = [];
 
-      const overlay = document.createElement('div');
-      overlay.className = 'mle-col-overlay';
+      const overlay = el('div', 'mle-col-overlay');
       overlay.style.display = 'none';
       document.body.appendChild(overlay);
 
       // 就地输入条：光标在输入框里清晰可见，输入法/粘贴都由原生输入框处理。
-      const editorBar = document.createElement('div');
-      editorBar.className = 'mle-col-editor';
+      const editorBar = el('div', 'mle-col-editor');
       editorBar.style.display = 'none';
-      const input = document.createElement('input');
+      const input = el('input', 'mle-col-input');
       input.type = 'text';
-      input.className = 'mle-col-input';
       input.placeholder = '输入替换文字，Enter 确认';
       input.setAttribute('aria-label', '列编辑替换文字');
-      const applyBtn = document.createElement('button');
-      applyBtn.type = 'button';
-      applyBtn.className = 'mle-col-apply';
-      applyBtn.textContent = '替换';
+      const applyBtn = button('mle-col-apply', '替换');
       applyBtn.tabIndex = -1;
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'mle-col-delete';
-      removeBtn.textContent = '删除';
+      const removeBtn = button('mle-col-delete', '删除');
       removeBtn.tabIndex = -1;
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'mle-col-cancel';
-      cancelBtn.textContent = '取消';
+      const cancelBtn = button('mle-col-cancel', '取消');
       cancelBtn.tabIndex = -1;
       editorBar.append(input, applyBtn, removeBtn, cancelBtn);
       document.body.appendChild(editorBar);
@@ -218,8 +192,7 @@ function columnEditPlugin(): Plugin {
         for (const range of ranges) {
           if (!range.rect) continue;
           const rect = range.rect;
-          const box = document.createElement('div');
-          box.className = 'mle-col-rect';
+          const box = el('div', 'mle-col-rect');
           box.style.left = `${rect.left}px`;
           box.style.top = `${rect.top}px`;
           box.style.width = `${Math.max(1, rect.right - rect.left)}px`;

@@ -1,25 +1,13 @@
-/**
- * Top formatting toolbar for the rich editor.
- *
- * Why it exists: the rich view is a custom editor (webview) — there is no VS
- * Code title bar for common formatting. A newcomer who does not know the
- * shortcuts yet has no discoverable way to apply bold/italic/headings. The
- * toolbar gives a clickable surface, and every button's hover tooltip shows the
- * equivalent shortcut, so it also teaches the keymap.
- *
- * Design rules:
- *  - Buttons are driven by the same `Binding` entries as the keyboard, so a
- *    toolbar click and the keystroke can never disagree about what a command is.
- *  - The toolbar is a plain DOM row appended to the editor host, never inside
- *    ProseMirror's view tree (a foreign child there would break the view).
- *  - Hidden state is a class toggle + persisted via the webview state so it
- *    survives tab switches; the context menu offers "显示编辑工具栏" to re-show.
- */
+/** Top formatting toolbar for the rich editor; buttons share Binding entries with the keyboard. */
+import { el as makeEl } from './dom';
+import { TOOLBAR_ICONS } from './toolbarIcons';
 
 export interface ToolbarButton {
   /** Unique id, used as the button's aria-label / data-id. */
   id: string;
   label: string;
+  /** Compact icon markup (inline SVG or glyph) shown instead of the label text. */
+  icon?: string;
   /** Shortcut hint shown in the hover tooltip, e.g. "Ctrl+B". */
   hint: string;
   /** Active-state matcher: returns true to render the button pressed. */
@@ -63,25 +51,28 @@ export function createToolbar(
   initiallyVisible = true,
   hideShortcut = 'Ctrl+Alt+H'
 ): ToolbarHandle {
-  const el = document.createElement('div');
-  el.className = 'mle-toolbar';
+  const el = makeEl('div', 'mle-toolbar');
   if (!initiallyVisible) el.classList.add(HIDDEN_CLASS);
 
   // 按钮组放在一个居中的内层行里；「隐藏」按钮是行内最后一个按钮。
-  const row = document.createElement('div');
-  row.className = 'mle-tb-row';
+  const row = makeEl('div', 'mle-tb-row');
+  const nodes = new Map<string, HTMLButtonElement>();
 
   for (const group of groups) {
-    const g = document.createElement('div');
-    g.className = 'mle-tb-group';
+    const g = makeEl('div', 'mle-tb-group');
     for (const btn of group.buttons) {
-      const b = document.createElement('button');
+      const b = makeEl('button', 'mle-tb-btn');
       b.type = 'button';
-      b.className = 'mle-tb-btn';
+      if (!nodes.has(btn.id)) nodes.set(btn.id, b);
       b.setAttribute('data-id', btn.id);
       b.setAttribute('aria-label', btn.label);
       b.setAttribute('data-tooltip', `${btn.label}${btn.hint ? ` (${btn.hint})` : ''}`);
-      b.textContent = btn.label;
+      if (btn.icon) {
+        b.classList.add('mle-tb-iconbtn');
+        b.innerHTML = btn.icon;
+      } else {
+        b.textContent = btn.label;
+      }
       /**
        * `mousedown` must not steal focus.
        *
@@ -108,11 +99,9 @@ export function createToolbar(
   }
 
   // 最后一个按钮：隐藏编辑工具栏（右键编辑器可重新显示；快捷键可自定义）。
-  const hideGroup = document.createElement('div');
-  hideGroup.className = 'mle-tb-group';
-  const hideBtn = document.createElement('button');
+  const hideGroup = makeEl('div', 'mle-tb-group');
+  const hideBtn = makeEl('button', 'mle-tb-btn mle-tb-hide mle-tb-iconbtn');
   hideBtn.type = 'button';
-  hideBtn.className = 'mle-tb-btn mle-tb-hide';
   hideBtn.setAttribute('data-id', 'hide-toolbar');
   hideBtn.setAttribute('aria-label', '隐藏编辑工具栏');
   // 与格式按钮同一套自绘提示（CSS `::after`），所以这里也走 data-tooltip，
@@ -121,7 +110,7 @@ export function createToolbar(
     'data-tooltip',
     `隐藏编辑工具栏（${hideShortcut ? `${hideShortcut}，` : ''}右键编辑器可重新显示）`
   );
-  hideBtn.textContent = '隐藏';
+  hideBtn.innerHTML = TOOLBAR_ICONS['hide-toolbar'];
   hideBtn.addEventListener('mousedown', (event) => event.preventDefault());
   hideBtn.addEventListener('click', (event) => {
     event.preventDefault();
@@ -137,14 +126,16 @@ export function createToolbar(
   const refresh = (): void => {
     for (const group of groups) {
       for (const btn of group.buttons) {
-        const node = el.querySelector(`[data-id="${btn.id}"]`) as HTMLButtonElement | null;
+        const node = nodes.get(btn.id);
         if (!node) continue;
         node.classList.toggle('is-active', !!btn.isActive());
         node.classList.toggle('is-disabled', !!btn.isDisabled?.());
         // 动态文字（缩放百分比）：提示也要跟着改，否则悬停写着「110%」而按钮上是 100%。
         if (btn.dynamicLabel) {
           const next = btn.dynamicLabel();
-          if (node.textContent !== next.label) node.textContent = next.label;
+          if (!node.classList.contains('mle-tb-iconbtn') && node.textContent !== next.label) {
+            node.textContent = next.label;
+          }
           const hint = next.hint ?? btn.hint;
           const tooltip = `${next.label}${hint ? ` (${hint})` : ''}`;
           if (node.getAttribute('data-tooltip') !== tooltip) {

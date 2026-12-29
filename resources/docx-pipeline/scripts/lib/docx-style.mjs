@@ -5,24 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readZip, writeZip } from './zip.mjs';
+import { R } from './markdown-utils.mjs';
 
-const R = (s, f = '') => new RegExp(s, f);
-
-/**
- * 往 <w:style> 里补 <w:rPr>，**按 OOXML 规定的顺序插入**。
- *
- * CT_Style 的子元素顺序是：name → aliases → basedOn → next → link → autoRedefine →
- * hidden → uiPriority → semiHidden → unhideWhenUsed → qFormat → locked → personal →
- * personalCompose → personalReply → rsid → pPr → rPr → tblPr → trPr → tcPr → tblStylePr。
- *
- * 为什么不能直接拼到 </w:style> 前（曾经的写法）：表格样式里本来就有 tblPr 与
- * tblStylePr，追加 rPr 会让顺序变成 … → tblPr → tblStylePr → rPr。Word 不报错，
- * 只是**静默丢弃** rPr 之后的 tblPr —— 表现就是「导出的表格没有边框、也没有单元格边距」。
- * 这个 bug 存在了很久，2026-11-29 由用户「导出的文档没有了表格框图」发现。
- *
- * 插到 tblPr / trPr / tcPr / tblStylePr 中**最靠前**的那个之前；没有就插到
- * pPr 之后；再没有就追加到末尾（此时没有会被 rPr 遮挡的元素，顺序天然合法）。
- */
+/** 往 <w:style> 里按 OOXML 顺序补 <w:rPr>（tblPr/trPr/tcPr/tblStylePr 之前）。 */
 export function ensureRPr(blockXml, rPrXml) {
   if (/<w:rPr>/.test(blockXml)) return blockXml.replace(/<w:rPr>/, rPrXml.replace(/<\/w:rPr>$/, ''));
   const anchor = ['<w:tblPr>', '<w:trPr>', '<w:tcPr>', '<w:tblStylePr']
@@ -35,17 +20,7 @@ export function ensureRPr(blockXml, rPrXml) {
   return blockXml.replace(/<\/w:style>/, rPrXml + '</w:style>');
 }
 
-/**
- * 脚注字号：按 Word 惯例比正文小一档，**由正文字号推导**，不写死。
- *
- * 用 `- 3`（半磅，即 1.5pt）而不是枚举「小四→五号、五号→小五 …」：
- *   - 24（12pt 小四）→ 21（10.5pt 五号）
- *   - 21（10.5pt 五号）→ 18（9pt 小五）
- *   - 28（14pt 四号）→ 25（12.5pt）
- * 枚举表在用户自定义字号（如 22 / 26）上会落空成「不缩小」；连续缩小一档
- * 在任何正文字号下都成立。下限 12（6pt）防止极小字号被减成 0 —— 0 会让 Word
- * 静默回退到默认字号，等于把脚注放大回正文。
- */
+/** 脚注字号按正文小一档由正文字号推导（半磅 - 3），不写死。 */
 export const footnoteSizeOf = (bodySizeHalfPt) => Math.max(12, Number(bodySizeHalfPt || 24) - 3);
 export const PROFILE_VERSION = 1;
 // 模板生成算法版本：改了 applyProfile 的写法就 +1，避免旧缓存模板被当成新结果复用。
@@ -59,23 +34,7 @@ export const PROFILE_VERSION = 1;
 // Word 会静默丢弃 tblPr —— 表现是「导出的表格没有边框」。缓存命中时同样不会重跑。
 export const TEMPLATE_REV = '10';
 
-/**
- * 校验一份风格档案里**必填**的字段，返回缺/坏字段的具名清单（空数组 = 通过）。
- *
- * 为什么必须显式校验、而不是靠 `??` 兜底：applyProfile 里这几个字段是**直接解引用**的
- * （`profile.page.margins`、`profile.body.fontLatin`、`profile.title`）。
- * 缺一个就抛 TypeError，而 md2docx 收到子进程失败后只打印一句
- * 「退回默认模板」就继续 —— 用户拿到的是**样式全丢的成品**，扩展还报成功。
- * 2026-11-29 实测：删掉 page / body / headings / title 任意一个，就是这个下场。
- *
- * `headings` 这里只要求「1–6 级里至少有一级」—— 抽取器只记录源文档用过的级别，
- * 要求必须有 1 级会把合法档案判成坏档案（见下方标题那段的注释）。
- *
- * 为什么不给出厂默认值兜底：档案是从**用户自己的 docx** 抽出来的，缺字段说明抽取
- * 或者手工编辑出了问题。静默按 A4 / 宋体 12pt 导出一份「看着正常但不是你要的版式」，
- * 比直接报错难发现得多 —— 这个项目反复栽在静默上。四个字段都是版式的基本盘，
- * 缺失一定是故障，不是用户的偏好。
- */
+/** 校验风格档案必填字段；缺失直接报错，不用默认值兜底。 */
 export function validateProfile(profile) {
   const missing = [];
   if (!profile || typeof profile !== 'object') return ['整个档案不是对象'];
@@ -101,13 +60,8 @@ export function validateProfile(profile) {
   }
 
   // 标题：至少要有一级（1–6 任一）。缺某一级是正常的（源文档里没有该级标题），
-  // applyProfile 对缺级本来就是 `continue`。
-  //
-  // 曾经这里写的是「必须有 1 级」。而抽取器只记录源文档**实际用过**的级别 ——
-  // 一份用 `##` 起头、把唯一一个 `#` 当封面标题的文档（`# 标题` 是全文唯一的 H1，
-  // 在《示例文档》里就是这样），抽出来只有 2/3/4 级，于是自己抽出的
-  // 档案过不了自己的校验：2026-11-29 用户报「导出失败」，卡的就是这一条。
-  // 审查时的实验（删 1 级看会不会崩）没覆盖到「源文档本来就没有 1 级」这个真实场景。
+  // applyProfile 对缺级本来就是 `continue`。抽取器只记录源文档实际用过的级别，
+  // 一份从 `##` 起头的文档抽出来就没有 1 级，所以不能要求必须有 1 级。
   if (!profile.headings || typeof profile.headings !== 'object') missing.push('headings');
   else if (![1, 2, 3, 4, 5, 6].some((lv) => profile.headings[lv])) missing.push('headings（1–6 级一个都没有）');
 
@@ -127,30 +81,7 @@ export function formatProfileProblems(profilePath, missing) {
 }
 
 
-/**
- * 引用块（pandoc 的 BlockText 样式）的默认外观 —— 浅灰底 + 左侧深灰竖条 + 缩进，
- * 而不是只有缩进。
- *
- * 用户原话：「导出 docx 的 markdown 引用，只有缩进，可以采用 markdown 渲染的样式，
- * 采用灰色调」。pandoc 默认的 BlockText 只写了 `ind left=480 right=480`，在 Word 里
- * 就是「一段缩进的普通文字」，和正文没有视觉区分。
- *
- * **这一组值不是自己挑的，是照一份现成的参照件抄的。** 那一份从 5 个对比样例里
- * 选定了「变体 E」，取值如下：
- *
- *  - `shading` 用 `F5F5F5`，**不是** `F2F2F2`。F2F2F2 与表格表头底纹**完全同色**，
- *    引用块紧挨表格时会被读成表格的延伸（那份选型记录里就是这么否掉变体 D 的）。
- *  - `borderLeft` 用 `7F7F7F` / `sz=24`（3 磅）/ `space=8`：比浅灰竖条重，底色浅了
- *    就得靠竖条把块框住，否则整块会「浮」起来。
- *  - `indent` 缩到 `240` + `indentRight: 120`：底色已经把块框出来了，不再靠大缩进
- *    区分，横向省出的位置留给宽表格。
- *  - **不给字色**（Word 里就是 `w:color w:val="auto"`，即正文色）。上一版在这里写了
- *    `595959`，与参考件不一致 —— 灰底灰字加一起对比度太低，满页表格的文档里反而
- *    更难读。
- *
- * 用户模板里若自带引用样式（从公司 Word 文档抽的档案），extractProfile 会把那套
- * 值填进 profile.quote，这里的默认值就不生效 —— 模板里的值优先于我们的默认值。
- */
+/** 引用块（pandoc 的 BlockText 样式）默认外观：浅灰底 + 左侧竖条 + 缩进。 */
 export const DEFAULT_QUOTE = {
   indent: 240,
   indentRight: 120,
@@ -158,13 +89,7 @@ export const DEFAULT_QUOTE = {
   borderLeft: { sz: 24, space: 8, color: '7F7F7F' },
 };
 
-/**
- * 从文档里的引用段落抽出「外观」（底纹 / 左竖条 / 字色 / 左缩进 / 段距）。
- *
- * 只返回**抽到**的字段，没抽到的不出现 —— 调用方用 `{...DEFAULT_QUOTE, ...}` 兜底，
- * 于是「公司模板配了引用样式」和「模板没配」两种情况都能得到合理结果，而不是让
- * 空值把默认值盖掉。
- */
+/** 从引用段落抽出外观字段（只返回抽到的，缺省用 DEFAULT_QUOTE 兜底）。 */
 function quoteAppearance(samples) {
   const out = {};
   const shading = mode(samples.map((x) => x.shading));
@@ -185,23 +110,10 @@ function quoteAppearance(samples) {
   return out;
 }
 
-/**
- * 引用家族：pandoc 把引用块发成两个不同的段落样式 —— 正文里的用 `BlockText`，
- * **脚注里的用 `FootnoteBlockText`**（`FootnoteBlockText` 的 basedOn 是 `FootnoteText`，
- * 所以它天然继承脚注的小字号）。
- *
- * 两个都必须在清单里：只改 `BlockText` 的话，脚注里的引用仍然是「一段缩进的普通
- * 文字」—— 用户在 Word 里翻到脚注时会看到两种引用长相不一样，却没有任何报错。
- * 实测确认过：只改 BlockText 时，成品 styles.xml 里 FootnoteBlockText 的
- * pBdr / shd / color / contextualSpacing 四项全无。
- */
+/** 引用家族：正文 BlockText 与脚注 FootnoteBlockText 都要改。 */
 export const QUOTE_STYLE_IDS = ['BlockText', 'FootnoteBlockText'];
 
-/**
- * 引用的「装饰」部分：与字体、字号无关的那几项。
- *
- * 单独拆出来是给脚注引用用的 —— 见 applyQuoteStyle 里为什么脚注只拿装饰。
- */
+/** 引用的装饰部分（颜色/缩进/底纹/左边框/contextualSpacing）。 */
 const quoteDecoration = (q) => ({
   color: q.color,
   indLeft: q.indent == null ? DEFAULT_QUOTE.indent : q.indent,
@@ -215,17 +127,7 @@ const quoteDecoration = (q) => ({
   contextualSpacing: q.contextualSpacing === true,
 });
 
-/**
- * 取某个样式**自己**的段距/首行缩进，好让 patchStyle 整段替换 pPr 时把它们带上。
- *
- * 为什么必须带：`patchStyle` 是**整段替换** `<w:pPr>`，没传的项就等于从样式里删掉。
- * pandoc 给引用样式写的是 `spacing before=100 after=100` + `ind firstLine=0`，
- * 一经替换就变成「没有 spacing」→ 继承 BodyText 的 180/180，引用比 pandoc 原意更松；
- * `firstLine=0` 更隐蔽：它本来是**取消**首行缩进的（中文公文模板常在 docDefaults
- * 里设首行缩进两字符），删掉之后引用段会跟着缩进两字符。
- *
- * 这两项都没进 DEFAULT_QUOTE —— 它们是「沿用模板原样」，不是我们要设计的观感。
- */
+/** 取样式自己的段距/首行缩进，patchStyle 整段替换 pPr 时带上。 */
 const ownParagraphSpacing = (stylesXml, styleId) => {
   const st = parseStyles(stylesXml).get(styleId);
   if (!st) return {};
@@ -239,19 +141,7 @@ const ownParagraphSpacing = (stylesXml, styleId) => {
   };
 };
 
-/**
- * 把引用外观写进 styles.xml，返回新 XML。
- *
- * 单独导出而不是塞在 applyProfile 里，是因为**两条导出路径都要用它**：
- * 走风格档案时由 applyProfile 调，不做档案（默认模板）时由 make-reference.mjs 调。
- * 只改一处的话，用户不带模板导出时引用仍然只有缩进 —— 而「默认就该像 Markdown
- * 渲染」正是这次的诉求。
- *
- * 两个样式**在样式表里显式写成一样**，而不是让 FootnoteBlockText 去 basedOn
- * BlockText：继承只能拿到「它自己没定义」的那几项，而它自己就定义了 ind，于是
- * 结果是「一半继承一半覆盖」—— 以后调引用外观时，「脚注那条为什么没跟着变」
- * 会成为下一个坑。显式写两份，用同一份代码生成，改一处两处都变。
- */
+/** 把引用外观写进 styles.xml；风格档案路径与默认模板路径共用这一份。 */
 export function applyQuoteStyle(stylesXml, quote) {
   const q = { ...DEFAULT_QUOTE, ...(quote || {}) };
   let xml = stylesXml;
@@ -343,20 +233,24 @@ export function parseTheme(xml) {
 export function pPrOf(xml) {
   const sp = (xml.match(/<w:spacing([^/>]*)\/>/) || [])[1] || '';
   const ind = (xml.match(/<w:ind([^/>]*)\/>/) || [])[1] || '';
-  const num = (xml.match(/<w:numId w:val="(\d+)"/) || [])[1];
+  const num = (s, key, signed = false) => {
+    const m = (s || '').match(new RegExp('w:' + key + '="(' + (signed ? '-?' : '') + '\\d+)"'));
+    return m ? Number(m[1]) : null;
+  };
+  const numId = (xml.match(/<w:numId w:val="(\d+)"/) || [])[1];
   return {
-    before: sp && /w:before="(\d+)"/.test(sp) ? Number(sp.match(/w:before="(\d+)"/)[1]) : null,
-    after: sp && /w:after="(\d+)"/.test(sp) ? Number(sp.match(/w:after="(\d+)"/)[1]) : null,
-    line: sp && /w:line="(\d+)"/.test(sp) ? Number(sp.match(/w:line="(\d+)"/)[1]) : null,
+    before: num(sp, 'before'),
+    after: num(sp, 'after'),
+    line: num(sp, 'line'),
     lineRule: (sp.match(/w:lineRule="([^"]+)"/) || [])[1] || null,
-    indLeft: ind && /w:left="(-?\d+)"/.test(ind) ? Number(ind.match(/w:left="(-?\d+)"/)[1]) : null,
-    firstLine: ind && /w:firstLine="(\d+)"/.test(ind) ? Number(ind.match(/w:firstLine="(\d+)"/)[1]) : null,
-    hanging: ind && /w:hanging="(\d+)"/.test(ind) ? Number(ind.match(/w:hanging="(\d+)"/)[1]) : null,
+    indLeft: num(ind, 'left', true),
+    firstLine: num(ind, 'firstLine'),
+    hanging: num(ind, 'hanging'),
     align: (xml.match(/<w:jc w:val="([^"]+)"/) || [])[1] || null,
     keepNext: flagOn(xml, 'keepNext'),
     pageBreakBefore: flagOn(xml, 'pageBreakBefore'),
     outlineLvl: (xml.match(/<w:outlineLvl w:val="(\d)"/) || [])[1],
-    numId: num ? Number(num) : null,
+    numId: numId ? Number(numId) : null,
   };
 }
 
@@ -404,7 +298,8 @@ export function extractProfile(docxPath, meta = {}) {
       .map((m) => m[1])
       .filter((r) => /<w:t[ >]/.test(r));
     const runProps = runs.map((r) => rPrOf(r, theme));
-    const eff = (key) => mode(runProps.map((x) => x[key] ?? (st ? (rPrOf(st.rPr, theme)[key] ?? defaults[key]) : defaults[key])));
+    const styleRPr = st ? rPrOf(st.rPr, theme) : null;
+    const eff = (key) => mode(runProps.map((x) => x[key] ?? styleRPr?.[key] ?? defaults[key]));
     // 引用段：pandoc 用 BlockText（脚注里是 FootnoteBlockText，见 QUOTE_STYLE_IDS），
     // Word 原生用 Quote / Intense Quote / 中文「引用」。
     // 样式名与 styleId 两头认，因为中文 Word 的样式名是「引用」而不是 Quote；
@@ -417,32 +312,29 @@ export function extractProfile(docxPath, meta = {}) {
     const pPrAll = pPr + (st ? st.pPr : '');
     const shd = (pPrAll.match(/<w:shd[^>]*w:fill="([0-9A-Fa-f]{6})"/) || [])[1];
     const bd = pPrAll.match(/<w:left w:val="[^"]*"[^>]*w:sz="(\d+)"[^>]*w:color="([^"]+)"/);
+    const pp = pPrOf(pPr);
+    const sp = st ? pPrOf(st.pPr) : null;
     const base = {
       fontLatin: eff('ascii') || eff('hAnsi'),
       fontEastAsia: eff('eastAsia'),
       sizeHalfPt: eff('sz'),
-      // 段落级 bold 只能看「多数 run」——原文里一段通常只有几个词加粗，
-      // 用 some() 会把「含任意加粗词」的段落判成整段加粗，进而把正文样式写成 bold。
+      // 段落级 bold 看「多数 run」：用 some() 会把含任意加粗词的段落判成整段加粗。
       bold: (() => {
-        const styleBold = st ? rPrOf(st.rPr, theme).bold : false;
+        const styleBold = styleRPr?.bold ?? false;
         if (!runProps.length) return styleBold;
         const nb = runProps.filter((x) => x.bold).length;
         return nb === 0 ? styleBold : nb * 2 > runProps.length;
       })(),
       color: eff('color'),
-      spacingBefore: pPrOf(pPr).before ?? (st ? pPrOf(st.pPr).before : null) ?? defaultP.before,
-      spacingAfter: pPrOf(pPr).after ?? (st ? pPrOf(st.pPr).after : null) ?? defaultP.after,
-      // 只算「段落自己或它那个样式自己」写的段距，**不含 docDefaults 兜底**。
-      // 引用段距要用这一对：带兜底的话，源文档的引用样式若靠 basedOn 继承段距，
-      // 抽出来的是 docDefaults 的值，再显式写回就把「继承 BodyText」钉成了固定值
-      // —— 实测踩过：pandoc 基线的 docDefaults 是 200、BodyText 是 180，
-      // 于是重导后引用段的段距从 180 变成 200（看似无事，实为漂移）。
-      ownSpacingBefore: pPrOf(pPr).before ?? (st ? pPrOf(st.pPr).before : null),
-      ownSpacingAfter: pPrOf(pPr).after ?? (st ? pPrOf(st.pPr).after : null),
-      line: pPrOf(pPr).line ?? (st ? pPrOf(st.pPr).line : null) ?? defaultP.line,
-      lineRule: pPrOf(pPr).lineRule ?? (st ? pPrOf(st.pPr).lineRule : null) ?? defaultP.lineRule,
-      align: pPrOf(pPr).align,
-      indLeft: pPrOf(pPr).indLeft ?? (st ? pPrOf(st.pPr).indLeft : null),
+      spacingBefore: pp.before ?? sp?.before ?? defaultP.before,
+      spacingAfter: pp.after ?? sp?.after ?? defaultP.after,
+      // 只算「段落自己或它那个样式自己」写的段距，不含 docDefaults 兜底。
+      ownSpacingBefore: pp.before ?? sp?.before,
+      ownSpacingAfter: pp.after ?? sp?.after,
+      line: pp.line ?? sp?.line ?? defaultP.line,
+      lineRule: pp.lineRule ?? sp?.lineRule ?? defaultP.lineRule,
+      align: pp.align,
+      indLeft: pp.indLeft ?? sp?.indLeft,
       shading: shd || null,
       borderLeft: bd ? { sz: Number(bd[1]), color: bd[2] } : null,
     };
@@ -453,21 +345,7 @@ export function extractProfile(docxPath, meta = {}) {
     else if (text.length > 12) samples.body.push(base);
   }
 
-  /**
-   * Reduce a list of samples to one representative value per property.
-   *
-   * `align` is opt-in. Paragraph alignment is the one property where a
-   * per-paragraph override (`<w:jc w:val="center"/>` written on the paragraph
-   * itself, not inherited from its style) is almost always about THAT paragraph
-   * - a cover line, a signature block, a table caption - and says nothing about
-   * body text. Taking the mode over all body samples meant a template whose
-   * cover page had a few centred lines produced `body.align = "center"`, which
-   * applyProfile then wrote into Normal / BodyText / FirstParagraph: **every
-   * paragraph in the export came out centred**. Reported by the user.
-   *
-   * Headings and tables still want alignment (a centred heading is a real
-   * design decision), so callers opt in explicitly.
-   */
+  /** Reduce samples to one representative value per property (align is opt-in). */
   const pick = (arr, { withAlign = false } = {}) => ({
     fontLatin: mode(arr.map((x) => x.fontLatin)),
     fontEastAsia: mode(arr.map((x) => x.fontEastAsia)),
@@ -673,13 +551,8 @@ export function applyProfile(refPath, profile, outPath) {
   }).xml;
   // 列表/紧凑段（pandoc 把列表项与表格单元都落到 Compact）。
   //
-  // ⚠️ 合并顺序：`body` 在前、`list` 在后 —— **列表自己写了的值优先**，只有它没写的
-  // 才落到正文值。曾经是反的（`{...list, ...body}`），于是列表的字体/段距**永远**被正文
-  // 覆盖，只有 sizeHalfPt 因为特殊照顾才幸存。实测：档案里 list 写「仿宋/18/444-555」、
-  // body 写「Segoe UI/21/100-100」，成品 Compact 拿到的是 Segoe UI + 18 + 100/100 ——
-  // 源文档里「列表比正文小一号、段距更紧」的设计**无声消失**。
-  //
-  // 这与模板/设置/出厂的三层取值是同一个原则：**谁更具体谁优先**，不是谁后写谁赢。
+  // 合并顺序：`body` 在前、`list` 在后 —— 列表自己写了的值优先，只有它没写的
+  // 才落到正文值。谁更具体谁优先，不是谁后写谁赢。
   const list = { ...body, ...(profile.list || {}) };
   styles = patchStyle(styles, 'Compact', list).xml;
   // 标题
@@ -712,9 +585,8 @@ export function applyProfile(refPath, profile, outPath) {
   // 表格样式：边框 + 单元格边距 + 首行底纹
   const t = profile.table || {};
   styles = styles.replace(R('<w:style [^>]*w:styleId="Table"[^>]*>[\\s\\S]*?</w:style>', 'g'), (block) => {
-    // 先把已有的 tblPr / firstRow 样式剥掉，再按 OOXML 顺序重新拼 —— **不能**直接
-    // 追加到 </w:style> 前：那里已经有 rPr，追加后 rPr 会排在 tblPr 之后，
-    // Word 静默丢弃 tblPr，表格就没边框（2026-11-29 用户报的就是这个）。
+    // 先把已有的 tblPr / firstRow 样式剥掉，再按 OOXML 顺序重新拼 —— 不能直接
+    // 追加到 </w:style> 前，否则 rPr 会排在 tblPr 之后，Word 静默丢弃 tblPr。
     let b = block
       .replace(/<w:tblPr>[\s\S]*?<\/w:tblPr>/, '')
       .replace(/<w:tblStylePr w:type="firstRow">[\s\S]*?<\/w:tblStylePr>/, '');

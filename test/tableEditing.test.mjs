@@ -1,23 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 
 const TABLE = '| 术语 | 定义 |\n|------|------|\n| API | 应用程序接口 |\n';
 
-function openTable(markdown = TABLE) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const openTable = (markdown = TABLE) => openTestEditor(markdown);
 
 /**
  * Position just inside cell (row, col) of the first table.

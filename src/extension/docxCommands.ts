@@ -1,21 +1,4 @@
-/**
- * DOCX export commands: template registry + export pipeline, driven by the
- * bundled docx pipeline scripts (resources/docx-pipeline/, resolved via
- * `findSkillScripts` which prefers the in-package location).
- *
- * Three rules this file exists to respect:
- *
- * 1. NEVER resolve the target document from `window.activeTextEditor`. With a
- *    custom editor open that is `undefined` (measured), which made the export
- *    silently do nothing - the exact complaint this command exists to answer.
- *    Resolution order: explicit argument -> active tab -> active text editor.
- *
- * 2. Every exit path must tell the user what happened and WHERE the file went.
- *    A silent success is indistinguishable from a silent failure.
- *
- * 3. Choices are remembered so repeat exports need no wizard, but the remembered
- *    path is still announced with the output location.
- */
+/** DOCX export commands: template registry + export pipeline, driven by the in-webview dialog. */
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -24,7 +7,7 @@ import {
   type TemplateInfo,
 } from './docxCore';
 import type { TemplateScope } from './templateLocations';
-import { openWithOs } from './openExternal';
+import { announceExport } from './exportAnnounce';
 import {
   docxBlocker,
   performExport,
@@ -53,13 +36,7 @@ import type {
   HostToWebview,
 } from '../shared/protocol';
 
-/**
- * Step 1 of 新建模板: the source DOCX.
- *
- * This one stays a native dialog - it is the OS file picker, centred on screen,
- * and a webview cannot browse the filesystem. The NAME is not asked here: it is
- * typed in the export dialog (see `ExportNewTemplateDraft`).
- */
+/** Step 1 of 新建模板: pick the source DOCX. */
 async function pickTemplateSource(): Promise<string | null> {
   const picked = await vscode.window.showOpenDialog({
     canSelectFiles: true,
@@ -71,11 +48,7 @@ async function pickTemplateSource(): Promise<string | null> {
   return picked && picked.length > 0 ? picked[0].fsPath : null;
 }
 
-/**
- * The standalone command (palette / right-click a .docx): no dialog is open, so
- * the name AND the target library have to be asked natively. The export dialog
- * does not use this path.
- */
+/** Standalone command (palette / right-click a .docx): no dialog open. */
 async function createTemplate(settings: DocxSettings): Promise<TemplateInfo | null> {
   const sourceDocx = await pickTemplateSource();
   if (!sourceDocx) return null;
@@ -130,110 +103,15 @@ async function deleteTemplate(settings: DocxSettings): Promise<void> {
   await removeTemplate(settings, picked.key);
 }
 
-/**
- * Open the exported file in whatever application owns `.docx`.
- *
- * `vscode.env.openExternal(fileUri)` CANNOT be used for local files, and the
- * reason is not visible from its signature. Read from VS Code's own main process
- * (`resources/app/out/mainImpl.js`):
- *
- *     async openExternal(e, t, r) {
- *       try { this.doOpenShellExternal(e, t) }   // <-- NOT awaited
- *       finally { ... }
- *       return true                              // <-- always true
- *     }
- *     doOpenShellExternal(e, t) {
- *       try { await shell.openExternal(t) }
- *       catch (r) { showMessageBox({ type: 'error',
- *         message: 'An error occurred opening an external program.', detail: r.message }) }
- *     }
- *
- * Three consequences, all of which bit us:
- *  1. The shell call is DETACHED, so its failure surfaces as a modal error dialog
- *     ("一个系统错误") that the caller can neither observe nor suppress.
- *  2. `openExternal` resolves `true` regardless, so checking its return value
- *     (our previous attempt at a fallback) could never detect the failure.
- *  3. Electron's shell receives the PERCENT-ENCODED URI. Measured on this
- *     machine: `explorer.exe file:///D:/%E4%BB%93...` opens nothing.
- *
- * There was a SECOND failure after that fix, which is why this now goes through
- * `openWithOs`: `cmd.exe /c start "" "<path>"` is silently useless because Node
- * escapes the quotes to `\"` and cmd.exe does not treat `\"` as a quote. The
- * full measured table (and why `explorer.exe` was rejected too - it fails on
- * `a,b.txt`) is in `openExternal.ts`.
- *
- * So local files go to the OS opener with the PLAIN path - the form that
- * measurably works. The plumbing lives in `openExternal.ts` so `node --test` can
- * pin the command shape without a vscode import.
- */
-async function openOutputFile(target: vscode.Uri): Promise<void> {
-  if (await openWithOs(target.fsPath)) return;
-  // Fallback for a platform whose opener is missing (bare Linux container):
-  // openExternal usually fails the same way there, but it costs nothing to ask.
-  try {
-    if (await vscode.env.openExternal(target)) return;
-  } catch {
-    // fall through to reveal
-  }
-  await vscode.commands.executeCommand('revealFileInOS', target);
-  void vscode.window.showWarningMessage(
-    `MDMan: 无法调用系统默认程序打开 ${target.fsPath}，已在文件管理器中定位。\n` +
-      '如果装了 Word / WPS，请在系统设置里把 .docx 关联给它。'
-  );
-}
+const announce = (outcome: ExportOutcome): Promise<void> =>
+  announceExport({
+    output: outcome.output,
+    lines: outcome.lines,
+    problems: outcome.problems,
+    detailTitle: 'DOCX 导出待确认项',
+  });
 
-/**
- * Tell the user the file exists and where it went.
- *
- * Called AFTER the dialog has already been closed: this awaits a notification
- * with buttons, so anything that waits on it must not be the thing holding a
- * modal open. A silent success is indistinguishable from a silent failure, so
- * every path still ends here.
- */
-async function announce(outcome: ExportOutcome): Promise<void> {
-  const { output, lines, problems } = outcome;
-  const location = output.fsPath;
-
-  if (problems.length > 0) {
-    const choice = await vscode.window.showWarningMessage(
-      `MDMan: 已导出到 ${location},但有 ${problems.length} 项需要确认。`,
-      '查看明细',
-      '打开文件',
-      '显示位置'
-    );
-    if (choice === '查看明细') {
-      const doc = await vscode.workspace.openTextDocument({
-        content: `# DOCX 导出待确认项\n\n输出:${location}\n\n${problems.map(item => `- ${item}`).join('\n')}\n`,
-        language: 'markdown',
-      });
-      await vscode.window.showTextDocument(doc);
-    }
-    if (choice === '打开文件') await openOutputFile(output);
-    if (choice === '显示位置') await vscode.commands.executeCommand('revealFileInOS', output);
-    return;
-  }
-
-  const choice = await vscode.window.showInformationMessage(
-    `MDMan: 已导出 → ${location}${lines.length ? `\n${lines.join(' · ')}` : ''}`,
-    '打开文件',
-    '显示位置',
-    '复制路径'
-  );
-  if (choice === '打开文件') await openOutputFile(output);
-  if (choice === '显示位置') await vscode.commands.executeCommand('revealFileInOS', output);
-  if (choice === '复制路径') {
-    await vscode.env.clipboard.writeText(location);
-    void vscode.window.showInformationMessage('已复制输出路径。');
-  }
-}
-
-/**
- * What a finished run produced. `announce` is deliberately NOT part of it: the
- * dialog must close as soon as the file exists, and a notification with buttons
- * only resolves when the user clicks one. Awaiting it inside the run kept the
- * dialog frozen on "正在导出…" after the document was already written - the
- * "导出确认后没反应，是不是卡了" complaint.
- */
+/** What a finished run produced (announce is handled by the caller). */
 /** What the webview dialog needs to draw itself. The host stays authoritative. */
 function buildDialogState(
   document: vscode.TextDocument,
@@ -277,10 +155,7 @@ function resolveTemplateByKey(settings: DocxSettings, key: string | null): Templ
   return readTemplates(settings).find(template => templateKey(template) === key) ?? null;
 }
 
-/**
- * Resolve whatever the memory holds - a bare name (historical shape, written by
- * `defaultTemplate` and by exports) or a `scope:name` key - to a template.
- */
+/** Resolve a remembered template key or bare name against the current libraries. */
 function resolveRememberedTemplate(settings: DocxSettings, remembered: string | null): TemplateInfo | null {
   if (!remembered) return null;
   return (
@@ -387,11 +262,6 @@ export function registerDocxCommands(
       return;
     }
 
-    if (message.action === 'openSettings') {
-      await vscode.commands.executeCommand('workbench.action.openSettings', 'mdman.docx');
-      return;
-    }
-
     if (message.action === 'newTemplate' || message.action === 'newTemplatePick') {
       // 第一步：选源文件（系统级对话框，居中）。名字不在这里问——
       // showInputBox 出现在窗口最上面，跟对话框隔着一整个编辑器，用户找不到。
@@ -474,8 +344,6 @@ export function registerDocxCommands(
     // open, and the form should not even have been shown then.
     //
     // 一次就够：`docxBlocker` 已经把「脚本在不在」和「pandoc 通不通」都问了。
-    // 这里原来还单独再问一遍 `scriptsDirFor` 与 `pandocAvailable`，后者是同步
-    // `spawnSync`（实测 70~160ms），于是按一次「导出」扩展宿主会白卡两次。
     const blockedNow = await docxBlocker(settings);
     if (blockedNow) {
       post({ type: 'export.dialog.result', ok: false, message: `${blockedNow.title}，无法导出。` });
@@ -547,10 +415,7 @@ export function registerDocxCommands(
 
   channel.setExportDialogHandler(handleDialog);
 
-  /**
-   * "再导出"：沿用上次模板，只问一句写到哪；章节编号跟随当前文档的开关。
-   * 写位置不能省——静默覆盖一个已存在的 Word 比多弹一次保存框危验得多。
-   */
+  /** 再导出：沿用上次模板，只问输出位置；章节编号跟随当前文档开关。 */
   async function runAgain(document: vscode.TextDocument): Promise<void> {
     const settings = readSettings(document.uri, context.extensionUri, context.globalStorageUri);
     const scriptsDir = scriptsDirFor(settings);

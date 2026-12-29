@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  skillCandidates, findSkillScripts, validateTemplateName, listTemplates,
+  findPipelineScripts, validateTemplateName, listTemplates,
   buildExtractStyleArgs, buildMd2DocxArgs, parseExportReport, compareCounts, defaultOutputPath,
   checkFurniture, templateKey, parseTemplateKey, mergeTemplateLibraries, furnitureExpectation,
 } from '../dist/test/docxCore.js';
@@ -12,40 +12,19 @@ import {
   globalTemplateFolder, projectTemplateFolder, shadowedTemplateNames,
 } from '../dist/test/templateLocations.js';
 
-const HOME = '/home/u';
-
-test('内置管线优先：包内路径排在外部 skill 之前', () => {
-  const list = skillCandidates('/mine/skill', HOME, '/ext/install');
-  assert.equal(list[0], '/mine/skill');
-  assert.ok(list.some(p => p.includes('/ext/install/resources/docx-pipeline')));
-  const builtin = list.findIndex(p => p.includes('/ext/install/resources/docx-pipeline'));
-  const external = list.findIndex(p => p.includes('pi-docx-markdown/skills/docx-markdown'));
-  assert.ok(builtin !== -1 && external !== -1 && builtin < external, '包内管线必须先于外部 skill');
+test('只用扩展包里的管线：包内脚本缺失时返回 null，不去别处找', () => {
+  const missing = findPipelineScripts({ existsSync: () => false }, '/ext/install');
+  assert.equal(missing, null);
+  const noExt = findPipelineScripts({ existsSync: p => p.endsWith('md2docx.mjs') });
+  assert.equal(noExt, null, '没有扩展目录时不回退任何外部路径');
 });
 
-test('不配置、也不传包内路径时，回退到外部 skill 位置', () => {
-  const list = skillCandidates('', HOME);
-  assert.ok(list.every(p => p.length > 0));
-  assert.ok(list.some(p => p.includes('.pi/agent/packages/pi-docx-markdown')));
-  assert.ok(list.some(p => p.endsWith('.pi/agent/skills/docx-markdown')));
-});
-
-test('找到脚本目录，找不到返回 null', () => {
-  const hit = findSkillScripts('', HOME, { existsSync: p => p.endsWith('md2docx.mjs') && p.includes('pi-docx-markdown') }, '/ext/install');
-  assert.ok(hit);
-  assert.match(hit.scriptsDir, /scripts$/);
-  assert.ok(!hit.skillDir.endsWith('/scripts'));
-
-  const missingExt = findSkillScripts('', HOME, { existsSync: p => p.includes('/ext/install/resources/docx-pipeline/scripts/md2docx.mjs') }, '/ext/install');
-  assert.ok(missingExt, '扩展包里自带的就是默认管线，找不到应该命中不到别处');
-
-  const miss = findSkillScripts('/nope', HOME, { existsSync: () => false }, '/ext/install');
-  assert.equal(miss, null);
-});
-
-test('直接给 scripts 目录也能识别', () => {
-  const hit = findSkillScripts('/x/scripts', HOME, { existsSync: p => p === '/x/scripts/md2docx.mjs' });
-  assert.equal(hit?.scriptsDir, '/x/scripts');
+test('在扩展包里找到内置管线脚本目录', () => {
+  const hit = findPipelineScripts(
+    { existsSync: p => p === '/ext/install/resources/docx-pipeline/scripts/md2docx.mjs' },
+    '/ext/install'
+  );
+  assert.equal(hit?.scriptsDir, '/ext/install/resources/docx-pipeline/scripts');
 });
 
 test('模板名拒绝路径穿越', () => {

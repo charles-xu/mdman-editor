@@ -10,7 +10,7 @@ function nonce(): string {
 /**
  * Webview HTML with a nonce CSP. No CDN: every asset ships in the VSIX.
  *
- * 两处与 esbuild 的代码分割配套（2026-11-29 性能改造）：
+ * 两处与 esbuild 的代码分割配套：
  *  - `type="module"`：拆分后的入口带顶层 `import … from "./chunk-…js"`，普通
  *    script 标签解析到它会在第一行就 SyntaxError，整个编辑器不启动。
  *  - `script-src` 里加 `${cspSource}`：chunk 是动态 import 的，不挂在入口 nonce

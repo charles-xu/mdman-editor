@@ -1,20 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { dom, createEditor } from './fixtures/editor.mjs';
+const { foldAllHeadings, unfoldAllHeadings, foldedPositions, refreshHeadingFold } =
+  await import('../dist/test/headingFold.js');
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-const { foldAllHeadings, unfoldAllHeadings, foldedPositions } = await import('../dist/test/headingFold.js');
-
-function open(markdown) {
+function open(markdown, readOnlyEnabled = () => true) {
   const el = document.createElement('div');
   document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
+  // 灌初始内容时不能处于只读，否则 ReadOnlyGuard 会把 setContent 拦下来。
+  let seeding = true;
+  const editor = createEditor(el, {
+    mermaidTheme: 'default',
+    mermaidLook: 'classic',
+    readOnlyEnabled: () => !seeding && readOnlyEnabled(),
+  }, {
     onDocumentChanged: () => {},
     onLinkClick: () => {},
   });
   editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
+  seeding = false;
+  refreshHeadingFold(editor);
   return editor;
 }
 
@@ -52,5 +57,34 @@ test('折叠全部/展开全部，光标进入隐藏块自动展开', () => {
   editor.commands.setTextSelection(target);
   assert.equal(foldedPositions(editor.state).size, 0, '光标进入后遮住该块的折叠应全部展开');
   assert.equal(editor.view.dom.querySelectorAll('.mle-folded').length, 0);
+  editor.destroy();
+});
+
+test('编辑模式下不显示折叠箭头，折叠命令不生效', () => {
+  const editor = open('# 一\n\n正文一\n\n## 1.1\n\n正文二\n', () => false);
+  assert.equal(editor.view.dom.querySelectorAll('.mle-fold-toggle').length, 0, '编辑模式不该有折叠箭头');
+  foldAllHeadings(editor);
+  assert.equal(foldedPositions(editor.state).size, 0, '编辑模式下折叠全部应无效');
+  assert.equal(editor.view.dom.querySelectorAll('.mle-folded').length, 0);
+  editor.destroy();
+});
+
+test('切到只读才出现折叠箭头，退出只读清空折叠状态', () => {
+  let readOnly = false;
+  const editor = open('# 一\n\n正文一\n\n## 1.1\n\n正文二\n', () => readOnly);
+  assert.equal(editor.view.dom.querySelectorAll('.mle-fold-toggle').length, 0);
+
+  readOnly = true;
+  refreshHeadingFold(editor);
+  assert.equal(editor.view.dom.querySelectorAll('.mle-fold-toggle').length, 2, '只读模式应有折叠箭头');
+  foldAllHeadings(editor);
+  assert.equal(foldedPositions(editor.state).size, 2);
+  assert.ok(editor.view.dom.querySelectorAll('.mle-folded').length > 0);
+
+  readOnly = false;
+  refreshHeadingFold(editor);
+  assert.equal(foldedPositions(editor.state).size, 0, '退出只读必须清掉折叠状态');
+  assert.equal(editor.view.dom.querySelectorAll('.mle-folded').length, 0);
+  assert.equal(editor.view.dom.querySelectorAll('.mle-fold-toggle').length, 0);
   editor.destroy();
 });

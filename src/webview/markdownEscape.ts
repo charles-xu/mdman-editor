@@ -1,21 +1,4 @@
-/**
- * Reactivating block syntax from literal paragraph text.
- *
- * The Markdown parser resolves backslash escapes (`\# X` -> text `# X`), so the
- * escape is gone by the time the serializer sees the text node. The serializer
- * only re-escapes *inline* syntax (`*`, `_`, `[`, `]`, `~`, `` ` ``, `\`) and
- * HTML-encodes `<` / `>`; it never protects a paragraph whose first characters
- * happen to be block syntax. So a Word import that correctly wrote
- * `\# license_policy.yaml`, `\- "MIT"` or `1\. first` turned into a heading /
- * list / ordered list on the first save.
- *
- * The fix is applied at serialization time only: top-level paragraphs whose
- * first text node would re-open a block construct get a private-use sentinel
- * inserted (after the digits for ordered lists, so `1.` becomes `1\.`), and
- * the sentinel is replaced by a backslash in the serialized output. Paragraphs
- * inside lists / quotes / table cells are untouched: the prefix (`- `, `> `,
- * `|`) already keeps their text out of block position.
- */
+/** Reactivating block syntax from literal paragraph text when serializing. */
 
 /** Private-use character that survives the serializer untouched. */
 const ESCAPE_SENTINEL = '\uE000';

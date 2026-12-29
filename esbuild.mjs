@@ -72,6 +72,31 @@ function emitMermaidVendor() {
 }
 emitMermaidVendor();
 
+/**
+ * Copy the bundled PlantUML engine into resources/docx-pipeline/vendor/.
+ *
+ * The same source (`@plantuml/core` in node_modules) feeds both the webview
+ * preview and the Word-export renderer; the copied files are build artifacts
+ * (gitignored) that ship inside the VSIX so the pipeline works without
+ * node_modules.
+ */
+function emitPlantumlVendor() {
+  const pkgDir = path.join('node_modules', '@plantuml', 'core');
+  const engine = path.join(pkgDir, 'plantuml.js');
+  const themes = path.join(pkgDir, 'themes.js');
+  if (!fs.existsSync(engine) || !fs.existsSync(themes)) {
+    throw new Error('node_modules/@plantuml/core 缺少 plantuml.js / themes.js');
+  }
+  const version = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version;
+  const vendorDir = path.join('resources', 'docx-pipeline', 'vendor');
+  fs.mkdirSync(vendorDir, { recursive: true });
+  fs.copyFileSync(engine, path.join(vendorDir, 'plantuml.js'));
+  fs.copyFileSync(themes, path.join(vendorDir, 'plantuml-themes.js'));
+  fs.writeFileSync(path.join(vendorDir, 'PLANTUML_VERSION'), `@plantuml/core ${version}\n`);
+  console.log(`plantuml vendor → ${version}（构建产物，供 DOCX 导出）`);
+}
+emitPlantumlVendor();
+
 const base = {
   bundle: true,
   outdir: 'dist',
@@ -147,6 +172,12 @@ const webviewBuild = {
   platform: 'browser',
   format: 'esm',
   target: 'chrome132',
+  // @plantuml/core 的 TeaVM 输出带标签语句，esbuild 的语法压缩会把它压成非法 JS
+  // （动态导入时报 Undefined label）。白空格与标识符压缩保留，只关语法改写。
+  minify: false,
+  minifySyntax: false,
+  minifyWhitespace: minify,
+  minifyIdentifiers: minify,
   plugins: [katexWoff2Only],
   // 供 scripts/check-dist.mjs 检查有没有同一依赖的两个版本同时打进包里。
   metafile: true,

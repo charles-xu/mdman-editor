@@ -1,17 +1,4 @@
-/**
- * Renderer-side half of the document sync contract.
- *
- * Rules that keep the two sides honest:
- *  - at most ONE emitted edit may be unacknowledged at a time;
- *  - serialization is never done inside a keystroke callback - a timer owns it;
- *  - the first change after idle flushes with zero delay, because a webview that
- *    is being closed never gets to deliver its messages, and VS Code must see a
- *    dirty TextDocument before the tab disappears;
- *  - later changes in the same burst are debounced;
- *  - Ctrl+S is a BARRIER, not a message: the save must not reach VS Code until
- *    every queued edit has been acknowledged, or the file is written from a
- *    stale buffer and the newest keystrokes land after the save.
- */
+/** Renderer-side half of the document sync contract. */
 import { PROTOCOL_VERSION, type EditAck, type EditMessage, type EditReason } from '../shared/protocol';
 
 export type Send = (message: EditMessage) => void;
@@ -27,17 +14,7 @@ export class DocumentSyncController {
   private applyingFromHost = false;
   private saveRequested = false;
   private retries = 0;
-  /**
-   * Callbacks waiting for "nothing of ours is in flight any more".
-   *
-   * The host asks us to flush before IT saves (Ctrl+S in the raw source pane,
-   * closing that pane, VS Code's own save prompt). The host then drains its
-   * edit queue - but the queue only ever sees edits that were actually SENT, so
-   * answering "done" while a debounce timer is still ticking would make it save
-   * stale bytes. These callbacks fire exactly when `pending`, `timer` and
-   * `dirtyWhilePending` are all clear - the same condition that lets a
-   * renderer-side Ctrl+S go through.
-   */
+  /** Callbacks waiting for "nothing of ours is in flight". */
   private idleWaiters: Array<() => void> = [];
 
   constructor(

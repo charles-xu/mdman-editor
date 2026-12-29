@@ -1,25 +1,7 @@
 /**
- * Built-in English spelling check.
- *
- * The rich webview is a custom editor: VS Code's own spell squiggle (and that
- * of Code Spell Checker etc.) never render inside it, and ProseMirror ships with
- * `spellcheck:false` (see editor.ts). So misspellings must be detected here,
- * in the renderer, and drawn as an inline decoration.
- *
- * Design constraints, and the choices they force:
- *
- * 1. Never write to the Markdown. The wrong word is marked with a ProseMirror
- *    DECORATION (renderer-only, invisible to serialisation), so `typo` never
- *    becomes `**typo**` or anything else on save. This also keeps undos clean.
- * 2. Only Latin-script words are checked. CJK text has no word boundaries and a
- *    "word" dictionary cannot exist; the user asked for English-only. Numbers,
- *    URLs, email addresses, and capitalized runs (names like "OAuth", "ACME",
- *    "PostgreSQL") are skipped so the checker does not nag on a spec.
- * 3. The dictionary is the sindresorhus word-list (MIT) rebuilt by
- *    `scripts/build-spell.mjs` into a compact per-first-letter JSON. It covers
- *    inflections (running, knives, important) so no suffix stripping is needed.
- * 4. "Add to dictionary" is remembered in the webview's own state (`vscode.getState` /
- *    `setState`), which persists per-extension per-workspace without touching the md.
+ * Built-in English spelling check. Misspellings are renderer-only decorations
+ * (never written to Markdown); only Latin-script words are checked; the
+ * dictionary is loaded on demand from a generated per-first-letter JSON.
  */
 
 import { Extension } from '@tiptap/core';
@@ -28,16 +10,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 /**
- * 词典是**按需加载**的，不在启动路径上。
- *
- * 曾经它是 `import wordsByLetter from '.../words.min.json'` —— 3.3MB 的 JSON
- * 作为对象字面量编进主 bundle。实测（2026-11-29，headless Chrome，真实产物）：
- *   - 词典这一步的解析约占整份 bundle 解析时间的 300ms；
- *   - 同样的内容以**字符串**给出再 JSON.parse，只要 59ms；
- *   - 而 webview 每次切标签都会重建（retainContextWhenHidden:false），这 300ms
- *     用户**每次切回来都付一遍**，即使拼写检查根本没开。
- * 所以现在改成动态 import：esbuild 把它拆成独立 chunk，只有真的开启拼写检查
- * 时才拉取与解析。默认关（见 DEFAULT_SPELL_STATE），绝大多数会话根本不加载它。
+ * 词典按需加载：动态 import 拆成独立 chunk，只有开启拼写检查时才拉取与解析。
+ * 默认关（见 DEFAULT_SPELL_STATE），大多数会话不加载。
  */
 let wordsByLetter: Record<string, string[]> | null = null;
 let dictPromise: Promise<void> | null = null;
@@ -47,12 +21,7 @@ export function dictionaryLoaded(): boolean {
   return wordsByLetter !== null;
 }
 
-/**
- * 拉取并装载词典。返回是否可用。
- *
- * 失败（chunk 拉不到、被 CSP 拦）时返回 false 而不是抛：拼写检查是锦上添花，
- * 它坏掉不该连累编辑器。失败后复位 `dictPromise`，下次开启还能再试。
- */
+/** Load the dictionary; returns false on failure instead of throwing. */
 export async function loadDictionary(): Promise<boolean> {
   if (wordsByLetter) return true;
   dictPromise ??= import('../../../resources/spell/words.min.json').then(module => {
@@ -69,12 +38,7 @@ export async function loadDictionary(): Promise<boolean> {
   }
 }
 
-/**
- * 直接注入一份词典（测试用，避免依赖 chunk 加载）。
- *
- * 传 `null` = 模拟「chunk 还没到」：标红必须全部消失，而且**不能**留下一个
- * 建好的空壳词典（那样之后真正加载完成也不会重建）。见 spellcheckPlugin 的守卫。
- */
+/** Inject a dictionary directly (tests); null simulates the chunk not arriving. */
 export function installDictionary(map: Record<string, string[]> | null): void {
   wordsByLetter = map;
   dictPromise = null;
@@ -84,33 +48,15 @@ export function installDictionary(map: Record<string, string[]> | null): void {
 
 /**
  * Words the dictionary wrongly contains and must always flag.
- *
- * Kept deliberately short. It used to list 26 entries, but 23 of them
- * (`teh`, `untill`, `seperate`, …) do not exist in the word list at all - once
- * the length cap was removed they are flagged by the normal dictionary lookup,
- * so listing them here was dead code. Only genuine dictionary entries belong.
+ * Only genuine dictionary entries belong here; unknown words are flagged by the
+ * normal lookup anyway.
  */
 const ALWAYS_BAD = new Set(['wich', 'helo', 'si']);
 
-/**
- * Word shape: letters, with interior apostrophes for contractions.
- *
- * Two deliberate choices, both from measured false positives:
- *  - NO hyphen in the class. With `-` included, `well-known` was a single token
- *    and every hyphenated compound (read-only, end-to-end, up-to-date…) was
- *    flagged, because the dictionary holds no hyphenated forms. Splitting on the
- *    hyphen checks `well` and `known` separately, which is what the writer means.
- *  - The class holds BOTH apostrophes: ASCII `'` and typographic `’`. Smart
- *    quotes are what you get when pasting from Word, and `don’t` must not be
- *    two fragments `don` + `t`.
- */
+/** Word shape: letters with interior apostrophes for contractions. */
 const WORD_RE = /[A-Za-z]+(?:['’][A-Za-z]+)*/g;
 
-/**
- * 常见误拼 → 正确词。suggest 先查这里：这些词日常高频出现，编辑距离排序
- * 常常把正确词挤到第二（wrold→woold 排到 world 前、teh 里 the 被挤出前5），
- * 用户按 Ctrl+. 得到的却是错的。命中直接让正确词排第一。
- */
+/** 常见误拼 → 正确词；suggest 先查这里。 */
 const COMMON_CORRECTIONS: Record<string, string> = {
   teh: 'the', adn: 'and', nad: 'and', hte: 'the', recieve: 'receive',
   recived: 'received', seperate: 'separate', separet: 'separate', beleive: 'believe',
@@ -134,14 +80,7 @@ function isCodeLike(token: string): boolean {
   return false;
 }
 
-/**
- * Per-first-letter Sets, built lazily on first use (matters for tests).
- *
- * `extra` is the user's own word list (setting `mdman.spell.words`). It is
- * merged into the same lookup so a project-specific term (PostgreSQL, OAuth,
- * kubectl) is a first-class dictionary entry: no per-word "ignore" clicking, and
- * suggestions can also propose it.
- */
+/** Per-first-letter Sets built lazily; `extra` is the user's own word list. */
 const DICT: Map<string, Set<string>> = new Map();
 let dictBuilt = false;
 let extraWords: Set<string> = new Set();
@@ -171,9 +110,7 @@ function ensureDict(): void {
 function inDict(word: string): boolean {
   ensureDict();
   const lower = word.toLowerCase();
-  // 下界是 2，不是 3：词典里有 is / of / it / we / to / in 这类两字母词，曾经
-  // 这里的 >= 3 让它们即使被加进词典也永远查不到，于是日常英文里每 6 个词就有
-  // 一个标红。两字母词必须能被查中。
+  /** 下界是 2：词典里有 is / of / it / we / to / in 这类两字母词，必须能被查中。 */
   if (lower.length >= 2) {
     const set = DICT.get(lower[0]);
     if (set?.has(lower)) return true;
@@ -182,26 +119,8 @@ function inDict(word: string): boolean {
 }
 
 /**
- * camelCase / PascalCase / acronym compounds: check each part.
- *
- * `JavaScript` is not a dictionary word, but `java` and `script` both are - and
- * the same holds for GitHub, TypeScript, PowerShell and most library names in a
- * technical document. Splitting is what the writer means; flagging the whole
- * identifier is noise.
- *
- * Three rules, each earned by a measured case:
- *  - An ALL-CAPS run (length ≥ 2) is an acronym and passes untouched: `SQL`,
- *    `OS`, `QL`. A word list has no business judging those.
- *  - A single letter passes: the `i` in `iPhone`, the `O` in `OAuth`.
- *  - Everything else must be a dictionary word.
- *
- * This covers JavaScript, TypeScript, GitHub, GitLab, PowerShell, MySQL, macOS,
- * GraphQL, iPhone. It does NOT cover names whose stem is itself a name -
- * PostgreSQL (`postgre`), WiFi (`wi`/`fi`), Kubernetes, OAuth (`auth`) - and no
- * heuristic can, because there is nothing to look up. Those belong in
- * `mdman.spell.words`, which is what that setting is for.
- *
- * Only runs when an interior capital exists, so ordinary words are unaffected.
+ * camelCase / PascalCase / acronym compounds: check each part (JavaScript is
+ * not a dictionary word, but java and script are).
  */
 function inDictAsCamelCase(word: string): boolean {
   if (!/[a-z][A-Z]/.test(word)) return false;
@@ -236,11 +155,7 @@ export function misspelled(word: string): boolean {
   return true;
 }
 
-/**
- * Suggestion candidates limited to the words whose FIRST LETTER matches one of
- * the first three letters of the query. `knownCorrect` is exempt (it is already
- * known good and must not be filtered out).
- */
+/** Suggestion candidates limited to words whose first letter matches. */
 function editDistanceCandidates(lower: string, knownCorrect?: string): string[] {
   const heads = new Set<string>([lower[0], lower[1], lower[2]].filter(Boolean));
 
@@ -309,12 +224,8 @@ export interface SpellState {
    */
   flagged?: Record<string, true>;
   /**
-   * 总开关。**默认关**：2026-11-29 用户要求「把拼写默认关了」。关着时词典
-   * chunk 根本不会被拉取，启动路径少 3.3MB。
-   *
-   * 老版本没有这个字段（那时拼写恒开）。读旧状态时 `undefined` 会被
-   * `readSpellState` 归一成 `false`，见那里的注释 —— 升级后默认关是**用户的
-   * 新要求**，不是「旧状态丢失」。
+   * 总开关，默认关；关着时词典 chunk 不会被拉取。
+   * 旧状态没有这个字段时 `undefined` 归一成 `false`。
    */
   enabled?: boolean;
 }
@@ -407,11 +318,7 @@ export const Spellcheck = Extension.create<{ getState: () => SpellState }>({
 });
 
 /** Look up the misspelled word (and its suggestions) at a document position. */
-/**
- * Find the spell-check plugin's decoration set. TipTap renames plugin keys by
- * appending `$` (e.g. `mle-spellcheck` becomes `mle-spellcheck$`), so match by
- * prefix rather than exact equality.
- */
+/** Find the spell-check plugin's decoration set. */
 function spellDecorations(editor: Editor): DecorationSet | null {
   const state = editor.state;
   for (const plugin of state.plugins) {
@@ -451,12 +358,7 @@ export function replaceMisspelling(editor: Editor, from: number, to: number, rep
   editor.commands.focus();
 }
 
-/**
- * Mark a word as ignored. The caller owns `apply` (mutate the shared ignored map
- * and persist), so this helper only needs the mutation itself; then it forces a
- * *doc-unchanged* transaction with the refresh meta so the plugin recomputes its
- * decoration set without touching the Markdown.
- */
+/** Mark a word as ignored; caller owns applying the shared map. */
 export function dispatchSpellRefresh(editor: Editor): void {
   const tr = editor.state.tr.setMeta('mleSpellRefresh', true);
   editor.view.dispatch(tr);

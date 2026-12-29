@@ -121,16 +121,19 @@
       {
         "command": "mdman.lint",
         "title": "MDMan: 文档体检"
+      },
+      {
+        "command": "mdman.export.html",
+        "title": "MDMan: 导出为 HTML…"
+      },
+      {
+        "command": "mdman.export.epub",
+        "title": "MDMan: 导出为 EPUB…"
       }
     ],
     "configuration": {
       "title": "MDMan Editor",
       "properties": {
-        "mdman.docx.skillPath": {
-          "type": "string",
-          "default": "",
-          "description": "自定义 docx 管线目录（可选，留空则用扩展自带的 resources/docx-pipeline）。指向自定义目录时优先生效。DOCX 导出复用管线的脚本，不重写 OOXML。"
-        },
         "mdman.docx.templateFolder": {
           "type": "string",
           "default": ".mdman/templates",
@@ -431,7 +434,7 @@
     "probe:search": "node scripts/probe/search-panel.mjs",
     "probe:find": "node scripts/probe/find-in-mermaid.mjs",
     "probe:mermaid-lines": "node scripts/probe/mermaid-line-numbers.mjs",
-    "test": "node --test \"test/*.test.mjs\" && node scripts/smoke-host.mjs",
+    "test": "node --test --test-concurrency=4 --test-force-exit \"test/*.test.mjs\" && node scripts/smoke-host.mjs",
     "vscode:prepublish": "node scripts/build-spell.mjs && node esbuild.mjs --minify && node scripts/check-dist.mjs",
     "build:release": "node scripts/build-spell.mjs && node esbuild.mjs --minify && node scripts/check-dist.mjs",
     "test:integration": "node scripts/build-spell.mjs && node esbuild.mjs && node test/integration/runTest.mjs",

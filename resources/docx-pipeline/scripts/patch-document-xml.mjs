@@ -16,6 +16,7 @@ import {
   paragraphHasAutoNumbering,
 } from './lib/docx-outline.mjs';
 import { parseNumbering, parseStyleNumPr, computeNumberingLabels, resolveStyleNumPr } from './lib/docx-numbering.mjs';
+import { numPrOfPPr, paragraphNumPr, paragraphStyleId } from './lib/docx-xml.mjs';
 
 const [src, dst] = process.argv.slice(2);
 if (!src || !dst) {
@@ -52,11 +53,8 @@ for (const lvl of Object.keys(headingId)) if (!headingId[lvl]) delete headingId[
 // 只去掉 left/leftChars/start/startChars，保留 firstLine/hanging（那些不影响引用判定）。
 // 有有效 numPr 的列表段落不动：缩进是列表层级，pandoc 按列表读取。
 function activeNumbering(pr, p) {
-  const num = pr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-  if (num) {
-    const id = (num[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-    if (id !== undefined) return id !== '0';
-  }
+  const np = numPrOfPPr(pr);
+  if (np && np.numId !== undefined) return np.numId !== '0';
   // 段落没直写 numPr 时看样式链：样式带自动编号的段落也按列表/编号段落处理。
   return p ? paragraphHasAutoNumbering(styleInfo, p) : false;
 }
@@ -73,22 +71,8 @@ function stripLeftIndent(pr) {
 }
 
 /**
- * Word 里「编号项 + 正文段落 + 编号项」交替出现（如 1. / 1.1. / 2. / 2.1. … 或术语条
- * 3.1 / 3.2 … 之间夹条目说明）：
- *
- * 1) 占位编号：有些模板把编号挂在**空段落**上（style 106 的空「一级条标题」），真正的条文
- *    写在下一段普通正文里。Word 里看到的是 `3.2 认证（authentication）`，pandoc 读到的
- *    却是 `2.` 后面跟一个空列表项，条文掉到列表外。把编号挪到紧邻的下一段（并删掉空
- *    占位段），列表项才是条文本身。
- * 2) 续段：Word 的有序列表允许条目之间夹正文段落（条目的说明/展开），pandoc 按 docx
- *    读时把正文段落当成「列表结束」，下一个编号项就变成新的列表（从 1. 重新计数）。
- *    给两个编号项之间的纯正文段加上 `numId=0`（取消编号）：pandoc 把它当列表项的续段
- *    （渲染为 `<li>` 内的段落），编号由 Markdown 列表顺序决定，连续编号就保住了；
- *    同时它不会出现在 Markdown 里（GFM 没有续段语法，续段与列表项的归属由缩进决定）。
- *    只处理「同一个 numId 的两个编号项之间」的段落：列表结束后（末尾项之后、标题之前）
- *    的大段正文不缩进——选手册里那是下一节正文，不属于最后一个条目。
- *    缩进：条目的续段与其父条目左缩进不同（Word 里条目悬挂缩进、续段是正文缩进），
- *    不能拿缩进做判据，否则会把 6.1 里所有续段都排除掉。
+ * Word 的编号项与正文段落交替出现时，把空占位段的编号挪给下一段，并给同一
+ * numId 两个编号项之间的纯正文段加 numId=0 作为列表续段，保持连续编号。
  */
 function restoreListContinuations(xml) {
   const spans = [...xml.matchAll(/<w:p(?: [^>]*)?>[\s\S]*?<\/w:p>/g)].map((m) => ({
@@ -98,16 +82,12 @@ function restoreListContinuations(xml) {
   const tableRanges = [...xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>/g)].map((m) => [m.index, m.index + m[0].length]);
   const inTable = (i) => tableRanges.some(([a, b]) => spans[i].start >= a && spans[i].start < b);
   const eff = (p) => {
-    const pPr = (p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
-    const np = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-    if (np) {
-      const id = (np[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-      if (id === '0') return null;
-    }
-    let numId = np ? (np[0].match(/<w:numId w:val="(\d+)"/) || [])[1] : undefined;
-    let ilvl = np ? (np[0].match(/<w:ilvl w:val="(\d+)"/) || [])[1] : undefined;
+    const np = paragraphNumPr(p);
+    if (np && np.numId === '0') return null;
+    let numId = np?.numId;
+    let ilvl = np?.ilvl;
     if (numId === undefined || ilvl === undefined) {
-      const st = resolveStyleNumPr(styleNumPr, basedOnMap, (p.match(/<w:pStyle w:val="([^"]+)"/) || [])[1]);
+      const st = resolveStyleNumPr(styleNumPr, basedOnMap, paragraphStyleId(p));
       if (numId === undefined) numId = st.numId;
       if (ilvl === undefined) ilvl = st.ilvl;
     }
@@ -258,12 +238,11 @@ const labelByPara = new Map();
 // 改写 numPr 的 ilvl 到同一 abstractNum 的 bullet 级，交给 Markdown 的 `- ` 列表。
 const bulletIlvlByPara = new Map();
 function symbolBulletTarget(p) {
-  const pPr = (p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
-  const np = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-  let numId = np ? (np[0].match(/<w:numId w:val="(\d+)"/) || [])[1] : undefined;
-  let ilvl = np ? (np[0].match(/<w:ilvl w:val="(\d+)"/) || [])[1] : undefined;
+  const np = paragraphNumPr(p);
+  let numId = np?.numId;
+  let ilvl = np?.ilvl;
   if (numId === undefined || ilvl === undefined) {
-    const st = resolveStyleNumPr(styleNumPr, basedOnMap, (p.match(/<w:pStyle w:val="([^"]+)"/) || [])[1]);
+    const st = resolveStyleNumPr(styleNumPr, basedOnMap, paragraphStyleId(p));
     if (numId === undefined) numId = st.numId;
     if (ilvl === undefined) ilvl = st.ilvl;
   }
@@ -337,13 +316,10 @@ function normalizeCellListLevels(xml) {
     const p = m[0];
     const pPr = (p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
     if (!pPr) continue;
-    const directNp = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-    let numId, ilvl;
-    if (directNp) {
-      numId = (directNp[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-      ilvl = (directNp[0].match(/<w:ilvl w:val="(\d+)"/) || [])[1];
-    }
-    const sid = (p.match(/<w:pStyle w:val="([^"]+)"/) || [])[1];
+    const directNp = numPrOfPPr(pPr);
+    let numId = directNp?.numId;
+    let ilvl = directNp?.ilvl;
+    const sid = paragraphStyleId(p);
     if (numId === undefined || ilvl === undefined) {
       const sn = resolveStyleNumPr(styleNumPr, basedOnMap, sid);
       if (numId === undefined) numId = sn.numId;
@@ -378,10 +354,10 @@ function normalizeCellListLevels(xml) {
       if (depth === info.ilvl) continue;
       let p2 = info.p;
       if (info.directNp) {
-        let np = info.directNp[0];
+        let np = info.directNp.raw;
         if (/<w:ilvl w:val="\d+"\/>/.test(np)) np = np.replace(/<w:ilvl w:val="\d+"\/>/, `<w:ilvl w:val="${depth}"/>`);
         else np = np.replace('<w:numPr>', `<w:numPr><w:ilvl w:val="${depth}"/>`);
-        p2 = p2.replace(info.directNp[0], np);
+        p2 = p2.replace(info.directNp.raw, np);
       } else {
         p2 = p2.replace(info.pPr, info.pPr.replace('<w:pPr>', `<w:pPr><w:numPr><w:ilvl w:val="${depth}"/><w:numId w:val="${info.numId}"/></w:numPr>`));
       }

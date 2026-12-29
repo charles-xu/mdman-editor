@@ -1,33 +1,7 @@
 /**
- * The in-editor 查找 / 替换 panel.
- *
- * ── Why it must be drawn here ────────────────────────────────────────────
- *
- * VS Code's find widget only exists for text editors. A custom editor is a
- * webview, and there is nothing to switch on: the 1.90 typings of
- * `registerCustomEditorProvider` expose only `retainContextWhenHidden` /
- * `supportsMultipleEditorsPerDocument` (`enableFindWidget` belongs to
- * `WebviewPanelOptions`, which this API does not take). So Ctrl+F inside the
- * rich view had nowhere to go - the user's report is exactly that: 文档没有搜索
- * 和替换功能。
- *
- * Verified before building this: Ctrl+F and Ctrl+H DO reach the webview's own
- * keydown listeners (`scripts/probe/search-panel.mjs`). They are not claimed by
- * the workbench the way Ctrl+. is, so no host keybinding hop is needed.
- *
- * ── Design rules, the same ones the other popups follow ──────────────────
- *
- *  - appended to `document.body`, NEVER inside ProseMirror's view tree (a
- *    foreign child there produces spurious mutations and can destroy the view);
- *  - parked at the top-right of the CONTENT area, like VS Code's own widget -
- *    a find box belongs to the whole document, not to wherever the caret is;
- *  - the query and the flags are panel state, never editor state: closing the
- *    panel must not leave a half-typed regex in the document's way;
- *  - the panel is NOT modal and does not trap Tab. "Find this, then fix it by
- *    hand right there" is the normal way a find box is used, so the document
- *    stays clickable and editable while it is open;
- *  - everything that touches the document goes through the bridge, so this
- *    module holds no ProseMirror knowledge and `node --test` can drive it.
+ * The in-editor 查找 / 替换 panel. Drawn in the webview because VS Code's find
+ * widget does not serve custom editors; appended to body (never inside the PM
+ * view), non-modal, and all document changes go through the bridge.
  */
 
 import {
@@ -44,16 +18,9 @@ export interface SearchPanelBridge {
   /** The text being searched, freshly built from the live document. */
   text(): string;
   /**
-   * Drop the matches this document cannot act on.
-   *
-   * A phrase that spans two blocks (a paragraph ending in 「文档」 followed by one
-   * starting with 「内容」) has no single document range that means "that
-   * phrase": replacing it would merge the two paragraphs. The index cannot see
-   * that on its own, so the bridge - which has the schema - filters, and the
-   * panel then counts and highlights exactly what it can act on. Filtering
-   * INSIDE the panel instead would leave the counter promising hits that
-   * 替换全部 silently skips.
-   */
+ * Drop matches spanning two blocks: replacing them would merge the blocks, so
+ * the counter and 替换全部 must walk the same filtered list.
+ */
   validMatches(matches: Match[]): Match[];
   /** The editor's current selection, used to seed an empty find field. */
   selectionText(): string;
@@ -63,14 +30,7 @@ export interface SearchPanelBridge {
   highlight(matches: Match[], current: number): void;
   /** Select and scroll to a match. MUST NOT take focus from the panel. */
   reveal(match: Match): void;
-  /**
-   * Replace every given match in ONE undoable transaction.
-   *
-   * One transaction, not one per match: 替换全部 as twenty separate steps
-   * means twenty Ctrl+Z presses to undo it, which is the difference between
-   * an undo and a punishment. `replacement` is the RAW field text; `$1`/`$&`
-   * expansion happens per match and only in regex mode.
-   */
+  /** Replace every match in one undoable transaction; $1/$& expand only in regex mode. */
   replace(matches: Match[], replacement: string, flags: SearchFlags): void;
   /** Put the keyboard back where it was before the panel opened. */
   focusEditor(): void;
@@ -369,14 +329,7 @@ function setReplaceVisible(visible: boolean): void {
   }
 }
 
-/**
- * Park the panel at the top-right of the CONTENT area.
- *
- * Measured rather than hard-coded: the toolbar above the editor has a height
- * that depends on the theme's font size, so a fixed `top` would overlap it on
- * a large-font theme. `.mle-host` is the scroll container, so its top edge is
- * where the content area actually begins.
- */
+/** Park the panel at the top-right of the content area, measured from .mle-host. */
 function place(element: HTMLElement): void {
   const hostRect = document.querySelector('.mle-host')?.getBoundingClientRect();
   const pad = 10;
@@ -453,14 +406,7 @@ export function createSearchPanel(b: SearchPanelBridge): SearchPanelHandle {
   };
 }
 
-/**
- * Re-run the search because the document changed under the panel.
- *
- * Called on every editor transaction while the panel is open, which is what
- * keeps the counter and the highlights honest after the user edits the text
- * the panel is pointing at. Skipped entirely when the panel is closed, so the
- * cost is zero for the sessions that never open it.
- */
+/** Re-run the search when the document changes under the panel. */
 export function refreshSearchPanel(): void {
   if (searchPanelOpen()) refresh();
 }

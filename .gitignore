@@ -8,6 +8,9 @@ dist/
 # 生成，版本只由 package.json 的 mermaid 依赖决定（随 vsix 发布，但不入库）。
 resources/docx-pipeline/vendor/mermaid.min.js
 resources/docx-pipeline/vendor/VERSION
+resources/docx-pipeline/vendor/plantuml.js
+resources/docx-pipeline/vendor/plantuml-themes.js
+resources/docx-pipeline/vendor/PLANTUML_VERSION
 
 # package-lock.json 不入库（有意，不是遗漏）。
 #

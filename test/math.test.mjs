@@ -12,28 +12,15 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor, insertBlockMath, EXAMPLE_BLOCK_MATH } = await import('../dist/test/realEditor.js');
+import { openTestEditor } from './fixtures/editor.mjs';
+const { insertBlockMath, EXAMPLE_BLOCK_MATH } = await import('../dist/test/realEditor.js');
 const { serializeDocument } = await import('../dist/test/roundtripHarness.js');
 
 const editRequests = [];
 
-function open(content) {
-  const element = document.createElement('div');
-  document.body.appendChild(element);
-  const editor = createEditor(element, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-    onMathEdit: (kind, latex, pos) => editRequests.push({ kind, latex, pos }),
-  });
-  if (content !== undefined) {
-    editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
-  }
-  return editor;
-}
+const open = content => openTestEditor(content, {
+  callbacks: { onMathEdit: (kind, latex, pos) => editRequests.push({ kind, latex, pos }) },
+});
 
 test('行内公式 $…$ 往返不变', () => {
   const source = '行内公式 $E = mc^2$ 结束。\n';

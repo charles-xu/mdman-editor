@@ -1,26 +1,7 @@
 /**
  * Math nodes for the live view: inline `$…$` and block `$$…$$`.
- *
- * Why not `@tiptap/extension-mathematics` directly:
- *   1. it imports KaTeX at module scope, which put ~485 KB into the entry
- *      bundle that most documents never use (see `deferredKatex.ts`);
- *   2. its NodeView renders the formula and stops there - there is no way to
- *      edit an existing formula without deleting it and retyping. Editing is
- *      implemented here.
- *
- * Two gestures, split by shape because they are shaped differently on screen:
- *
- *   - **block formula** - double-click expands a source panel UNDER the formula,
- *     exactly like a mermaid diagram: same bar, same Esc, same delete button.
- *     A display formula owns a line of its own, so a panel below it is where the
- *     eye already is;
- *   - **inline formula** - double-click opens the anchored prompt at the
- *     formula. Expanding a panel in the middle of a sentence would reflow the
- *     very line the user is reading, so the inline case keeps the popup (which
- *     carries the same 完成 / 删除 pair).
- *
- * The markdown contract (tokenizers, parse/render) is copied from the upstream
- * extension so files round-trip byte-for-byte identically.
+ * Block formulas expand a source panel below; inline formulas open the anchored
+ * prompt. Markdown tokenizers/renderers keep files round-tripping byte-for-byte.
  */
 import { InputRule, Node, mergeAttributes } from '@tiptap/core';
 import type { Editor, JSONContent, MarkdownToken } from '@tiptap/core';
@@ -55,11 +36,7 @@ export interface MathOptions {
   callbacks?: MathCallbacks;
 }
 
-/**
- * Everything that differs between the two nodes. The rest of their spec is
- * shared; keeping the difference in one place stops them from drifting (they
- * used to be two near-identical 130-line definitions).
- */
+/** 两个节点（block / inline）之间不同的部分；其余 spec 共用。 */
 interface Variant {
   name: 'blockMath' | 'inlineMath';
   kind: 'block' | 'inline';
@@ -70,11 +47,7 @@ interface Variant {
   innerClass?: string;
   /** Markdown token name. */
   tokenName: string;
-  /**
-   * Where a possible token begins. MUST differ per variant: both nodes are
-   * `$`-delimited, and a block tokenizer that answers every `$` position splits
-   * the paragraph around inline math and inserts a stray newline.
-   */
+  /** Where a possible token begins (must differ per variant: block vs inline). */
   start: (src: string) => number;
   /** Match an already-positioned source chunk into `raw` + `latex`. */
   tokenize: (src: string) => { raw: string; latex: string } | undefined;
@@ -87,20 +60,7 @@ interface Variant {
 const INLINE_TOKEN = /^\$([^$]+)\$(?!\$)/;
 const BLOCK_TOKEN = /^\$\$([^$]+)\$\$/;
 
-/**
- * The typed forms of `$…$`, rejecting any `$` that belongs to a longer run.
- *
- * A lookbehind (`(?<!\$)`) would crash old WebKit, and a consuming group like
- * `(^|[^$])` would be replaced along with the formula, so the preceding `$` is
- * rejected in code instead - the same reason upstream does it this way.
- *
- * The previous regex (`/\$(?!\$)([^$\n]+?)\$(?!\$)/g`) got this wrong in the one
- * case that matters: typing `$$a=b$$` fires on the fourth keystroke, where the
- * opening `$` is the SECOND character of the `$$`. The user gets an inline
- * formula with a stray `$` on either side - which is also what made block
- * formulas impossible to type, since the inline rule ate the input before the
- * block rule could see it.
- */
+/** Typed `$…$` forms, rejecting any `$` that belongs to a longer run. */
 function findInlineMathTyped(
   text: string
 ): { index: number; text: string; data: { latex: string } } | null {
@@ -118,18 +78,7 @@ function findInlineMathTyped(
   return null;
 }
 
-/**
- * The typed forms of a block formula:
- *
- *   - `$$…$$` completed on one line, anywhere in the paragraph (the mid-line
- *     case splits the paragraph, exactly as re-opening the file would);
- *   - `$$` + Enter on a line of its own - the common block-math gesture.
- *
- * Both used to be unreachable. The block rule demanded FIVE dollar signs
- * (`/^\$\$\$([^$]+)\$\$\$$/`, inherited from upstream) and was anchored to the
- * start of the paragraph, so neither gesture matched; and `$$…$$` was consumed
- * by the inline rule first anyway.
- */
+/** Typed block formula: `$$…$$` inline or `$$` + Enter. */
 function findBlockMathTyped(
   text: string
 ): { index: number; text: string; data: { latex: string } } | null {
@@ -183,15 +132,7 @@ const INLINE: Variant = {
   typed: findInlineMathTyped,
 };
 
-/**
- * Replace `from…to` with a block formula and park the caret just after it.
- *
- * `tr.replaceWith` alone leaves a NodeSelection on the new node, and the very
- * next keystroke is then taken as "replace the selected node" - typing
- * `$$a=b$$` and carrying on with `xy` silently deleted the formula and left
- * `xy`. The caret belongs after the formula, which is where the user's
- * attention already is.
- */
+/** Replace `from…to` with a block formula and park the caret after it. */
 function replaceWithCaretAfter(tr: Transaction, from: number, to: number, node: PmNode): void {
   tr.replaceWith(from, to, node);
   // `to` mapped with assoc=1 is the position immediately after what was just
@@ -216,11 +157,7 @@ export function editingMathCount(): number {
 /** 工具栏「公式」按钮插入的示例公式。 */
 export const EXAMPLE_BLOCK_MATH = 'y = \\sin(x)';
 
-/**
- * 插入一个块公式；`openEdit` 为 true 时立刻展开它的源码面板。
- *
- * 工具栏按钮走这里：插入示例公式后直接进入编辑态，不用再双击一次。
- */
+/** 插入一个块公式；openEdit 为 true 时展开源码面板。 */
 export function insertBlockMath(editor: Editor, latex: string, openEdit = false): boolean {
   const inserted = editor
     .chain()
@@ -246,12 +183,7 @@ export function insertBlockMath(editor: Editor, latex: string, openEdit = false)
   return true;
 }
 
-/**
- * Delete a whole formula node.
- *
- * `tr.delete` on the node's own range removes the node and its delimiters in
- * one step, so Markdown never keeps an empty `$$ $$` behind.
- */
+/** Delete a whole formula node. */
 function deleteNodeAt(view: EditorView, getPos: () => number | undefined, name: string): void {
   const pos = getPos();
   if (typeof pos !== 'number') return;
@@ -413,12 +345,7 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
           sourceEl = document.createElement('div');
           sourceEl.className = 'mle-math-source';
 
-          /**
-           * Live preview from the TEXTAREA's value, not from the node: the node
-           * is only updated when editing ends, so a keystroke does not become an
-           * undo step per character (mermaid can edit its content directly
-           * because the source IS the node's content).
-           */
+          /** Live preview from the textarea's value, not from the node. */
           const preview = (): void => paint(input?.value ?? current.attrs.latex);
           const commit = (): void => {
             if (!input) return;
@@ -594,13 +521,7 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
 
         return {
           dom: wrapper,
-          /**
-           * The panel is filled by us (a textarea the user types into), and the
-           * KaTeX output is repainted on every keystroke. ProseMirror's DOM
-           * observer would read all of that as document edits and "repair" the
-           * node by re-creating the NodeView - which would blow away the caret
-           * on the first character typed.
-           */
+          /** The panel is filled by us; ignoreMutation prevents PM from recreating the NodeView. */
           ignoreMutation: () => true,
           // A click inside the panel is not editor input; without this the
           // selection moves out of the formula when a button is pressed.
@@ -629,11 +550,7 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
       };
     },
 
-    /**
-     * Esc = finish editing. The same plugin the mermaid node registers, so both
-     * kinds of source panel share one registry and one Esc closes exactly one of
-     * them. See `sourceEdit.ts` for why the listener cannot live on the NodeView.
-     */
+    /** Esc = finish editing (same shared plugin as the mermaid node). */
     addProseMirrorPlugins() {
       return [sourceEditEscapePlugin()];
     },

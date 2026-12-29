@@ -12,6 +12,7 @@
 // 编号规则：按文档出现顺序逐级重排（1、1.1、1.1.1…），层级取自 # 的个数；文档基本没编号时不动手。
 import fs from 'node:fs';
 import { parseArgs, flagOn, assertNoBare } from './lib/args.mjs';
+import { NL, slug } from './lib/markdown-utils.mjs';
 
 const { pos, opt, bare } = parseArgs(process.argv.slice(2), 'fix-numbering.mjs');
 assertNoBare(bare, 'fix-numbering.mjs');
@@ -21,9 +22,7 @@ const AS_JSON = flagOn(opt, 'json');
 const NO_BACKUP = flagOn(opt, 'no-backup');
 if (!SRC || !fs.existsSync(SRC)) { console.error('用法: node fix-numbering.mjs <文档.mdtxt> [--fix]'); process.exit(2); }
 
-const NL = String.fromCharCode(10);
 const lines = fs.readFileSync(SRC, 'utf8').split(NL);
-const slug = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, '').trim().replace(/\s/g, '-');
 
 // 代码块内的 # 不算标题
 const inFence = new Array(lines.length);

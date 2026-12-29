@@ -270,6 +270,8 @@ assert.deepEqual(commands.sort(), [
   'mdman.docx.importFolder',
   'mdman.docx.importMarkdown',
   'mdman.docx.manageTemplates',
+  'mdman.export.epub',
+  'mdman.export.html',
   'mdman.lint',
   'mdman.openSource',
   'mdman.openWith',

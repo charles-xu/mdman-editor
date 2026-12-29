@@ -142,3 +142,89 @@ test('真实撤销：范围落在刚被撤销的那处，而不是相邻段落',
     element.remove();
   }
 });
+
+test('真实撤销：删除 mermaid 下方文字后撤销，高亮落在恢复的文字而不是图', () => {
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const editor = createEditor(
+    element,
+    { mermaidTheme: 'default', mermaidLook: 'classic' },
+    { onDocumentChanged: () => {}, onLinkClick: () => {} }
+  );
+  try {
+    applyExternalContent(editor, '# 标题\n\n```mermaid\ngraph LR\n  A --> B\n```\n\n下面的文字\n\n结尾\n');
+    let pPos = -1;
+    let pEnd = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph' && node.textContent === '下面的文字') {
+        pPos = pos;
+        pEnd = pos + node.nodeSize;
+      }
+      return true;
+    });
+    assert.ok(pPos > 0, '找不到 mermaid 下方的段落');
+    editor.commands.setTextSelection({ from: pPos + 1, to: pEnd - 1 });
+    editor.commands.deleteSelection();
+
+    const captured = [];
+    editor.on('transaction', ({ transaction }) => {
+      if (isHistoryTransaction(transaction)) captured.push(transaction);
+    });
+    undo(editor.state, tr => {
+      if (tr) editor.view.dispatch(tr);
+    });
+    assert.equal(captured.length, 1, '撤销应当产生一个历史事务');
+    const change = undoChangeFromTransaction(captured[0]);
+    assert.ok(change, '撤销事务里必须能取到改动范围');
+    const text = editor.state.doc.textBetween(change.from, change.to, '\n', ' ');
+    assert.equal(text, '下面的文字', `高亮应覆盖刚恢复的文字，实际覆盖 ${JSON.stringify(text)}`);
+    const blockPos = blockPosAt(editor.state.doc, change.from);
+    const block = editor.state.doc.nodeAt(blockPos);
+    assert.equal(block?.type.name, 'paragraph', `高亮块应是文字段落，实际是 ${block?.type.name}`);
+  } finally {
+    editor.destroy();
+    element.remove();
+  }
+});
+
+test('真实撤销：删除 mermaid 下方图表标题后撤销，高亮落在恢复的标题', () => {
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const editor = createEditor(
+    element,
+    { mermaidTheme: 'default', mermaidLook: 'classic' },
+    { onDocumentChanged: () => {}, onLinkClick: () => {} }
+  );
+  try {
+    applyExternalContent(editor, '# 标题\n\n```mermaid\ngraph LR\n  A --> B\n```\n\n图 1 系统架构\n\n结尾\n');
+    let pPos = -1;
+    let pEnd = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph' && node.textContent === '图 1 系统架构') {
+        pPos = pos;
+        pEnd = pos + node.nodeSize;
+      }
+      return true;
+    });
+    assert.ok(pPos > 0, '找不到图表标题段落');
+    editor.commands.setTextSelection({ from: pPos + 1, to: pEnd - 1 });
+    editor.commands.deleteSelection();
+
+    const captured = [];
+    editor.on('transaction', ({ transaction }) => {
+      if (isHistoryTransaction(transaction)) captured.push(transaction);
+    });
+    undo(editor.state, tr => {
+      if (tr) editor.view.dispatch(tr);
+    });
+    const change = undoChangeFromTransaction(captured[0]);
+    assert.ok(change, '撤销事务里必须能取到改动范围');
+    const text = editor.state.doc.textBetween(change.from, change.to, '\n', ' ');
+    assert.equal(text, '图 1 系统架构', `高亮应覆盖恢复的标题，实际覆盖 ${JSON.stringify(text)}`);
+    const block = editor.state.doc.nodeAt(blockPosAt(editor.state.doc, change.from));
+    assert.equal(block?.type.name, 'paragraph', '高亮块应是标题段落，不是 mermaid 图');
+  } finally {
+    editor.destroy();
+    element.remove();
+  }
+});

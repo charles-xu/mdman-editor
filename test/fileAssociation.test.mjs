@@ -77,3 +77,15 @@ test('会被拒绝的形状里不能夹带未经检查的副作用', () => {
   const r = parseOpenCommand(`"${WINWORD}" "%1"`, DOCX);
   assert.deepEqual(r, { exe: WINWORD, args: [DOCX] });
 });
+
+test('Chromium --single-argument：去掉开关，带空格的路径交给普通 argv 解引号', () => {
+  const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  const target = 'D:\\文档\\临时\\O3U Discussion.html';
+  for (const command of [
+    `"${CHROME}" --single-argument %1`,
+    `"${CHROME}" --single-argument "%1"`,
+  ]) {
+    const r = parseOpenCommand(command, target);
+    assert.deepEqual(r, { exe: CHROME, args: [target] });
+  }
+});

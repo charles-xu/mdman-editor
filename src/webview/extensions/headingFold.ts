@@ -21,6 +21,11 @@ type FoldAction =
   | { type: 'foldAll' }
   | { type: 'unfoldAll' };
 
+export interface HeadingFoldOptions {
+  /** Folding is a read-only preview affordance; off while editing. */
+  enabled: () => boolean;
+}
+
 export const foldKey = new PluginKey<Set<number>>('headingFold');
 
 interface BlockInfo {
@@ -62,12 +67,13 @@ function headingPositions(doc: PMNode): number[] {
   return topBlocks(doc).filter(block => block.level !== null).map(block => block.pos);
 }
 
-function foldStatePlugin(): Plugin<Set<number>> {
+function foldStatePlugin(isEnabled: () => boolean): Plugin<Set<number>> {
   return new Plugin<Set<number>>({
     key: foldKey,
     state: {
       init: () => new Set<number>(),
       apply(tr, value, _oldState, newState) {
+        if (!isEnabled()) return new Set<number>();
         let next = new Set(value);
         const meta = tr.getMeta(foldKey) as FoldAction | undefined;
         if (meta) {
@@ -101,6 +107,7 @@ function foldStatePlugin(): Plugin<Set<number>> {
       },
     },
     appendTransaction(transactions, _oldState, newState) {
+      if (!isEnabled()) return null;
       if (!transactions.some(tr => tr.selectionSet || tr.docChanged)) return null;
       const folded = foldKey.getState(newState);
       if (!folded || folded.size === 0) return null;
@@ -134,6 +141,7 @@ function foldStatePlugin(): Plugin<Set<number>> {
     },
     props: {
       decorations(state) {
+        if (!isEnabled()) return DecorationSet.empty;
         const folded = foldKey.getState(state) ?? new Set<number>();
         const blocks = topBlocks(state.doc);
         const hidden = hiddenOwners(blocks, folded);
@@ -180,10 +188,18 @@ export function unfoldAllHeadings(editor: Editor): void {
   editor.view.dispatch(editor.state.tr.setMeta(foldKey, { type: 'unfoldAll' } satisfies FoldAction));
 }
 
-export const HeadingFold = Extension.create({
+/** Re-evaluate fold decorations and state after the read-only gate flips. */
+export function refreshHeadingFold(editor: Editor): void {
+  editor.view.dispatch(editor.state.tr);
+}
+
+export const HeadingFold = Extension.create<HeadingFoldOptions>({
   name: 'headingFold',
+  addOptions() {
+    return { enabled: () => false };
+  },
   addProseMirrorPlugins() {
-    return [foldStatePlugin()];
+    return [foldStatePlugin(this.options.enabled)];
   },
 });
 

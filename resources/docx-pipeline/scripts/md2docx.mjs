@@ -6,9 +6,9 @@
 //        [--body-size 21] [--heading-size 32]
 //        [--style 档案.style.json] [--json]
 //        [--assets 目录] [--margins normal|narrow] [--reference-out 模板.docx]
-//        [--no-style] [--no-mermaid] [--no-furniture]
+//        [--no-style] [--no-mermaid] [--no-plantuml] [--no-furniture]
 //        [--keep-md-toc] [--keep-mermaid-code] [--keep-meta-title]
-//        [--no-center-cover-tables] [--no-first-h1-as-title] [--toc-title T] [--no-figure-numbering]
+//        [--no-center-cover-tables] [--no-first-h1-as-title] [--toc-title T]
 //        （取值的选项两种写法都认：`--选项=值` 与 `--选项 值`；见 lib/args.mjs）
 // 说明:
 //   - YAML front matter 由本脚本解析成 pandoc metadata（gfm 阅读器不支持 yaml_metadata_blocks）
@@ -27,10 +27,10 @@ import { readZip, writeZip } from './lib/zip.mjs';
 import { applyPageFurniture } from './lib/page-furniture.mjs';
 import { TEMPLATE_REV, validateProfile, formatProfileProblems } from './lib/docx-style.mjs';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
-import { replaceFences, scanMermaidFences } from './lib/mermaid-fences.mjs';
+import { replaceFences, scanMermaidFences, scanPlantumlFences } from './lib/mermaid-fences.mjs';
 import { replacePageBreaks } from './lib/page-breaks.mjs';
-import { applyFigureNumbering } from './lib/figure-numbering.mjs';
 import { styleOverrideDocx } from './lib/style-override.mjs';
+import { countTables } from './lib/markdown-utils.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
@@ -80,14 +80,7 @@ const profilePath = opt.style
   : flagOn(opt, 'no-style')
     ? null
     : path.resolve(src.replace(/\.(mdtxt|md)$/i, '') + '.style.json');
-/**
- * 档案里的目录设置（`profile.toc`）—— 以前是**死字段**：extractStyle 硬编码写进去
- * （`{depth:3, headingText:'目录'}`），却没有任何地方读它，改它导出结果一字不变。
- *
- * 现在让它当 `--toc-depth` / `--toc-title` 的默认值：命令行显式给了就用命令行的，
- * 没给才用档案的。这跟页面/字体同一条口径 —— **档案是「这份文档应该长什么样」的
- * 记录，能定版式的字段就该起作用**，而不是躺在 JSON 里当装饰。
- */
+/** 档案的 toc 设置作为 --toc-depth / --toc-title 的默认值，命令行显式给了就用命令行的。 */
 const tocProfile = (() => {
   try {
     const p = profilePath && fs.existsSync(profilePath) ? JSON.parse(fs.readFileSync(profilePath, 'utf8')) : null;
@@ -98,11 +91,7 @@ const tocProfile = (() => {
 })();
 const tocHeadingText = strOpt(opt, 'toc-title', tocProfile.headingText || '目录');
 if (!reference && profilePath && fs.existsSync(profilePath)) {
-  // 档案校验要放在**缓存查询之前**。曾经它在 applyProfile 里，而 applyProfile 只在
-  // 「缓存没命中」时才会跑 —— 于是同一个坏档案：第一次导出报错（没缓存，走到了
-  // applyProfile），第二次却成功了（缓存已存在，直接拿上次那个模板用），第三次又
-  // 报错（缓存被清）。实测确认过这个摇摆。校验是**档案的属性**，不是模板生成的属性，
-  // 所以必须每次导出都做。
+  // 档案校验要放在缓存查询之前：校验是档案的属性，不是模板生成的属性，每次导出都做。
   let profileText;
   let parsed;
   try {
@@ -165,77 +154,89 @@ const bodyMd = fmMatch ? full.slice(fmMatch[0].length) : full;
 const firstH1 = (bodyMd.match(/^# (.+)$/m) || [])[1] || '';
 const title = opt.title || firstH1 || meta.title || path.basename(src, path.extname(src)); // 文档标题用正文第一个 H1，不是文件名/front matter
 
-// 2b) mermaid 块 -> PNG（只改送给 pandoc 的临时正文；真源里保留 mermaid 源码）
+// 2b) mermaid / PlantUML 块 -> PNG（只改送给 pandoc 的临时正文；真源里保留围栏源码）
 let bodyForDoc = bodyMd;
 let mermaid = null;
-// 围栏的识别只有一处：lib/mermaid-fences.mjs。这里曾经与 render-mermaid.mjs
-// 各写一条正则（都只认「顶格或 ≤3 空格」的反引号围栏），于是列表项里缩进 4 格的
-// mermaid **两边都匹配不到** —— 不计数、不渲染、不替换，源码原样进 Word；而
-// 「块数与图片数不一致就中止」的守卫拿的是同一个错误计数，所以永远不触发。
+let plantuml = null;
+let mermaidImages = [];
+let plantumlImages = [];
+let mermaidRendered = false;
+let plantumlRendered = false;
+const assetsDir = path.resolve(opt.assets || path.join(path.dirname(path.resolve(src)), 'assets'));
+
+// 围栏识别只走 lib/mermaid-fences.mjs：数块、替换与渲染脚本共用同一份扫描。
 const mermaidFences = scanMermaidFences(bodyMd);
+const pumlFences = scanPlantumlFences(bodyMd);
 const mmdCount = mermaidFences.length;
-const unclosed = mermaidFences.filter(fence => !fence.closed);
+const pumlCount = pumlFences.length;
+const unclosed = [
+  ...mermaidFences.filter(f => !f.closed).map(f => ({ line: f.line, lang: 'mermaid' })),
+  ...pumlFences.filter(f => !f.closed).map(f => ({ line: f.line, lang: 'PlantUML' })),
+];
 if (unclosed.length) {
-  // 未闭合围栏在 CommonMark 里延伸到文末：图能渲染，但替换会把后面整篇正文
-  // 吞进图片段落。宁可停下来说清楚，也不要输出一份被吃掉的文档。
+  // 未闭合围栏在 CommonMark 里延伸到文末：图能渲染，但替换会把后面整篇正文吞掉。
   console.error(
-    `❌ 第 ${unclosed.map(f => f.line).join('、')} 行的 mermaid 围栏没有闭合（缺少结尾的 \`\`\`）。`
+    `❌ 第 ${unclosed.map(f => `${f.line}（${f.lang}）`).join('、')} 行的围栏没有闭合（缺少结尾的 \`\`\`）。`
   );
   console.error('   未闭合的围栏按 Markdown 规则会延伸到文末，替换成图片会吞掉后面的正文。请先补上闭合围栏。');
   process.exit(1);
 }
 if (mmdCount && !flagOn(opt, 'no-mermaid')) {
-  const outDir = path.resolve(opt.assets || path.join(path.dirname(path.resolve(src)), 'assets'));
-  const rr = spawnSync(NODE, [path.join(HERE, 'render-mermaid.mjs'), path.resolve(src), '--out-dir=' + outDir, '--scale=' + strOpt(opt, 'mermaid-scale', 2)], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const rr = spawnSync(NODE, [path.join(HERE, 'render-mermaid.mjs'), path.resolve(src), '--out-dir=' + assetsDir, '--scale=' + strOpt(opt, 'mermaid-scale', 2)], { encoding: 'utf8', maxBuffer: 1 << 26 });
   try {
     const s = (rr.stdout || '').trim();
-    mermaid = JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)); // 输出是多行美化 JSON
+    mermaid = JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1));
   } catch { mermaid = { raw: rr.stdout, stderr: rr.stderr }; }
   if (rr.status !== 0 && !flagOn(opt, 'keep-mermaid-code')) {
     console.error('❌ mermaid 渲染失败，已中止（不让缺图的 Word 文档溜出去）。详情：\n' + (rr.stdout || '') + (rr.stderr || ''));
     console.error('绕过：--keep-mermaid-code 把图当代码文本发布，或 --no-mermaid 保留代码块。');
     process.exit(1);
   }
-  let k = 0;
   const imgs = (mermaid && mermaid.images) || [];
   if (imgs.length !== mmdCount) {
     console.error(`❌ mermaid 块 ${mmdCount} 个，只拿到 ${imgs.length} 张图，已中止（不会静默丢图）。详情：\n` + JSON.stringify(mermaid, null, 1));
     console.error('绕过：--keep-mermaid-code 把图当代码文本发布，或 --no-mermaid 保留代码块。');
     process.exit(1);
   }
-  // 替换与计数共用同一次扫描，所以「数到 3 个只换 2 个」在结构上不可能再发生。
-  //
-  // ⚠️ 替换结果必须在**独立段落**里，两侧留空行，且顶格不缩进。这里踩过两次坑：
-  //
-  //  1) 曾经「保持开围栏的缩进」，想留在列表语境里。结果图片被 pandoc 当成列表项
-  //     的**懒续行**（lazy continuation），和列表项文字挤进同一段，继承 numPr/ilvl
-  //     缩进 —— Word 里就是「图太偏、只看得到一部分」。而我们的图片居中规则要求
-  //     「段落只含 drawing、不含文字」，段落里混了文字就被跳过，规则救不回来。
-  //
-  //  2) 更隐蔽的是**空行**。缩进围栏前面没有空行时，即使围栏顶格，pandoc 仍把图片
-  //     并进上一个列表项：
-  //
-  //         - 嵌套项
-  //       ```mermaid        ← 紧跟列表项，无空行
-  //       ...
-  //       ```                → 成品里图片段落带 ilvl 缩进（实测 imgParaCentered=0）
-  //
-  //     同一条围栏前加一个空行就正常（imgParaCentered=1）。所以这里显式补空行，
-  //     不指望源文档恰好排得规范。
-  const replaced = replaceFences(bodyMd, mermaidFences, () => {
-    const im = imgs[k++];
+  mermaidImages = imgs;
+  mermaidRendered = true;
+}
+if (pumlCount && !flagOn(opt, 'no-plantuml')) {
+  const rr = spawnSync(NODE, [path.join(HERE, 'render-plantuml.mjs'), path.resolve(src), '--out-dir=' + assetsDir, '--prefix=puml', '--scale=' + strOpt(opt, 'mermaid-scale', 2)], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  try {
+    const s = (rr.stdout || '').trim();
+    plantuml = JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1));
+  } catch { plantuml = { raw: rr.stdout, stderr: rr.stderr }; }
+  if (rr.status !== 0) {
+    console.error('❌ PlantUML 渲染失败，已中止（不让缺图的 Word 文档溜出去）。详情：\n' + (rr.stdout || '') + (rr.stderr || ''));
+    console.error('绕过：--no-plantuml 保留代码块。');
+    process.exit(1);
+  }
+  const imgs = (plantuml && plantuml.images) || [];
+  if (imgs.length !== pumlCount) {
+    console.error(`❌ PlantUML 块 ${pumlCount} 个，只拿到 ${imgs.length} 张图，已中止（不会静默丢图）。详情：\n` + JSON.stringify(plantuml, null, 1));
+    process.exit(1);
+  }
+  plantumlImages = imgs;
+  plantumlRendered = true;
+}
+
+// 两类图按原文位置合并替换；替换结果独立成段、两侧留空行、顶格不缩进，避免被 pandoc
+// 当成列表项的懒续行（否则图片段落继承缩进，居中规则也救不回来）。
+const diagramFences = [];
+if (mermaidRendered) for (const fence of mermaidFences) diagramFences.push({ ...fence, kind: 'mermaid' });
+if (plantumlRendered) for (const fence of pumlFences) diagramFences.push({ ...fence, kind: 'plantuml' });
+diagramFences.sort((a, b) => a.start - b.start);
+if (diagramFences.length > 0) {
+  let mi = 0;
+  let pi = 0;
+  bodyForDoc = replaceFences(bodyMd, diagramFences, fence => {
+    const im = fence.kind === 'mermaid' ? mermaidImages[mi++] : plantumlImages[pi++];
     return im ? `\n![${im.alt}](${im.file})\n` : '\n';
   });
-  bodyForDoc = replaced;
 }
 
-// 2b-1) 图/表编号、标题、图目录/表目录与引用解析（与编辑区口径一致）
-if (!flagOn(opt, 'no-figure-numbering')) {
-  const figuresReplaced = mmdCount > 0 && !flagOn(opt, 'no-mermaid') && !flagOn(opt, 'keep-mermaid-code');
-  bodyForDoc = applyFigureNumbering(bodyForDoc, bodyMd, { skipMermaidFigures: !figuresReplaced });
-}
-
-// 2b-2) 手写图片行的归一化。**必须独立于 mermaid**：源文档里手写的独立图片行
+// 2b-2) 手写图片行的归一化。**必须独立于图表渲染**：源文档里手写的独立图片行
 // 同样会被懒续行吸进上一个列表项，而这个坑与文档有没有 mermaid 无关。
 //（初版把它写在 `if (mmdCount)` 块里，于是纯图片文档完全没有这条保护——
 //  测试「紧跟列表项的图片」立刻抓到了。）
@@ -262,8 +263,7 @@ if (toc && !flagOn(opt, 'keep-md-toc')) {
 }
 
 // 2d) 分页符：独立一行的 <!-- pagebreak --> -> Word 分页符。
-// Markdown 规范没有分页符；`---` 是主题分隔线（<hr>），pandoc 会输出成横线，
-// 不再拿它当分页符（旧版本会把上下空行的 --- 静默换成分页符，语义冲突）。
+// Markdown 规范没有分页符；`---` 是主题分隔线（<hr>），不拿它当分页符。
 const pageBreakResult = replacePageBreaks(bodyForDoc2);
 const pageBreakMarkers = pageBreakResult.markers;
 const bodyForDoc3 = pageBreakResult.body;
@@ -277,7 +277,7 @@ fs.writeFileSync(tmpMd, bodyForDoc3);
 
 const a = [
   tmpMd,
-  '-f', 'gfm-tex_math_dollars', // 关掉 $...$ 数学解析，避免正文里的美元符号被当公式
+  '-f', 'gfm+tex_math_dollars', // $...$ / $$...$$ 公式转成 Word 公式（OMML）
   '-t', 'docx',
   '--reference-doc=' + reference,
   '--resource-path=' + [path.dirname(path.resolve(src)), path.resolve('.')].join(path.delimiter),
@@ -495,33 +495,77 @@ let nowrapApplied = 0;
 // 换成唯一 token 保护起来，处理完图片段落后再原样还原。
 const savedTables = [];
 let imgParaCentered = 0;
-doc = doc
-  .replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, (whole) => {
-    const token = `\u0001mdle-tbl-${savedTables.length}\u0001`;
-    savedTables.push(whole);
-    return token;
-  })
-  .replace(/(<w:p\b[^>]*>)([\s\S]*?)(<\/w:p>)/g, (whole, open, body, close) => {
-    if (!/<w:drawing>/.test(body) || /<w:t[^>]*>/.test(body)) return whole;
-    let pPr = '';
-    const pPrMatch = body.match(/<w:pPr>([\s\S]*?)<\/w:pPr>/);
-    // 显式写死缩进归零 + 居中：即使 Normal / 继承样式自带首行缩进，字面值也
-    // 会覆盖样式继承，图片段落绝不继承任何缩进。
-    const fixed = '<w:ind w:left="0" w:leftChars="0" w:right="0" w:hanging="0" w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/>';
-    if (pPrMatch) {
-      // 去掉样式引用（pStyle)与旧的 ind/jc，保留行距等其余设置
-      const cleaned = pPrMatch[1]
-        .replace(/<w:pStyle[^>]*\/>/g, '')
-        .replace(/<w:ind[^>]*\/>/g, '')
-        .replace(/<w:jc[^>]*\/>/g, '');
-      pPr = `<w:pPr>${cleaned}${fixed}</w:pPr>`;
-    } else {
-      pPr = `<w:pPr>${fixed}</w:pPr>`;
-    }
-    const replacedBody = body.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, pPr);
-    imgParaCentered++;
-    return `${open}${replacedBody}${close}`;
-  });
+let imgScaled = 0;
+// 页面可显示区域（EMU）：给图片段落留出 caption / 段间距空间，避免超过页高被 Word 裁切。
+const pageDims = (() => {
+  const sect = (doc.match(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/) || [''])[0];
+  const attr = (tag, name) => {
+    const m = tag && tag.match(new RegExp(name + '="(\\d+)"'));
+    return m ? Number(m[1]) : null;
+  };
+  const pgSz = (sect.match(/<w:pgSz\b[^>]*>/) || [''])[0];
+  const pgMar = (sect.match(/<w:pgMar\b[^>]*>/) || [''])[0];
+  const pageW = attr(pgSz, 'w:w') || 11906;
+  const pageH = attr(pgSz, 'w:h') || 16838;
+  const left = attr(pgMar, 'w:left') || 1800;
+  const right = attr(pgMar, 'w:right') || 1800;
+  const top = attr(pgMar, 'w:top') || 1440;
+  const bottom = attr(pgMar, 'w:bottom') || 1440;
+  const TWIP = 635;
+  return {
+    maxW: Math.max(100000, (pageW - left - right) * TWIP),
+    maxH: Math.max(100000, (pageH - top - bottom) * TWIP - 450000),
+  };
+})();
+doc = doc.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/g, (whole) => {
+  const token = `\u0001mdle-tbl-${savedTables.length}\u0001`;
+  savedTables.push(whole);
+  return token;
+});
+
+// 图片尺寸上限：超过页面可显示区域的按比例缩小（同时改 wp:extent 与 a:ext），
+// 保证长图 / 大图在 Word 里整张可见，而不是被页面裁掉一部分。
+doc = doc.replace(/<w:drawing>[\s\S]*?<\/w:drawing>/g, block => {
+  const m = block.match(/<wp:extent cx="(\d+)" cy="(\d+)"/);
+  if (!m) return block;
+  const cx = Number(m[1]);
+  const cy = Number(m[2]);
+  if (!cx || !cy) return block;
+  const scale = Math.min(1, pageDims.maxW / cx, pageDims.maxH / cy);
+  if (scale >= 0.999) return block;
+  const ncx = Math.round(cx * scale);
+  const ncy = Math.round(cy * scale);
+  imgScaled++;
+  return block.split(`cx="${cx}" cy="${cy}"`).join(`cx="${ncx}" cy="${ncy}"`);
+});
+
+// 图片段落：去样式继承、行高按图片实际高度（atLeast）+ 缩进清零 + 居中。
+doc = doc.replace(/(<w:p\b[^>]*>)([\s\S]*?)(<\/w:p>)/g, (whole, open, body, close) => {
+  if (!/<w:drawing>/.test(body) || /<w:t[^>]*>/.test(body)) return whole;
+  let pPr = '';
+  const pPrMatch = body.match(/<w:pPr>([\s\S]*?)<\/w:pPr>/);
+  const ext = body.match(/<wp:extent\b[^>]*\bcy="(\d+)"/);
+  const lineTwips = Math.max(240, Math.ceil((ext ? Number(ext[1]) : 0) / 635) + 20);
+  // 行高用「最小值 atLeast」= 图片高度（twip），不继承模板的固定行距，也不依赖
+  // 渲染器是否会给内嵌图片自动撑开行高；缩进归零、关闭网格对齐、居中。
+  const fixed = `<w:snapToGrid w:val="0"/><w:spacing w:before="0" w:after="0" w:line="${lineTwips}" w:lineRule="atLeast"/><w:ind w:left="0" w:leftChars="0" w:right="0" w:hanging="0" w:firstLine="0" w:firstLineChars="0"/><w:jc w:val="center"/>`;
+  if (pPrMatch) {
+    // 去掉样式引用与旧的缩进/行距/网格/对齐设置，用下面的字面值接管。
+    const cleaned = pPrMatch[1]
+      .replace(/<w:pStyle[^>]*\/>/g, '')
+      .replace(/<w:ind[^>]*\/>/g, '')
+      .replace(/<w:spacing[^>]*\/>/g, '')
+      .replace(/<w:snapToGrid[^>]*\/>/g, '')
+      .replace(/<w:jc[^>]*\/>/g, '');
+    pPr = `<w:pPr>${cleaned}${fixed}</w:pPr>`;
+  } else {
+    pPr = `<w:pPr>${fixed}</w:pPr>`;
+  }
+  const replacedBody = body.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, pPr);
+  imgParaCentered++;
+  return `${open}${replacedBody}${close}`;
+});
+
 // 还原被保护的表格（token 是唯一的，替换回原始 XML）。
 for (let i = 0; i < savedTables.length; i++) {
   doc = doc.replace(`\u0001mdle-tbl-${i}\u0001`, savedTables[i]);
@@ -595,19 +639,6 @@ if (bodyFont || latinFont || headingFont || bodySize !== null || headingSize !==
   );
 }
 
-// 表格数：连续的 | 行块 + 至少一行含 - 的分隔行（空单元格行不算分隔行）
-function countTables(text) {
-  let n = 0, inRow = false, sep = false, fence = false;
-  for (const l of text.split('\n')) {
-    if (/^```/.test(l)) { fence = !fence; if (inRow && sep) n++; inRow = false; sep = false; continue; }
-    if (fence) continue;
-    if (/^\s*\|/.test(l)) { inRow = true; if (/^\s*\|[\s:|-]+\|\s*$/.test(l) && l.includes('-')) sep = true; }
-    else { if (inRow && sep) n++; inRow = false; sep = false; }
-  }
-  if (inRow && sep) n++;
-  return n;
-}
-
 // 5) OPC 结构自检（改过包就要查：关系目标、内容类型、sectPr 引用）
 const v = spawnSync(NODE, [path.join(HERE, 'validate-docx.mjs'), out, '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
 let opx = null;
@@ -637,6 +668,7 @@ const mdCounts = {
   tables: countTables(bodyForDoc),
   images: (bodyForDoc.match(/!\[[^\]]*\]\(/g) || []).length,
   mermaid: (bodyMd.match(/^[ \t]{0,3}```mermaid/gm) || []).length,
+  plantuml: (bodyMd.match(/^[ \t]{0,3}```(?:plantuml|puml)/gim) || []).length,
 };
 const warn = [];
 if (pageBreakMarkers && pbApplied !== pageBreakMarkers) {
@@ -646,7 +678,7 @@ const expectHeadings = docStat.headingTotal + (titlePromoted ? 1 : 0); // 被提
 if (mdCounts.headings !== expectHeadings) warn.push(`标题数 md=${mdCounts.headings} docx=${docStat.headingTotal}（已提升为文档标题 ${titlePromoted ? 1 : 0}，预期 ${expectHeadings}）`);
 if (mdCounts.tables !== docStat.tables) warn.push(`表格数不一致 md=${mdCounts.tables} docx=${docStat.tables}`);
 // 正文图片数：bodyForDoc 已经把 mermaid 块替成了 ![]()，所以直接比即可（不要再加 mermaid 数）
-if (mdCounts.images !== docStat.bodyMedia) warn.push(`正文图片数不一致 md=${mdCounts.images}（含 mermaid 替图 ${mdCounts.mermaid ? mdCounts.mermaid : 0} 块）docx=${docStat.bodyMedia}（成品共 ${docStat.media} 张，其中页眉页脚水印 ${docStat.media - docStat.bodyMedia} 张不计入；检查 assets/ 相对路径与 --resource-path）`);
+if (mdCounts.images !== docStat.bodyMedia) warn.push(`正文图片数不一致 md=${mdCounts.images}（含 mermaid/PlantUML 替图 ${(mdCounts.mermaid || 0) + (mdCounts.plantuml || 0)} 块）docx=${docStat.bodyMedia}（成品共 ${docStat.media} 张，其中页眉页脚水印 ${docStat.media - docStat.bodyMedia} 张不计入；检查 assets/ 相对路径与 --resource-path）`);
 // 图片段落居中：正文每张独立图片段落都应被处理成居中。嵌在文字/表格里的
 // 图不计入处理（它们不是独立段落，本就不需要居中）——差异在此属正常，
 // 只记录数量供人工核对，不加进 warnings。
@@ -657,9 +689,13 @@ if (!flagOn(opt, 'keep-tmp')) fs.rmSync(tmp, { recursive: true, force: true });
 console.log(JSON.stringify({
   out, bytes: fs.statSync(out).size, title, markdown: mdCounts, docx: docStat, toc: !!toc, warnings: warn,
   imgParaCentered,
+  imgScaled,
   mermaid: mermaid
     ? { blocks: mermaid.blocks, rendered: mermaid.rendered, failed: mermaid.failed, images: (mermaid.images || []).map((i) => i.file) }
     : mmdCount ? 'skipped (--no-mermaid)' : null,
+  plantuml: plantuml
+    ? { blocks: plantuml.blocks, rendered: plantuml.rendered, failed: plantuml.failed, images: (plantuml.images || []).map((i) => i.file) }
+    : pumlCount ? 'skipped (--no-plantuml)' : null,
   style: style || '默认模板',
   pageFurniture: furnitureResult,
   styleOverride: styleOverride

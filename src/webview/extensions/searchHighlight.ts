@@ -1,19 +1,4 @@
-/**
- * Search highlights, and the edits the find panel performs.
- *
- * A ProseMirror DECORATION, not DOM surgery: highlights must never reach the
- * Markdown or the undo stack (the same rule the spelling squiggle follows), and
- * the decorations have to be rebuilt from the document on every change or they
- * drift onto the wrong words the moment the user types.
- *
- * The matches are stored on the plugin state rather than closed over in a
- * module variable because a decoration set is only valid for the document it
- * was built against. On every transaction the ranges are REMAPPED through the
- * step map: a highlight that survived the edit it sat next to is remapped to
- * where that text went, and one whose text was deleted is dropped. Keeping the
- * old `from`/`to` instead is how a highlight ends up pointing at a different
- * word after one keystroke.
- */
+/** Search highlights and the edits the find panel performs (decorations, not document text). */
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
@@ -34,9 +19,11 @@ export interface SearchHighlightState {
    * 下标的含义变成「第几个查找命中」，一旦闪烁项排在前面就全错位。
    */
   flash: Array<{ from: number; to: number }>;
+  /** 跳转目标（标题/图表/体检问题）的精确范围高亮；与撤销闪标互不干扰。 */
+  jumpFlash: Array<{ from: number; to: number }>;
 }
 
-const EMPTY: SearchHighlightState = { ranges: [], current: -1, flash: [] };
+const EMPTY: SearchHighlightState = { ranges: [], current: -1, flash: [], jumpFlash: [] };
 
 const searchHighlightKey = new PluginKey<SearchHighlightState>('mle-search-highlight');
 
@@ -59,16 +46,29 @@ export function setUndoFlash(
   view: { state: EditorState; dispatch: (tr: Transaction) => void },
   ranges: Array<{ from: number; to: number }>
 ): void {
+  const state = searchHighlightKey.getState(view.state);
+  if (ranges.length === 0 && (state?.flash?.length ?? 0) === 0) return;
   view.dispatch(
     view.state.tr.setMeta(searchHighlightKey, { flash: ranges } satisfies Partial<Meta & { flash: Array<{ from: number; to: number }> }>)
   );
+}
+
+/** 闪出跳转目标的精确范围；传空数组即清除。 */
+export function setJumpFlash(
+  view: { state: EditorState; dispatch: (tr: Transaction) => void },
+  ranges: Array<{ from: number; to: number }>
+): void {
+  const state = searchHighlightKey.getState(view.state);
+  if (ranges.length === 0 && (state?.jumpFlash?.length ?? 0) === 0) return;
+  view.dispatch(view.state.tr.setMeta(searchHighlightKey, { jumpFlash: ranges }));
 }
 
 function decorationsFor(
   doc: PMNode,
   ranges: Array<{ from: number; to: number }>,
   current: number,
-  flash: Array<{ from: number; to: number }>
+  flash: Array<{ from: number; to: number }>,
+  jumpFlash: Array<{ from: number; to: number }>
 ): DecorationSet {
   const decorations = ranges
     .filter(range => range.from < range.to && range.to <= doc.content.size)
@@ -81,6 +81,12 @@ function decorationsFor(
     if (range.from >= range.to || range.to > doc.content.size) continue;
     decorations.push(
       Decoration.inline(range.from, range.to, { class: 'mle-undo-flash' })
+    );
+  }
+  for (const range of jumpFlash) {
+    if (range.from >= range.to || range.to > doc.content.size) continue;
+    decorations.push(
+      Decoration.inline(range.from, range.to, { class: 'mle-jump-flash' })
     );
   }
   return decorations.length === 0 ? DecorationSet.empty : DecorationSet.create(doc, decorations);
@@ -96,13 +102,14 @@ export const SearchHighlight = Extension.create({
           init: () => EMPTY,
           apply(tr, value) {
             const meta = tr.getMeta(searchHighlightKey) as
-              | (Partial<Meta> & { flash?: Array<{ from: number; to: number }> })
+              | (Partial<Meta> & { flash?: Array<{ from: number; to: number }>; jumpFlash?: Array<{ from: number; to: number }> })
               | undefined;
             if (meta) {
               return {
                 ranges: meta.ranges ?? (value.ranges ?? []),
                 current: meta.current ?? value.current,
                 flash: meta.flash ?? value.flash,
+                jumpFlash: meta.jumpFlash ?? value.jumpFlash ?? [],
               };
             }
             if (!tr.docChanged) return value;
@@ -130,15 +137,22 @@ export const SearchHighlight = Extension.create({
               if (from.deleted || to.deleted || from.pos >= to.pos) continue;
               flash.push({ from: from.pos, to: to.pos });
             }
-            if (ranges.length === 0 && flash.length === 0) return EMPTY;
+            const jumpFlash: Array<{ from: number; to: number }> = [];
+            for (const range of value.jumpFlash ?? []) {
+              const from = tr.mapping.mapResult(range.from, 1);
+              const to = tr.mapping.mapResult(range.to, -1);
+              if (from.deleted || to.deleted || from.pos >= to.pos) continue;
+              jumpFlash.push({ from: from.pos, to: to.pos });
+            }
+            if (ranges.length === 0 && flash.length === 0 && jumpFlash.length === 0) return EMPTY;
             current = Math.max(0, Math.min(ranges.length - 1, current - dropped));
-            return { ranges, current, flash };
+            return { ranges, current, flash, jumpFlash };
           },
         },
         props: {
           decorations(state) {
             const value = searchHighlightKey.getState(state) ?? EMPTY;
-            return decorationsFor(state.doc, value.ranges, value.current, value.flash ?? []);
+            return decorationsFor(state.doc, value.ranges, value.current, value.flash ?? [], value.jumpFlash ?? []);
           },
         },
       }),

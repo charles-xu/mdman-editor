@@ -1,27 +1,9 @@
 /**
  * 「撤销/重做之后，让用户看见刚才动过哪里」。
  *
- * 用户 2026-12-15 提的：「CTRL+Z 撤销时，能否跳转并高亮对应修改的地方，不然不知道
- * 发生了什么」。撤销会把文档弹回上一个状态，但除了光标位置什么都没留下——在长文档
- * 里，用户既不知道刚才撤掉了什么，也不知道它在哪。
- *
- * 信息从哪来：prosemirror-history 撤销时 dispatch 的是一个普通事务，但它的 step 是
- * **逆 step**，`from`/`to` 就是要被删掉的那一段。不需要自己存快照或做文本 diff。
- *
- * ── 一个必须说清的坐标问题 ───────────────────────────────────────────────
- *
- * 逆 step 的 `from`/`to` 是**撤销前**文档的坐标，指向「这次撤销要抹掉的内容」。
- * 撤销之后那段内容已经不存在了，同一个位置在结果文档里是空的。实测：
- * 在「第一段文字」后插入「，插入了这些字」再撤销，step 是 `{from:10, to:17}`；
- * 撤销后 `doc.textBetween(10, 17)` 得到的是 `"\n第二段文字"`——完全不是要标的东西。
- *
- * 所以高亮不能直接照抄 `from`/`to`。真正想指出的是「改动发生在哪儿」，而撤销后
- * 那里只剩一个**落点**：`mapping.map(from)`。范围就取这个落点前后的内容
- * （见 `undoHighlightRange`），既能标出位置，又不会标到相邻的段落上。
- *
- * 复用查找高亮的装饰器（`searchHighlight.ts`），原因和那里一样：高亮必须**不进
- * Markdown、不进撤销栈**，否则撤销一次就多出一层历史，Ctrl+Z 越按越乱。装饰器天然
- * 满足，且打字时随 step map 自动重定位。
+ * 信息来自 prosemirror-history 的逆 step：插入类 step（撤销删除）直接标出恢复出的
+ * `[from, from + slice.size]`；删除类 step（撤销输入）在结果文档里已空，退回落点
+ * 附近仍存在的字符。复用查找高亮的装饰器，高亮不进 Markdown、不进撤销栈。
  */
 
 export interface UndoChange {
@@ -30,31 +12,48 @@ export interface UndoChange {
   to: number;
 }
 
-/** 历史事务里读出来的「被改动的位置」与「改动有多长」。 */
+/** 删除类 step 的落点：结果文档里该处已空，只能取附近仍存在的字符。 */
 interface RawChange {
-  /** 结果文档里的落点（`mapping.map` 之后）。 */
+  /** 结果文档里的落点（映射之后）。 */
   anchor: number;
-  /** 被删掉/插入的内容长度，用来决定高亮往哪边扩。 */
+  /** 附近可取的内容宽度；0 表示按最小宽度取。 */
   replacedSize: number;
 }
 
 /**
  * 从一个历史事务里取出「它改了哪一段」。
  *
- * 只认 step 自带的 `from`/`to`：`ReplaceStep` 与 `ReplaceAroundStep` 都有，
- * `AddMarkStep`/`RemoveMarkStep` 也有（格式改动同样值得指出来）。多个 step 取并集，
- * 因为一次撤销可能同时撤销几个相邻的编辑。
+ * 只认 step 自带的 `from`/`to`/`slice`：`ReplaceStep` 与 `ReplaceAroundStep` 都有，
+ * `AddMarkStep`/`RemoveMarkStep` 也有 `from`/`to`（格式改动同样值得指出来）。
+ *
+ * 关键是**区分插入与删除**：撤销一次删除时，历史事务里的逆 step 是**插入**
+ * （`slice.size > 0`），恢复出来的文字就在 `[from, from + slice.size]`，应直接
+ * 标它；若一律往左取落点前的内容，前一个块是 mermaid 图时就会标到图上。
+ * 纯删除（撤销输入）没有可标的现存内容，才退回落点附近的字符。
  */
 export function undoChangeFromTransaction(transaction: {
   doc: { content: { size: number } };
   steps: ReadonlyArray<object>;
-  mapping?: { map: (pos: number, assoc?: number) => number };
+  mapping?: {
+    map: (pos: number, assoc?: number) => number;
+    slice?: (from?: number, to?: number) => { map: (pos: number, assoc?: number) => number };
+  };
 }): UndoChange | null {
   let from = Number.POSITIVE_INFINITY;
   let to = -1;
-  let replacedSize = 0;
-  for (const raw of transaction.steps) {
-    const step = raw as {
+  let fallback: RawChange | null = null;
+  const mapAfter = (stepIndex: number, pos: number, assoc: number): number => {
+    const mapping = transaction.mapping;
+    if (!mapping) return pos;
+    if (typeof mapping.slice === 'function') {
+      // step 的坐标属于该 step 执行前的文档；只映射其后的 step。
+      return mapping.slice(stepIndex + 1).map(pos, assoc);
+    }
+    return mapping.map(pos, assoc);
+  };
+
+  for (let i = 0; i < transaction.steps.length; i += 1) {
+    const step = transaction.steps[i] as {
       from?: unknown;
       to?: unknown;
       slice?: { size?: unknown };
@@ -62,20 +61,38 @@ export function undoChangeFromTransaction(transaction: {
     const start = step.from;
     const end = step.to;
     if (typeof start !== 'number' || typeof end !== 'number') continue;
-    from = Math.min(from, start);
-    to = Math.max(to, end);
-    const size = step.slice?.size;
-    if (typeof size === 'number') replacedSize = Math.max(replacedSize, size);
+    const sliceSize = step.slice?.size;
+
+    if (typeof sliceSize === 'number' && sliceSize > 0) {
+      // 插入/替换：结果文档里恢复出的内容就是这一整段，直接标它。
+      const a = mapAfter(i, start, -1);
+      const b = mapAfter(i, start + sliceSize, 1);
+      if (b > a) {
+        from = Math.min(from, a);
+        to = Math.max(to, b);
+      }
+    } else if (typeof sliceSize === 'number') {
+      // 纯删除：结果文档里这里已经空了，记下落点，最后在附近找仍存在的字符。
+      const anchor = mapAfter(i, start, -1);
+      if (!fallback) fallback = { anchor, replacedSize: 0 };
+    } else if (end > start) {
+      // 格式 step（AddMark / RemoveMark）：范围仍在，直接标映射后的区间。
+      const a = mapAfter(i, start, -1);
+      const b = mapAfter(i, end, 1);
+      if (b > a) {
+        from = Math.min(from, a);
+        to = Math.max(to, b);
+      }
+    }
   }
-  if (!Number.isFinite(from) || to < 0) return null;
+
   const size = transaction.doc.content.size;
-  // `to` here is the end of the range that the undo removed (in the pre-undo
-  // document). Map both ends forward so the anchor is a valid position in the
-  // RESULT document.
-  const anchor = transaction.mapping
-    ? transaction.mapping.map(from, -1)
-    : Math.min(from, size);
-  return undoHighlightRange({ anchor, replacedSize }, size);
+  if (from < to) {
+    const clampedFrom = Math.max(1, Math.min(from, size));
+    const clampedTo = Math.max(clampedFrom, Math.min(to, size));
+    if (clampedTo > clampedFrom) return { from: clampedFrom, to: clampedTo };
+  }
+  return fallback ? undoHighlightRange(fallback, size) : null;
 }
 
 /**

@@ -1,5 +1,6 @@
 /** Floating document health panel (lint issues + one-click fixes). */
 import type { Editor } from '@tiptap/core';
+import { button, el } from './dom';
 import { collectRelativeTargets, runLint, type LintIssue } from './lint';
 
 export interface LintPanelHandle {
@@ -13,31 +14,20 @@ export interface LintPanelHandle {
 
 export function createLintPanel(
   getEditor: () => Editor | null,
-  onJump: (pos: number) => void,
+  onJump: (issue: LintIssue) => void,
   checkMissing?: (paths: string[]) => Promise<string[]>
 ): LintPanelHandle {
-  const root = document.createElement('div');
-  root.className = 'mle-lint';
+  const root = el('div', 'mle-lint');
   root.hidden = true;
 
-  const head = document.createElement('div');
-  head.className = 'mle-lint-head';
-  const title = document.createElement('span');
-  title.className = 'mle-lint-title';
-  title.textContent = '文档体检';
-  const summary = document.createElement('span');
-  summary.className = 'mle-lint-summary';
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'mle-lint-close';
-  closeBtn.textContent = '×';
+  const summary = el('span', 'mle-lint-summary');
+  const closeBtn = button('mle-lint-close', '×', () => close());
   closeBtn.setAttribute('aria-label', '关闭体检面板');
   closeBtn.addEventListener('mousedown', event => event.preventDefault());
-  closeBtn.addEventListener('click', () => close());
-  head.append(title, summary, closeBtn);
+  const head = el('div', 'mle-lint-head');
+  head.append(el('span', 'mle-lint-title', '文档体检'), summary, closeBtn);
 
-  const list = document.createElement('div');
-  list.className = 'mle-lint-list';
+  const list = el('div', 'mle-lint-list');
   root.append(head, list);
   document.body.appendChild(root);
 
@@ -48,37 +38,28 @@ export function createLintPanel(
     summary.textContent = issues.length === 0 ? '未发现问题' : `${issues.length} 项`;
     list.replaceChildren();
     if (issues.length === 0) {
-      const ok = document.createElement('div');
-      ok.className = 'mle-lint-empty';
-      ok.textContent = '未发现标题跳级、表格列数、占位内容或图表问题。';
-      list.appendChild(ok);
+      list.appendChild(el('div', 'mle-lint-empty', '未发现标题跳级、表格列数、占位内容或图表问题。'));
       return;
     }
     for (const issue of issues) {
-      const row = document.createElement('div');
-      row.className = `mle-lint-item is-${issue.severity}`;
-      const dot = document.createElement('span');
-      dot.className = 'mle-lint-dot';
-      dot.textContent = issue.severity === 'error' ? '✕' : issue.severity === 'warning' ? '!' : 'i';
-      const text = document.createElement('span');
-      text.className = 'mle-lint-message';
-      text.textContent = issue.message;
-      row.append(dot, text);
+      const row = el('div', `mle-lint-item is-${issue.severity}`);
+      const dot = el(
+        'span',
+        'mle-lint-dot',
+        issue.severity === 'error' ? '✕' : issue.severity === 'warning' ? '!' : 'i'
+      );
+      row.append(dot, el('span', 'mle-lint-message', issue.message));
       if (issue.fix && issue.fixLabel) {
-        const fix = document.createElement('button');
-        fix.type = 'button';
-        fix.className = 'mle-lint-fix';
-        fix.textContent = issue.fixLabel;
-        fix.addEventListener('mousedown', event => event.preventDefault());
-        fix.addEventListener('click', event => {
+        const fix = button('mle-lint-fix', issue.fixLabel, event => {
           event.preventDefault();
           event.stopPropagation();
           issue.fix?.();
           refresh();
         });
+        fix.addEventListener('mousedown', event => event.preventDefault());
         row.appendChild(fix);
       }
-      row.addEventListener('click', () => onJump(issue.pos));
+      row.addEventListener('click', () => onJump(issue));
       list.appendChild(row);
     }
   };
@@ -107,6 +88,9 @@ export function createLintPanel(
           severity: 'warning',
           message: `链接/图片文件不存在：${target.href}`,
           pos: target.pos,
+          from: target.pos,
+          to: target.to,
+          inline: true,
         });
       }
       if (added.length === 0) return;

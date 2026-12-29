@@ -1,18 +1,4 @@
-/**
- * Heading auto-numbering shown in the rich view.
- *
- * The number is a ProseMirror DECORATION, not text: it must never reach the
- * document, the undo stack or the Markdown written back to disk - the same rule
- * the spelling squiggle and search highlights follow. The decoration puts the
- * number on `data-heading-number`, CSS draws it with `::before`, and the
- * serializer never sees it.
- *
- * Which headings are numbered and what the numbers are comes from
- * `shared/headingNumbers.ts`, the same implementation the outline tree and the
- * DOCX export use. Only top-level headings count, matching the raw-Markdown
- * parser behind the outline and export (a `#` inside a quote/list is not a
- * chapter).
- */
+/** Heading auto-numbering shown in the rich view as decorations (never written to Markdown). */
 import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';

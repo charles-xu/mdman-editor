@@ -3,37 +3,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { JSDOM } from 'jsdom';
-
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-const g = {
-  window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-  HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Node: dom.window.Node,
-  Range: dom.window.Range, DOMParser: dom.window.DOMParser, MutationObserver: dom.window.MutationObserver,
-  XMLSerializer: dom.window.XMLSerializer, getComputedStyle: dom.window.getComputedStyle,
-  KeyboardEvent: dom.window.KeyboardEvent, MouseEvent: dom.window.MouseEvent, WheelEvent: dom.window.WheelEvent,
-  requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id),
-  getSelection: () => dom.window.getSelection(),
-};
-for (const [k, v] of Object.entries(g)) {
-  try { globalThis[k] = v; } catch { Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
-}
-for (const proto of [dom.window.Element.prototype, dom.window.Node.prototype, dom.window.Text.prototype, dom.window.HTMLElement.prototype, dom.window.Range.prototype]) {
-  if (!proto.getClientRects) proto.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} });
-  if (!proto.getBoundingClientRect) proto.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
-}
-if (!dom.window.document.elementFromPoint) dom.window.document.elementFromPoint = () => null;
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 const { plainTextSlice } = await import('../dist/test/plainPaste.js');
 
-function open(markdown = '') {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, { onDocumentChanged: () => {}, onLinkClick: () => {} });
-  if (markdown) editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const open = (markdown = '') => openTestEditor(markdown);
 
 /** 模拟 Ctrl+Shift+V 后浏览器派发的 paste 事件。 */
 function pasteAsPlain(editor, { text, html = '' }) {

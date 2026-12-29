@@ -42,12 +42,8 @@ transformZip(out, out, (parts) => {
     const rf = `<w:rFonts w:ascii="${LATIN}" w:hAnsi="${LATIN}" w:eastAsia="${BODY}" w:cs="${LATIN}"/>`;
     d = d.includes('<w:rFonts') ? d.replace(/<w:rFonts[^>]*\/>/, rf) : d.replace(/(<w:rPr[^>]*>)/, '$1' + rf);
     if (!/<w:lang [^>]*w:eastAsia/.test(d)) d = d.replace(/<\/w:rPr>/, '<w:lang w:val="en-US" w:eastAsia="zh-CN"/></w:rPr>');
-    // ⚠️ `<w:sz ... />` 里空元素**斜杠前有一个空格**（pandoc 的写法），而 `<w:sz .../>`
-    // 没有 —— 这是两种不同的字面量，正则必须容忍中间的空白。曾经写的是
-    // `/<w:sz w:val="\d+"\/>/`，于是 pandoc 出厂模板永远匹配不上：`--size 21` 静默无效，
-    // 报告里却写着「size: 21」。同一个函数里的字体正则用了 `[^>]*` 所以能中，
-    // 两个字面量只错了一个 —— README 里「--size 21 落到了成品」那条验收记录也是错的。
-    // 用 `[^>]*?` 吃掉属性间的空白，两种写法都认。
+    // `<w:sz ... />` 里空元素斜杠前可能有一个空格（pandoc 的写法），正则必须容忍
+    // 属性间空白：用 `[^>]*?` 同时匹配 `<w:sz ... />` 与 `<w:sz .../>`。
     if (SIZE) {
       d = d.replace(/<w:sz\s[^>]*\/>/, `<w:sz w:val="${SIZE}"/>`).replace(/<w:szCs\s[^>]*\/>/, `<w:szCs w:val="${SIZE}"/>`);
     }

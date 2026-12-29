@@ -1,12 +1,4 @@
-/**
- * CustomTextEditorProvider that owns the "do not rewrite what you did not edit"
- * contract.
- *
- * Authority split (the part most naive Markdown editors get wrong):
- *   - the editable Markdown source is always the VS Code TextDocument;
- *   - the webview only PROPOSES serializations;
- *   - every mutation goes through `WorkspaceEdit`, so save / dirty / Git stay native.
- */
+/** CustomTextEditorProvider: the TextDocument is authoritative, webview proposes, edits go through WorkspaceEdit. */
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { EditCoordinator, QueuedTask } from './sync/coordinator';
@@ -40,10 +32,7 @@ export interface MermaidSelfTestReport {
 
 interface ViewState {
   panel: vscode.WebviewPanel;
-  /**
-   * The TextDocument this view renders. Kept so a view can name its document
-   * outside the message handler (e.g. when recording the bytes it holds).
-   */
+  /** The TextDocument this view renders. */
   document: vscode.TextDocument;
   generation: string;
   ready: boolean;
@@ -51,68 +40,28 @@ interface ViewState {
   errors: string[];
   suppressed: number;
   rewrittenBlocks: number;
-  selfTest?: Array<{ input: string; blocks: string[]; markdown: string; error?: string }>;
-  selfTestWaiters: Array<(results: unknown[]) => void>;
-  /**
-   * The exact text this view last proposed for write-back. Compared against the
-   * document before any `sync` is sent to it: a document-level echo guard can
-   * miss when VS Code fires the change event while the document is mid-update,
-   * and that miss rebuilds the renderer under the caret.
-   */
+  /** 待宿主回应的请求（save.flush / 三类自测），按 requestId 定位。 */
+  pending: Map<string, (value: unknown) => void>;
+  /** Last text this view proposed for write-back, used as an echo guard. */
   lastProposed?: string;
-  /**
-   * The last text the host pushed to this view through `sync` / `init`. A
-   * hidden, retained webview misses messages, so on becoming visible the panel
-   * compares the document against this before re-sending anything; without it
-   * every tab switch would rebuild the document (and reset the caret) for no
-   * reason.
-   */
+  /** Last text the host pushed via sync/init; avoids rebuilding on tab switch. */
   lastSynced?: string;
   echoSkips: number;
-  keysSelfTest?: KeyResult[];
-  keysWaiters: Array<(results: KeyResult[]) => void>;
-  mermaidSelfTest?: {
-    results: Array<{ source: string; ok: boolean; svgLength: number; error?: string }>;
-    nodeView?: { inserted: boolean; previews: number; svgs: number; errors: number; text: string };
-  };
-  mermaidWaiters: Array<(results: unknown) => void>;
   /** Whether the renderer is currently asked to report its viewport line. */
   watching?: boolean;
-  /**
-   * Resolves a pending `save.flush` request. Keyed by requestId so a late
-   * answer to a timed-out request cannot resolve a newer one.
-   */
-  flushWaiters: Map<string, () => void>;
-  /**
-   * The file bytes last handed to the renderer as its block -> line map basis.
-   * Deduplicates: a suppressed write-back keeps the bytes, and a typing burst
-   * often settles on text we already sent - re-sending the whole document for
-   * nothing is the cost `watching` exists to avoid.
-   */
+  /** File bytes last handed to the renderer as the block -> line map basis. */
   lastBasis?: string;
 }
 
 const docKey = (uri: vscode.Uri): string => uri.toString();
 
-/**
- * `lastAppliedSource` 的哨兵值：这次写入来自「关闭窗格时还原缓冲区」，
- * 不属于任何视图。真实视图的 generation 形如 `gen-xxxxxxxx-xxxx`，不会与它相撞。
- */
+/** lastAppliedSource sentinel: write came from restoring a closed pane's buffer. */
 const RESTORE_ECHO_SOURCE = 'restore-revert-buffer';
 
-/**
- * 窗格关闭后多久内发生的「回滚到磁盘」视为关闭提示的「不保存」。
- *
- * 关闭一个窗格时，VS Code 可能先把页签从 tabGroups 移除、再对共享缓冲区执行
- * revert；此时剩余页签数已经是 1，不能只看页签数判断，需要这段短窗口识别刚发生的关闭。
- */
+/** 窗格关闭后这段时间内的回滚到磁盘视为关闭提示的「不保存」。 */
 const PANE_CLOSE_REVERT_WINDOW_MS = 2000;
 
-/**
- * Explicit non-goal: remote (SSH / WSL / Codespaces) and virtual workspaces.
- * `untitled` is allowed because a fresh buffer has no remote filesystem to fail
- * on. See `capabilities` in package.json and the README section.
- */
+/** Explicit non-goal: remote (SSH/WSL/Codespaces) and virtual workspaces. */
 export const SUPPORTED_SCHEMES = new Set(['file', 'untitled']);
 
 function refusalHtml(message: string): string {
@@ -125,17 +74,13 @@ function refusalHtml(message: string): string {
 
 /** Line-ending-insensitive equality; the renderer always proposes LF text. */
 function sameText(a: string | undefined, b: string): boolean {
-  return a !== undefined && a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+  if (a === undefined) return false;
+  if (a === b) return true;
+  if (!a.includes('\r') && !b.includes('\r')) return false;
+  return a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
 }
 
-/**
- * Refuse to render a document, and offer the one action that is useful.
- *
- * The action is not decoration: the user reached this editor through "Open With…"
- * or a stale association, so telling them to open it in the text editor is
- * exactly the escape hatch they need. Both refusal branches (unsupported
- * language, unsupported scheme) end this way; only the message differs.
- */
+/** Refuse to render a document and offer opening it in the text editor. */
 function refuseInTextEditor(panel: vscode.WebviewPanel, uri: vscode.Uri, message: string): void {
   panel.webview.html = refusalHtml(message);
   void vscode.window.showWarningMessage(message, '在文本编辑器中打开').then(choice => {
@@ -149,24 +94,13 @@ export function createId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
 }
 
-/**
- * What the host does with the renderer's reported viewport line besides moving
- * the source pane.
- *
- * The tree view lives in `index.ts` (the provider must not know about it), and
- * it needs two things: to be told the line, and to say whether it is listening.
- * The second matters because reporting costs a message per animation frame
- * while scrolling - with the sidebar hidden there is nothing to report to.
- */
+/** Hooks for what the host does with the renderer's reported viewport line. */
 export interface ViewportHooks {
   /** Something outside the provider also follows the viewport (the outline). */
   additionalFollower?: () => boolean;
   /** The viewport moved to `fileLine` (1-based) in `document`. */
   onViewportLine?: (document: vscode.TextDocument, fileLine: number) => void;
-  /**
-   * 渲染层按文档切换了标题自动编号（工具栏「编号」按钮），或恢复了上次的
-   * 按文件覆盖值。大纲据此按同一开关显示当前文档。
-   */
+  /** 渲染层按文档切换了标题自动编号，或恢复了上次的覆盖值。 */
   onHeadingNumbering?: (document: vscode.TextDocument, enabled: boolean) => void;
   /** 渲染层上报字数统计（全文与选中范围的字数/字符数）。 */
   onStats?: (document: vscode.TextDocument, stats: StatsMessage) => void;
@@ -183,15 +117,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   private readonly lastApplied = new Map<string, string>();
   /** Which view produced `lastApplied`, so it is not re-fed its own echo. */
   private readonly lastAppliedSource = new Map<string, string>();
-  /**
-   * The newest bytes the renderer is known to hold, per document.
-   *
-   * One job: if VS Code reverts the shared buffer because the user answered
-   * "Don't Save" while closing ONE of two panes, these are the bytes to put
-   * back so the pane that stays open keeps its content. Refreshed on `init`,
-   * `sync`, `anchor.basis`, every acknowledged write-back, every save and every
-   * ordinary content change. See `restoreRevertedBuffer`.
-   */
+  /** Newest bytes the renderer is known to hold, for restoring a reverted buffer. */
   private readonly lastGoodText = new Map<string, string>();
   /** 最近关闭过窗格的文档：关闭提示选「不保存」造成的回滚只在这个短窗口内还原。 */
   private readonly paneClosedAt = new Map<string, number>();
@@ -218,12 +144,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     this.exportDialog = handler;
   }
 
-  /**
-   * Push a message to this document's ready rich view.
-   *
-   * Returns false when there is none, which is how the export command decides
-   * between the in-editor dialog and the QuickPick fallback.
-   */
+  /** Push a message to this document's ready rich view; false when none exists. */
   postToLiveView(uri: vscode.Uri, message: HostToWebview): boolean {
     const set = this.views.get(docKey(uri));
     if (!set) return false;
@@ -241,12 +162,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return Boolean(set && [...set].some(view => view.ready));
   }
 
-  /**
-   * Open `uri` in the live editor and wait until a view can host the dialog.
-   *
-   * Export has exactly one UI. Right-clicking an unopened file in the explorer
-   * therefore opens it first, instead of falling back to a different wizard.
-   */
+  /** Open `uri` in the live editor and wait until a view can host the dialog. */
   async ensureLiveView(uri: vscode.Uri, timeoutMs = 8000): Promise<boolean> {
     if (this.hasLiveView(uri)) return true;
     try {
@@ -371,11 +287,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       errors: [],
       suppressed: 0,
       rewrittenBlocks: 0,
-      selfTestWaiters: [],
-      mermaidWaiters: [],
-      keysWaiters: [],
       echoSkips: 0,
-      flushWaiters: new Map(),
+      pending: new Map(),
     };
     if (!this.views.has(key)) this.views.set(key, new Set());
     this.views.get(key)!.add(view);
@@ -412,11 +325,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       if (message.type === 'save.flushed') {
-        const done = view.flushWaiters.get(message.requestId);
-        if (done) {
-          view.flushWaiters.delete(message.requestId);
-          done();
-        }
+        this.settle(view, message.requestId, undefined);
         return;
       }
       if (isEditMessage(message)) {
@@ -468,11 +377,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         }
         return;
       }
-      /**
-       * `host.request` had no dispatch branch at all: the renderer posted it and
-       * the message fell through, so Ctrl+K, shortcut image insert and the
-       * right-click export entries would all have done nothing. Route it here.
-       */
+      /** Route renderer-initiated host actions (link/image dialogs, exports, source toggle). */
       if (message.type === 'host.request') {
         await this.handleHostRequest(document, view, message);
         return;
@@ -496,26 +401,18 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       if (message.type === 'selftest.keys.result') {
-        view.keysSelfTest = message.results;
-        for (const waiter of view.keysWaiters.splice(0)) waiter(message.results);
+        this.settle(view, message.requestId, message.results);
+        return;
       }
       if (message.type === 'selftest.mermaid.result') {
-        view.mermaidSelfTest = { results: message.results, nodeView: message.nodeView };
-        for (const waiter of view.mermaidWaiters.splice(0)) waiter(view.mermaidSelfTest);
+        this.settle(view, message.requestId, { results: message.results, nodeView: message.nodeView });
+        return;
       }
       if (message.type === 'selftest.typing.result') {
-        view.selfTest = message.results;
-        for (const waiter of view.selfTestWaiters.splice(0)) waiter(message.results);
+        this.settle(view, message.requestId, message.results);
       }
     });
-    /**
-     * A hidden webview with `retainContextWhenHidden` does not receive
-     * messages. Content that changed while this tab was in the background (a
-     * Git checkout, an agent editing the file, format-on-save from the raw
-     * pane) therefore never reached the renderer. Re-send it when the panel
-     * becomes visible again - unless it already holds that exact text, which
-     * is the common case and costs nothing.
-     */
+    /** Hidden webviews miss messages; re-sync content when the panel becomes visible. */
     panel.onDidChangeViewState(event => {
       if (!event.webviewPanel.visible || !view.ready) return;
       const text = document.getText();
@@ -575,7 +472,11 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         const incoming = stitched && !stitched.fellBack ? stitched.text : raw;
         if (stitched && !stitched.fellBack) view.rewrittenBlocks += stitched.changed.length;
 
-        if (shouldSuppressWriteback(incoming, current, mode)) {
+        // 块级 stitch 已确认没有块改动时：内容相同就是原样（抑制），不同则只是空行布局
+        // 变化（保留模式不抑制），不必再做整篇 markdown-it 渲染比较。
+        const cleanStitch = stitched !== null && !stitched.fellBack && stitched.changed.length === 0;
+        const suppress = cleanStitch ? incoming === current : shouldSuppressWriteback(incoming, current, mode);
+        if (suppress) {
           // Cosmetic round-trip: keep the original bytes, and make sure the echo
           // guard does not later read the untouched file as an external change.
           this.lastApplied.set(key, current);
@@ -706,31 +607,12 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     void this.handleContentChange(event, views);
   }
 
-  /**
-   * Route one content change.
-   *
-   * Two events look identical from here and must not be mixed up:
-   *
-   *  - a **close-prompt revert**: the buffer goes back to the bytes on disk and
-   *    becomes clean; with another pane still showing the document, that is
-   *    content the user is still looking at, so it has to come back;
-   *  - a **user undo that lands on the saved state**: also clean, also equal to
-   *    disk - but that is the user's own decision and must be respected.
-   *
-   * The discriminator is the OTHER tab/pane: a revert is only undone when
-   * another tab for the same document still exists after the close. A lone
-   * pane has no other tab to protect, so closing the last tab respects
-   * "Don't Save" (and an explicit Revert File there is never touched).
-   */
+  /** Route one content change: distinguish a close-prompt revert from a real external edit. */
   private async handleContentChange(
     event: vscode.TextDocumentChangeEvent,
     views: Set<ViewState>
   ): Promise<void> {
-    /**
-     * 先判断这是不是「关窗格选不保存」造成的回滚，再决定是否刷新基线：
-     * 回滚后的文本正是磁盘上的旧内容，若先写进 `lastGoodText`，已知内容就会被
-     * 覆盖成磁盘文本，`restoreRevertedBuffer` 判定「没有东西要还原」而静默丢失修改。
-     */
+    /** 先判断是不是「关窗格选不保存」造成的回滚，再决定是否刷新基线。 */
     const key = docKey(event.document.uri);
     if (!event.document.isDirty && this.shouldRestoreAfterRevert(event.document, key)) {
       // restoreRevertedBuffer 返回 true 表示已识别为关闭提示回滚（含另一条事件正在还原）：
@@ -792,26 +674,14 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return at !== undefined && Date.now() - at <= PANE_CLOSE_REVERT_WINDOW_MS;
   }
 
-  /**
-   * 是否把这次「缓冲区回到磁盘」当成关闭提示的「不保存」并还原。
-   *
-   * 至少还要有一个页签显示这份文档；两个及以上页签沿用原有判定；只剩一个页签时，
-   * 只有刚发生过窗格关闭才还原（关闭源码窗格时共享缓冲区先被 revert、页签数已经是 1）。
-   * 最后一个页签关闭后页签数为 0，不会触发还原，用户对整份文件的「不保存」保持有效。
-   */
+  /** 是否把这次「缓冲区回到磁盘」当成关闭提示的「不保存」并还原。 */
   private shouldRestoreAfterRevert(document: vscode.TextDocument, key: string): boolean {
     const panes = this.paneCountFor(document);
     if (panes < 1) return false;
     return panes >= 2 || this.hasRecentPaneClose(key);
   }
 
-  /**
-   * 回滚还原是否正在进行（或已识别为关闭提示回滚、等待还原）。
-   *
-   * 用于拦截 `onDidChangeViewState` 之类的旁路：它们若在还原完成前把磁盘旧文本
-   * 推给渲染层，渲染层会先被刷回旧内容；而真实输入路径下 `lastProposed` 等于
-   * 还原后的文本，echo 分支会跳过回推，渲染层就永远停在旧内容。
-   */
+  /** 回滚还原是否正在进行（或已识别为关闭提示回滚、等待还原）。 */
   private isRevertPending(document: vscode.TextDocument, key: string): boolean {
     if (this.restoring.has(key)) return true;
     if (document.isDirty) return false;
@@ -820,30 +690,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return known !== undefined && !sameText(known, document.getText());
   }
 
-  /**
-   * Undo a "Don't Save" that took the buffer away from another pane.
-   *
-   * Closing one of two panes on the same TextDocument still asks VS Code's
-   * save question (the panes are different editor types, so the native
-   * "opened elsewhere" suppression does not apply - measured in 1.150), and
-   * "Don't Save" calls `revert()` on the SHARED buffer: the pane that stays
-   * open loses what it was showing. The answer cannot be intercepted, but the
-   * result can be put back.
-   *
-   * The content to put back comes from `lastGoodText`: the bytes the rich view
-   * last acknowledged as its own (`init` / `sync` / `anchor.basis`), refreshed
-   * on every save. When the reverted buffer equals disk that is exactly the
-   * text the user would otherwise lose.
-   *
-   * Gated on another tab still showing the document. When this was the last
-   * tab, the revert IS the user's decision and must be left alone - and closing
-   * that last tab will correctly ask again, because re-applying the text makes
-   * the buffer dirty.
-   *
-   * Returns true when the change was recognized as a close-prompt revert (even
-   * if another restore is already in flight), so the caller must not treat the
-   * disk bytes as external content and push them to the renderer.
-   */
+  /** Undo a "Don't Save" revert that took the buffer away from another pane. */
   private async restoreRevertedBuffer(document: vscode.TextDocument): Promise<boolean> {
     if (document.isClosed) return false;
     if (document.uri.scheme !== 'file') return false;
@@ -866,18 +713,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       known
     );
     try {
-      /**
-       * 先写 echo guard，再 applyEdit。
-       *
-       * `applyEdit` 会同步发出 content change 事件。没有 guard 时，`handleContentChange`
-       * 会把这次还原当成「外部修改」再推一遍 sync 给 webview——而 webview 里本来就是
-       * 这段内容（我们要还原的正是它持有的版本）。那次多余的 sync 就是用户看到的
-       * 「内容刷新了一下」，也是 mermaid 有时闪一下语法的来源。
-       *
-       * guard 的语义与 `writeThrough` 里一致：`lastApplied` 记「这份文本是我们自己写进去
-       * 的」，来源标成一个不会等于任何真实视图 generation 的值，于是所有视图都走
-       * 「echo 跳过」分支。真实 generation 的格式是 `gen-…`，这个标记不会撞上。
-       */
+      /** 先写 echo guard，再 applyEdit，避免还原被当成外部修改再次推送。 */
       this.lastApplied.set(key, known);
       this.lastAppliedSource.set(key, RESTORE_ECHO_SOURCE);
       await vscode.workspace.applyEdit(edit);
@@ -1011,10 +847,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return { ...report, summary: summarizeLoss(report) };
   }
 
-  /**
-   * Things only the host can do, requested by an editor shortcut.
-   * The webview cannot show a native input box or a file dialog.
-   */
+  /** Things only the host can do, requested by an editor shortcut. */
   private async handleHostRequest(
     document: vscode.TextDocument,
     view: ViewState,
@@ -1059,6 +892,12 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       case 'docx.exportAgain':
         await vscode.commands.executeCommand('mdman.docx.exportAgain', document.uri);
         return;
+      case 'export.html':
+        await vscode.commands.executeCommand('mdman.export.html', document.uri);
+        return;
+      case 'export.epub':
+        await vscode.commands.executeCommand('mdman.export.epub', document.uri);
+        return;
       case 'exportCsv': {
         const csv = message.csv ?? '';
         if (!csv) return;
@@ -1086,13 +925,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     }
   }
 
-  /**
-   * Tell the renderer whether anything is following its viewport.
-   *
-   * Called whenever the answer can change - a pane opened or closed, the
-   * outline became visible or not - and is idempotent, because every caller
-   * would otherwise need to track the previous state.
-   */
+  /** Tell the renderer whether anything is following its viewport. */
   private updateViewportWatch(document: vscode.TextDocument, view: ViewState): void {
     if (!view.ready) return;
     const watch = this.sourcePanes.isOpen(view) || (this.hooks.additionalFollower?.() ?? false);
@@ -1105,12 +938,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     this.post(view, { type: 'viewport.watch', watch });
   }
 
-  /**
-   * Re-evaluate the watch flag for every live view.
-   *
-   * Public because the outline view's visibility is owned by `index.ts`, which
-   * is the only place that knows when a follower appeared or went away.
-   */
+  /** Re-evaluate the watch flag for every live view. */
   refreshViewportWatch(): void {
     for (const [key, set] of this.views) {
       const document = vscode.workspace.textDocuments.find(doc => docKey(doc.uri) === key);
@@ -1119,11 +947,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     }
   }
 
-  /**
-   * Command-palette entry (`MDMan: Open Raw Source Beside`). If a live
-   * rich view exists it owns where to open; otherwise there is nothing to align
-   * with and the plain-text pane opens at the top, which is correct.
-   */
+  /** Command-palette entry: open the raw source beside the rich view. */
   async openSourceFor(uri: vscode.Uri): Promise<boolean> {
     const document = vscode.workspace.textDocuments.find(
       candidate => candidate.uri.toString() === uri.toString()
@@ -1135,10 +959,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return true;
   }
 
-  /**
-   * Drain the queued write-backs for a document. Export reads the file from
-   * disk, so an unflushed buffer would publish stale content.
-   */
+  /** Drain queued write-backs for a document before export reads the file. */
   async flush(uri: vscode.Uri): Promise<void> {
     // Renderer-side work comes FIRST. `coordinator.flush()` waits for edits
     // that were already SENT; a debounce timer still ticking inside the webview
@@ -1151,15 +972,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     if (coordinator) await coordinator.flush();
   }
 
-  /**
-   * Ask every ready view for this document to push out what it holds, then wait
-   * for the acknowledgements (bounded - a wedged renderer must not deadlock a
-   * save).
-   *
-   * The renderer owns up to 400 ms of un-sent keystrokes (its debounce), and
-   * those bytes exist nowhere else. Every host-side save decision - closing a
-   * pane, switching tabs away, export - asks for them first.
-   */
+  /** Ask every visible ready view to flush queued edits, bounded by a timeout. */
   private askRendererFlush(uri: vscode.Uri): Promise<void> {
     // Only VISIBLE views: a hidden webview cannot receive messages, so waiting
     // on one would just burn the timeout. Nothing is lost by skipping it - a
@@ -1170,24 +983,42 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     );
     if (views.length === 0) return Promise.resolve();
     return Promise.all(
-      views.map(
-        view =>
-          new Promise<void>(resolve => {
-            const requestId = createId('flush');
-            // Bounded: a wedged renderer must not deadlock a save. One second
-            // is several times the debounce, so a healthy webview always wins.
-            const timer = setTimeout(() => {
-              view.flushWaiters.delete(requestId);
-              resolve();
-            }, 1000);
-            view.flushWaiters.set(requestId, () => {
-              clearTimeout(timer);
-              resolve();
-            });
-            this.post(view, { type: 'save.flush', requestId });
-          })
+      views.map(view =>
+        // Bounded: a wedged renderer must not deadlock a save. One second is
+        // several times the debounce, so a healthy webview always wins.
+        this.request(view, 'flush', requestId => ({ type: 'save.flush', requestId }), 1000, () => undefined)
       )
     ).then(() => undefined);
+  }
+
+  /** Resolve the pending request for `requestId`; late answers are ignored. */
+  private settle(view: ViewState, requestId: string, value: unknown): void {
+    const done = view.pending.get(requestId);
+    if (!done) return;
+    view.pending.delete(requestId);
+    done(value);
+  }
+
+  /** Post a request to one view; resolve with its answer or fallback on timeout. */
+  private request<T>(
+    view: ViewState,
+    prefix: string,
+    message: (requestId: string) => HostToWebview,
+    timeoutMs: number,
+    fallback: () => T
+  ): Promise<T> {
+    const requestId = createId(prefix);
+    return new Promise<T>(resolve => {
+      const timer = setTimeout(() => {
+        view.pending.delete(requestId);
+        resolve(fallback());
+      }, timeoutMs);
+      view.pending.set(requestId, value => {
+        clearTimeout(timer);
+        resolve(value as T);
+      });
+      this.post(view, message(requestId));
+    });
   }
 
   /** Fire real keydown events in the live webview and report the outcome. */
@@ -1195,79 +1026,49 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     uri: vscode.Uri,
     cases: SelfTestCase[]
   ): Promise<KeyResult[]> {
-    return this.runSelfTest<KeyResult[]>(uri, {
-      prefix: 'selftest-keys',
-      message: requestId => ({ type: 'selftest.keys', requestId, cases }),
-      waiters: view => view.keysWaiters,
-      clear: view => { view.keysSelfTest = undefined; },
-      read: view => view.keysSelfTest,
-      fallback: () => [],
-      timeoutMs: 25000,
-    });
+    return this.runSelfTest<KeyResult[]>(
+      uri,
+      'selftest-keys',
+      requestId => ({ type: 'selftest.keys', requestId, cases }),
+      25000,
+      () => []
+    );
   }
 
   /** Render diagrams in the real webview and report whether mermaid works there. */
   async runMermaidSelfTest(uri: vscode.Uri, sources: string[]): Promise<MermaidSelfTestReport> {
-    return this.runSelfTest<MermaidSelfTestReport>(uri, {
-      prefix: 'selftest-mermaid',
-      message: requestId => ({ type: 'selftest.mermaid', requestId, sources }),
-      waiters: view => view.mermaidWaiters,
-      clear: view => { view.mermaidSelfTest = undefined; },
-      read: view => view.mermaidSelfTest,
-      fallback: () => ({ results: [] }),
-      timeoutMs: 25000,
-    });
+    return this.runSelfTest<MermaidSelfTestReport>(
+      uri,
+      'selftest-mermaid',
+      requestId => ({ type: 'selftest.mermaid', requestId, sources }),
+      25000,
+      () => ({ results: [] })
+    );
   }
 
-  /**
-   * Drive the renderer's typing self-test and wait for it. Input rules only
-   * fire on the real DOM input pipeline, so this has to run in the webview.
-   */
+  /** Drive the renderer's typing self-test and wait for it. */
   async runTypingSelfTest(uri: vscode.Uri, sequences: string[]): Promise<unknown[]> {
-    return this.runSelfTest<unknown[]>(uri, {
-      prefix: 'selftest',
-      message: requestId => ({ type: 'selftest.typing', requestId, sequences }),
-      waiters: view => view.selfTestWaiters,
-      clear: view => { view.selfTest = undefined; },
-      read: view => view.selfTest,
-      fallback: () => [],
-      timeoutMs: 20000,
-    });
+    return this.runSelfTest<unknown[]>(
+      uri,
+      'selftest',
+      requestId => ({ type: 'selftest.typing', requestId, sequences }),
+      20000,
+      () => []
+    );
   }
 
-  /**
-   * The one shape all three self-tests have: find a ready view, clear the slot
-   * the answer will land in, post the request, and resolve either when the
-   * renderer answers or when the fallback timeout fires.
-   *
-   * The timeout is not decoration - it is how a wedged renderer fails the
-   * integration run instead of hanging it forever, so both paths must resolve
-   * with the same type. `read` is called at timeout time (not captured), which
-   * is why it is a getter rather than a value.
-   */
+  /** The one shape all three self-tests have: find a ready view and post the request. */
   private runSelfTest<T>(
     uri: vscode.Uri,
-    spec: {
-      prefix: string;
-      message: (requestId: string) => HostToWebview;
-      waiters: (view: ViewState) => Array<(value: T) => void>;
-      clear: (view: ViewState) => void;
-      read: (view: ViewState) => T | undefined;
-      fallback: () => T;
-      timeoutMs: number;
-    }
+    prefix: string,
+    message: (requestId: string) => HostToWebview,
+    timeoutMs: number,
+    fallback: () => T
   ): Promise<T> {
     const views = this.views.get(docKey(uri));
     const view = views ? [...views][0] : undefined;
     if (!view || !view.ready) throw new Error('no ready MDMan view for this document');
-    spec.clear(view);
-    const requestId = createId(spec.prefix);
-    const done = new Promise<T>(resolve => {
-      spec.waiters(view).push(value => resolve(value as T));
-      setTimeout(() => resolve(spec.read(view) ?? spec.fallback()), spec.timeoutMs);
-    });
-    this.post(view, spec.message(requestId));
-    return done;
+    return this.request(view, prefix, message, timeoutMs, fallback);
   }
 
   /** Scroll an open rich view to a heading chosen in the outline tree. */
@@ -1284,14 +1085,16 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return delivered;
   }
 
-  /** Scroll an open rich view to a source line (figure/table index). */
+  /** Scroll an open rich view to a source line (figure/table index).
+   * `line` is the 0-based source line from the index; the renderer speaks
+   * 1-based FILE lines, so convert here and ask for the jump highlight. */
   revealLine(uri: vscode.Uri, line: number): boolean {
     const views = this.views.get(docKey(uri));
     if (!views || views.size === 0) return false;
     let delivered = false;
     for (const view of views) {
       if (!view.ready) continue;
-      this.post(view, { type: 'reveal.line', line });
+      this.post(view, { type: 'reveal.line', line: line + 1, highlight: true });
       delivered = true;
     }
     return delivered;
@@ -1314,10 +1117,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return delivered;
   }
 
-  /**
-   * 请求某文档的视图执行拼写快捷修复（Ctrl+. 被 VS Code 认领后走命令广播）。
-   * 渲染层 keydown 收到 Ctrl+.、宿主命令收到 Ctrl+.，最终都汇到这一条路径。
-   */
+  /** 请求某文档的视图执行拼写快捷修复（Ctrl+. 走命令广播）。 */
   quickFixSpelling(uri: vscode.Uri): boolean {
     return this.postToLiveView(uri, { type: 'quickFixSpelling' });
   }
@@ -1328,10 +1128,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return `${webview.asWebviewUri(dir).toString(true)}/`;
   }
 
-  /**
-   * Test/diagnostic seam: what the renderer actually did. Used by
-   * `test/integration` and by the "Show Diagnostics" command.
-   */
+  /** Test/diagnostic seam: what the renderer actually did. */
   diagnosticsFor(uri: vscode.Uri): Diagnostics | undefined {
     const views = this.views.get(docKey(uri));
     if (!views || views.size === 0) return undefined;
@@ -1352,13 +1149,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     void view.panel.webview.postMessage(message);
   }
 
-  /**
-   * Push document text to one view and remember that we did.
-   *
-   * Every `sync` site needs the same two steps (post + `lastSynced`), and
-   * forgetting the second is what makes a retained webview rebuild itself on
-   * every tab switch. One helper keeps them from drifting apart.
-   */
+  /** Push document text to one view and remember that we did. */
   private pushSync(
     view: ViewState,
     text: string,
@@ -1374,32 +1165,13 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     this.post(view, { type: 'sync', content: text, documentVersion: version, source });
   }
 
-  /**
-   * Remember the bytes the renderer is known to hold.
-   *
-   * `lastGoodText` answers one question only: "if the shared buffer is reverted
-   * under us, what should come back?" Every point where the renderer is handed
-   * content (`init`, `sync`, `anchor.basis`, a write-back it acknowledged, a
-   * save) refreshes it. See `restoreRevertedBuffer`.
-   */
+  /** Remember the newest bytes the renderer is known to hold. */
   private rememberGoodText(view: ViewState, text: string): void {
     const key = docKey(view.document.uri);
     this.lastGoodText.set(key, text);
   }
 
-  /**
-   * Hand the renderer the file's bytes for its block -> source-line map, without
-   * rebuilding its document.
-   *
-   * The map's answers travel to the host as FILE lines, so it must search the
-   * file's own bytes; `editor.getMarkdown()` re-spaces tables and goes stale
-   * against a file edited elsewhere. Measured drift on the serialization basis:
-   * 13 lines on this repo's README, 110 on a 99-table spec.
-   *
-   * Only sent when there is something following the viewport: with no source
-   * pane and no outline the map is never read, and the message would be pure
-   * cost on every keystroke burst.
-   */
+  /** Hand the renderer the file's bytes for its block -> source-line map without rebuilding the document. */
   private pushBasis(view: ViewState, content: string): void {
     this.rememberGoodText(view, content);
     if (!view.ready || !view.watching) return;

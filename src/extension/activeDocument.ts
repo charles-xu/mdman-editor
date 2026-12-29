@@ -1,12 +1,7 @@
 /**
  * Which document is the user looking at? One answer for every host-side caller.
- *
- * `window.activeTextEditor` is undefined whenever a custom editor is the active
- * tab (measured), so the tab group has to be asked first. Four modules used to
- * walk `tabGroups` with slightly different rules - the export command, the
- * outline, the word-count status bar and the provider's pane counting - which is
- * exactly how split groups end up disagreeing about the active file. Keep the
- * traversal here.
+ * `window.activeTextEditor` is undefined while a custom editor is the active tab,
+ * so the tab group is asked first. Keep the traversal here so every caller agrees.
  */
 import * as vscode from 'vscode';
 

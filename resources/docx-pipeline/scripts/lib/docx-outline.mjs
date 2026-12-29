@@ -9,6 +9,8 @@
 // 不是标题文字；要还原成 Markdown 内部链接，需要先从 document.xml 建立
 // 书签名 → 标题文字的映射。
 
+import { paragraphNumPr, paragraphStyleId } from './docx-xml.mjs';
+
 /** 解析 styles.xml：样式继承（basedOn）、自身 outlineLvl、样式名/标题样式 id。 */
 export function parseOutlineStyles(stylesXml) {
   const styles = new Map();
@@ -78,12 +80,8 @@ export function styleNumberingId(styles, styleId) {
  * 否则沿样式链取。用于判断文档标题到底有没有 Word 自动编号。
  */
 export function paragraphNumberingId(styles, pXml) {
-  const pPr = (pXml.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
-  const numPr = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-  if (numPr) {
-    const numId = (numPr[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-    if (numId !== undefined) return numId;
-  }
+  const np = paragraphNumPr(pXml);
+  if (np && np.numId !== undefined) return np.numId;
   const st = paragraphStyleId(pXml);
   return st ? styleNumberingId(styles, st) : undefined;
 }
@@ -122,9 +120,7 @@ export function paragraphText(pXml) {
     .join('');
 }
 
-export function paragraphStyleId(pXml) {
-  return (pXml.match(/<w:pStyle w:val="([^"]+)"/) || [])[1] || null;
-}
+export { paragraphStyleId };
 
 /**
  * 段落的有效大纲级别（段落直写优先，其次样式继承）；不是标题返回 undefined。
@@ -147,14 +143,10 @@ export function paragraphOutlineLevel(styles, pXml) {
     base = effectiveOutline(styles, st);
   }
   if (base === undefined) return undefined;
-  const num = pPr.match(/<w:numPr>[\s\S]*?<\/w:numPr>/);
-  if (num) {
-    const numId = (num[0].match(/<w:numId w:val="(\d+)"/) || [])[1];
-    const ilvl = (num[0].match(/<w:ilvl w:val="(\d+)"/) || [])[1];
-    if (numId !== '0' && ilvl !== undefined) {
-      const deeper = Number(ilvl);
-      if (deeper > base && deeper <= 8) return deeper;
-    }
+  const num = paragraphNumPr(pXml);
+  if (num && num.numId !== '0' && num.ilvl !== undefined) {
+    const deeper = Number(num.ilvl);
+    if (deeper > base && deeper <= 8) return deeper;
   }
   return base;
 }

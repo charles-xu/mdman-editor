@@ -9,26 +9,23 @@
 //          --theme auto 或 --no-baseline = 交回 mermaid 自己定
 //          取值的选项两种写法都认：`--out-dir=x` 与 `--out-dir x`；见 lib/args.mjs）
 //
-// 耗时：**一个浏览器进程服务整篇文档**。本机 Chromium 冷启动 4.4s，旧实现每个块
-// 启动两次（量尺寸 + 截图），5 个块光启动就 44s；现在启动一次、每块两次导航，
-// 同一篇 5 图实测 43s → 数秒。--concurrency（默认 4）是**页数**不是浏览器数。
+// 耗时：**一个浏览器进程服务整篇文档**，启动一次、每块两次导航。
+// --concurrency（默认 4）是**页数**不是浏览器数。
 //
 // 出图尺寸：先在 --measure-viewport（默认 4000x3000）里量 SVG 原始尺寸，再按
 // 「原始尺寸 + 24」开画布、同尺寸截图 —— 量到多大就画多大。mermaid 的 SVG 是
-// width="100%" + max-width:<原始宽>，所以视口不够宽时图会被**等比缩小**；
-// 旧实现在默认视口 764x485 里量尺寸，导致原始宽 >744 的图被缩到六成多，
-// 且截图那一遍换了视口又重排一次，成品既不清晰也不自洽。
+// width="100%" + max-width:<原始宽>，所以视口必须足够宽，否则图会被等比缩小。
 //
-// 命名：默认按所在章节编号 assets/fig-<章>-<序>.png，alt 文本为「图<章>-<序> <图题>」。
+// 命名：默认按所在章节编号 assets/fig-<章>-<序>.png，alt 文本为图题（没有则为空）。
 // 图题取法：块前最近的整行加粗句 > 块前最近的标题文本 > 首行关键字。
 // 质量门：解 PNG 像素，空白图 / 内容贴边（可能被裁切）都会报错退出。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
+import { createChromium, findBrowser, installCleanup, rmTemp } from './lib/chromium.mjs';
 import { scanMermaidFences } from './lib/mermaid-fences.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -69,18 +66,7 @@ const MERMAID_INIT = (() => {
 const PREFIX = strOpt(opt, 'prefix', 'fig');
 
 // ---------- 浏览器与运行库
-const BROWSERS = [
-  process.env.MERMAID_BROWSER,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/usr/bin/chromium-browser',
-].filter(Boolean);
-const browser = BROWSERS.find((b) => fs.existsSync(b));
+const browser = findBrowser(['MERMAID_BROWSER']);
 if (!browser) { console.error('❌ 找不到 Chrome/Edge。设 MERMAID_BROWSER=<路径>（Linux 上也可装 chromium）'); process.exit(3); }
 // 运行库查找：包内 vendor > 环境变量 > 全局 skill 目录 > 已安装的 pi 包（仓库里的 tools/ 副本靠后两项兼容）
 function findVendor(dir, depth) {
@@ -119,8 +105,6 @@ if (!LIB) {
 const md = fs.readFileSync(SRC_ABS, 'utf8');
 const blocks = [];
 // 围栏识别只走 lib/mermaid-fences.mjs —— 与 md2docx.mjs 共用同一份扫描。
-// 两边各写一条正则时，列表项里缩进 4 格的 mermaid 块在**两边都**匹配不到：
-// 这里不渲染，那边不替换，源码原样进 Word（2026-12-14 实测复现）。
 for (const fence of scanMermaidFences(md)) {
   const before = md.slice(0, fence.start);
   const line = fence.line;
@@ -154,7 +138,7 @@ for (const b of blocks) {
   perChapter.set(b.chapter, n);
   b.seq = n;
   b.label = `图${b.chapter || 0}-${n}`;
-  b.alt = `${b.label} ${b.title}`.trim();
+  b.alt = b.title.trim();
   b.file = `${PREFIX}-${String(b.chapter || 0).padStart(2, '0')}-${n}.png`;
 }
 if (flagOn(opt, 'dry-run')) { console.log(JSON.stringify(blocks.map(({ code, ...r }) => r), null, 1)); process.exit(0); }
@@ -164,13 +148,7 @@ const esc = (s) => s.replace(/<[/]script/gi, '<' + BS + '/script');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-'));
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
-/**
- * Write the page for one block and return its path plus a token unique to it.
- *
- * The token is written into `#probe` ONLY with the result, never as the initial
- * `PENDING` - which is what lets `navigateTo` tell "this page has not finished"
- * apart from "this document is still the previous page". See `navigateTo`.
- */
+/** Write the page for one block; returns its path and a per-page probe token. */
 function pageFor(code) {
   const token = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   const f = path.join(tmp, `d-${Math.random().toString(36).slice(2)}.html`);
@@ -200,46 +178,15 @@ function pageFor(code) {
   return { file: f, token };
 }
 /**
- * Flags shared by every Chromium we ever start.
- *
- * `--virtual-time-budget` is deliberately absent. It was the old way of saying
- * "wait until the page settles", but it is a fixed 25s budget that a wedged page
- * turns into a hard hang (`--virtual-time-budget=0` never returns at all), and
- * under CDP we can wait on the actual signal instead: the page flips `#probe`
- * and `document.fonts.ready` when the SVG is laid out. `--disable-gpu` and
- * `--headless=new` still matter: they are what make the rasteriser deterministic
- * across runs (measured: three runs of one block, 0 differing bytes).
- */
-const CHROME_ARGS = [
-  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-  '--hide-scrollbars', '--disable-extensions', '--allow-file-access-from-files',
-];
-
-/**
  * The viewport used to MEASURE a diagram, deliberately much larger than any real
- * diagram.
- *
- * This is the fix for "导出的图比原文小一圈". mermaid emits `width="100%"` plus
- * `style="max-width:<intrinsic>px"`, so the drawn width is
- * `min(container, intrinsic)` with `container = viewport - 20`. Measuring in a
- * small viewport therefore CLAMPS wide diagrams - measured on a real 5-figure document:
- * an intrinsic 1139.5px diagram was drawn at 724px, i.e. 63.5% - and because the
- * canvas is sized from that measurement, the shrinkage was baked into the
- * delivered PNG. A 4000px viewport puts the container above any diagram this
- * pipeline is likely to meet, so `min()` always resolves to the intrinsic size.
- *
- * The layout itself does not depend on this number (mermaid picks the layout
- * from the intrinsic viewBox, which measured identical at 764 and 2400), so
- * this only stops the *temporary* clamping - it does not perturb the diagram.
+ * diagram: mermaid emits `width="100%"` + `max-width:<intrinsic>`, so the drawn
+ * width is `min(container, intrinsic)` with `container = viewport - 20`. A wide
+ * viewport makes `min()` resolve to the intrinsic size instead of clamping the
+ * diagram; the layout itself comes from the intrinsic viewBox.
  */
 const MEASURE_VP = { width: 4000, height: 3000 };
 
-/**
- * How many pages are in flight at once inside the one browser.
- *
- * Pages are cheap (the browser is already warm); the old cap of 4 existed
- * because 4 *browsers* was the most this machine could start without thrashing.
- */
+/** Number of pages in flight inside the one browser. */
 const CONCURRENCY = Math.max(1, Math.min(8, Number(strOpt(opt, 'concurrency', 4)) || 4));
 
 /** `--measure-viewport=WxH` overrides the clamped default; see `MEASURE_VP`. */
@@ -248,126 +195,8 @@ const VIEWPORT_OVERRIDE = (() => {
   return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
 })();
 
-/** Launch the single long-lived headless Chromium, returning its CDP port. */
-function launchChromium() {
-  const prof = fs.mkdtempSync(path.join(tmp, 'prof-'));
-  // `--remote-debugging-port=0` lets Chrome pick a free port and publish it in
-  // DevToolsActivePort; hard-coding a port collides with whatever else is running.
-  const child = spawn(browser, [...CHROME_ARGS, '--user-data-dir=' + prof, '--remote-debugging-port=0', 'about:blank'], { windowsHide: true });
-  child.stderr.on('data', () => {});   // Chrome is chatty on stderr and we do not surface it
-  const portFile = path.join(prof, 'DevToolsActivePort');
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const deadline = Date.now() + 60000;
-    const timer = setInterval(() => {
-      if (settled) return;
-      if (fs.existsSync(portFile)) {
-        const port = Number(fs.readFileSync(portFile, 'utf8').split(NL)[0].trim());
-        if (port) { settled = true; clearInterval(timer); resolve({ child, port }); return; }
-      }
-      if (Date.now() > deadline) {
-        settled = true; clearInterval(timer);
-        try { child.kill(); } catch { /* already gone */ }
-        reject(new Error('Chromium 启动超时（DevToolsActivePort 未出现）'));
-      }
-    }, 25);
-    child.on('error', (e) => { if (!settled) { settled = true; clearInterval(timer); reject(e); } });
-    child.on('close', () => { if (!settled) { settled = true; clearInterval(timer); reject(new Error('Chromium 提前退出')); } });
-  });
-}
-
-/**
- * Minimal CDP client over Node's global WebSocket.
- *
- * Hand-rolled on purpose: the extension ships a self-contained pipeline and
- * adding puppeteer-core would mean vendoring ~10MB of it. Node 22+ has WebSocket
- * built in, and the VS Code extension host (Electron 43 / Node 24) qualifies.
- */
-function connectCdp(wsUrl) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(wsUrl);
-    const pending = new Map();
-    let nextId = 0;
-    ws.onmessage = (ev) => {
-      const msg = JSON.parse(ev.data);
-      const slot = msg.id && pending.get(msg.id);
-      if (!slot) return;
-      pending.delete(msg.id);
-      msg.error ? slot.reject(new Error(msg.error.message || JSON.stringify(msg.error))) : slot.resolve(msg.result);
-    };
-    ws.onerror = () => reject(new Error(`无法连接 Chromium 调试端口：${wsUrl}`));
-    ws.onopen = () => resolve({
-      send(method, params, sessionId) {
-        const id = ++nextId;
-        return new Promise((res, rej) => {
-          pending.set(id, { resolve: res, reject: rej });
-          ws.send(JSON.stringify({ id, method, params, sessionId }));
-        });
-      },
-      close() { try { ws.close(); } catch { /* already closed */ } },
-    });
-  });
-}
-
-let chromium = null;   // { child, cdp, sessionId }
-/**
- * Close the browser and wait for the process to actually be gone.
- *
- * Waiting matters: the `--user-data-dir` lives under our temp dir, and on
- * Windows a killed-but-not-yet-reaped Chrome still holds a lock on it, so the
- * subsequent `rmSync(tmp)` fails with EPERM. Called on the normal path AND on
- * failure/abort - a leaked headless Chrome outliving the export is worse than a
- * slow one.
- */
-async function closeChromium() {
-  const c = chromium;
-  chromium = null;
-  if (!c) return;
-  try { c.cdp.close(); } catch { /* already closed */ }
-  if (c.child.exitCode !== null || c.child.signalCode !== null) return;
-  await new Promise((resolve) => {
-    const done = () => { clearTimeout(timer); resolve(); };
-    const timer = setTimeout(done, 10000);   // never hang the export on a stuck kill
-    c.child.once('close', done);
-    try { c.child.kill(); } catch { done(); }
-  });
-}
-/** `rmSync` that tolerates the transient EPERM/EBUSY Windows hands out here. */
-function rmTemp(dir) {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { /* retry */ }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  }
-}
-for (const sig of ['exit', 'SIGINT', 'SIGTERM']) {
-  process.on(sig, () => { closeChromium(); if (sig !== 'exit') process.exit(sig === 'SIGINT' ? 130 : 143); });
-}
-process.on('uncaughtException', (e) => {
-  console.error(String((e && e.stack) || e));
-  closeChromium().finally(() => process.exit(1));
-});
-process.on('unhandledRejection', (e) => {
-  console.error(String((e && e.stack) || e));
-  closeChromium().finally(() => process.exit(1));
-});
-
-/**
- * Bring up the browser and one attached page target. Both passes of every block
- * reuse that single target: measuring and screenshotting are two `Page.navigate`
- * calls, not two processes.
- */
-async function ensureChromium() {
-  if (chromium) return chromium;
-  const { child, port } = await launchChromium();
-  const info = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const cdp = await connectCdp(info.webSocketDebuggerUrl);
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  await cdp.send('Page.enable', {}, sessionId);
-  await cdp.send('Runtime.enable', {}, sessionId);
-  chromium = { child, cdp, sessionId, targetId };
-  return chromium;
-}
+const chromium = createChromium({ browser, tmpDir: tmp });
+installCleanup(() => chromium.close());
 
 
 // ---------- PNG 像素级质检（无图像库：自己解 IDAT）
@@ -428,35 +257,8 @@ function pngBox(file) {
 }
 
 /**
- * One page render: navigate, wait for THIS page's probe, read it.
- *
- * ── Why the token ────────────────────────────────────────────────────────
- *
- * `Page.navigate` returns as soon as the navigation STARTS. The `evaluate`
- * right after it can therefore land in a document that is not this page yet -
- * either the previous one (whose `#probe` still holds that page's result) or a
- * not-yet-parsed one (where `#probe` does not exist at all, so the expression
- * throws). Both were observed in the wild, 1 run in ~10, as
- * 「没能量到 SVG 尺寸（mermaid 语法或渲染失败）」 - a FALSE abort that stops the
- * whole export for a diagram that renders perfectly.
- *
- * The throw is the nastier of the two because of how it fails: CDP reports a
- * thrown exception as `exceptionDetails`, NOT as a protocol error, so the
- * promise still resolves and `r.result.value` is simply `undefined`. The old
- * `r.result.value || ''` turned that into `''`, which is not `'PENDING'`, so the
- * poll returned an empty string on iteration 0 and the caller reported a
- * rendering failure it had never actually waited for.
- *
- * So the wait is keyed on a per-page token: the probe only counts once it
- * carries the token of the page we just asked for. A stale document (old token)
- * and a missing one (throws) both keep the loop spinning instead of being
- * mistaken for an answer.
- *
- * Measured on a 23-diagram document (one run = one whole document): before, 3
- * of 19 runs aborted with 「没能量到 SVG 尺寸」 for a diagram that renders fine
- * (instrumented runs showed the empty read landing on iteration 0); after, 0 of
- * 10. The delivered PNGs are byte-identical to the ones the old code produced on
- * its good runs (23/23 sha256 equal) - this changes the WAIT, not the pixels.
+ * One page render: navigate, wait for THIS page's probe (keyed by a per-page
+ * token so a stale document cannot be mistaken for an answer), read it.
  */
 async function navigateTo(target, htmlPath, viewport, token) {
   const S = (method, params) => chromium.cdp.send(method, params, target);
@@ -472,14 +274,7 @@ async function navigateTo(target, htmlPath, viewport, token) {
   return 'ERR:等待页面渲染超时';
 }
 
-/**
- * Wait until fonts are settled before rasterising.
- *
- * Not cosmetic: mermaid measures text to place every node, so a screenshot
- * taken before the webfonts resolve lays the diagram out with fallback metrics
- * and the result differs from a later one. The old `--virtual-time-budget`
- * happened to cover this; under CDP we have to ask for it.
- */
+/** Wait for fonts before rasterising so text layout is deterministic. */
 async function waitForFonts(target) {
   const S = (method, params) => chromium.cdp.send(method, params, target);
   for (let i = 0; i < 400; i++) {
@@ -492,18 +287,7 @@ async function waitForFonts(target) {
   }
 }
 
-/**
- * Render one block: measure at a large viewport, then screenshot at exactly the
- * canvas that measurement implies. Two navigations, one browser process.
- *
- * Both passes render the SAME diagram at the SAME width (`min(container,
- * intrinsic)` resolves to `intrinsic` in both, because `W - 20 >= intrinsic`),
- * which is what the old implementation did not do: it measured in a narrow
- * default viewport and then rasterised in a different one, so the delivered PNG
- * was a re-laid-out, shrunk version of the diagram it had just measured
- * (measured: measured 724x770, drawn 692x720). Reading `W`/`H` from the measure
- * pass and using them verbatim is what makes the result reproducible.
- */
+/** Render one block: measure at a large viewport, then screenshot at that canvas size. */
 async function renderBlock(b, target) {
   const rec = { line: b.line, label: b.label, alt: b.alt, file: null, canvas: null, content: null, error: null };
   const measure = pageFor(b.code);
@@ -544,26 +328,12 @@ async function renderBlock(b, target) {
   return rec;
 }
 
-/**
- * Bounded worker pool over the ONE browser: each worker owns its own page, so
- * blocks render concurrently without the pages sharing a layout context (which
- * is what breaks if you put every diagram in a single document - mermaid's
- * `width="100%"` makes them fight over the container).
- *
- * Results are written by INDEX so the report order still matches document order
- * regardless of which block finishes first - the caller zips `images` with fence
- * order by position, so a shuffled array would attach the wrong PNG to the wrong
- * fence.
- */
+/** Bounded worker pool over one browser; each worker owns a page; results by index. */
 const results = new Array(blocks.length);
 if (blocks.length) {
-  await ensureChromium();
+  await chromium.ensure();
   const workers = Math.min(CONCURRENCY, blocks.length);
-  const targets = await Promise.all(Array.from({ length: workers }, async () => {
-    const { targetId } = await chromium.cdp.send('Target.createTarget', { url: 'about:blank' });
-    const { sessionId } = await chromium.cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    return sessionId;
-  }));
+  const targets = await Promise.all(Array.from({ length: workers }, () => chromium.newPage()));
   let next = 0;
   await Promise.all(targets.map(async (target) => {
     for (;;) {
@@ -573,7 +343,7 @@ if (blocks.length) {
     }
   }));
 }
-await closeChromium();
+await chromium.close();
 rmTemp(tmp);
 
 // 包内 vendor 旁边有构建时生成的 VERSION（第一行 `mermaid x.y.z`）；外部指定的库没有就只报文件名。

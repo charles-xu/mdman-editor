@@ -1,19 +1,6 @@
-/**
- * In-editor right-click menu.
- *
- * Why this file exists: VS Code only fires `editor/context` for text editors.
- * A custom editor is a webview, so the host contributes nothing there and the
- * browser's own menu is useless inside a rich editor. The only way to get a
- * real right-click menu is to draw one.
- *
- * Two constraints drive the implementation:
- *
- * 1. The menu is appended to `document.body`, NEVER inside the editor DOM.
- *    ProseMirror observes its own view tree and a foreign child node there
- *    means spurious mutations, lost selections, or a destroyed view.
- * 2. It is a plain `<div role="menu">` with hand-rolled keyboard handling,
- *    because a `<menu>`/`<select>` would fight the editor for keystrokes.
- */
+/** In-editor right-click menu (appended to body, keyboard navigable, submenu support). */
+
+import { el } from './dom';
 
 export interface ContextMenuItem {
   id: string;
@@ -25,6 +12,8 @@ export interface ContextMenuItem {
   disabled?: boolean;
   /** Danger items get the error foreground (delete, discard). */
   danger?: boolean;
+  /** Nested items; the row opens a submenu instead of running a command. */
+  children?: ContextMenuItem[];
   run?: () => void;
 }
 
@@ -48,6 +37,11 @@ function dismiss(): void {
   active = null;
 }
 
+interface MenuEntry {
+  row: HTMLElement;
+  item: ContextMenuItem;
+}
+
 /**
  * Show `items` at viewport coordinates (x, y).
  *
@@ -62,113 +56,250 @@ export function showContextMenu(
 ): ContextMenuHandle {
   dismiss();
 
-  const menu = document.createElement('div');
-  menu.className = 'mle-ctx';
-  menu.setAttribute('role', 'menu');
-  menu.setAttribute('tabindex', '-1');
+  const root = el('div', 'mle-ctx');
+  root.setAttribute('role', 'menu');
+  root.setAttribute('tabindex', '-1');
 
-  const rows: HTMLElement[] = [];
-  for (const item of items) {
-    if (item.separator) {
-      const rule = document.createElement('div');
-      rule.className = 'mle-ctx-sep';
-      rule.setAttribute('role', 'separator');
-      menu.append(rule);
-      continue;
-    }
-    const row = document.createElement('div');
-    row.className = 'mle-ctx-item';
+  const itemOf = new WeakMap<HTMLElement, ContextMenuItem>();
+  const rootEntries: MenuEntry[] = [];
+  let rootIndex = 0;
+
+  let sub: { parentRow: HTMLElement; panel: HTMLDivElement; entries: MenuEntry[]; index: number } | null = null;
+  let level: 'root' | 'sub' = 'root';
+
+  const buildRow = (item: ContextMenuItem): HTMLElement => {
+    const row = el('div', 'mle-ctx-item');
     if (item.danger) row.classList.add('is-danger');
     if (item.disabled) row.classList.add('is-disabled');
+    const hasChildren = Boolean(item.children && item.children.length > 0);
+    if (hasChildren) row.classList.add('has-submenu');
     row.setAttribute('role', 'menuitem');
     row.setAttribute('data-id', item.id);
-
-    const label = document.createElement('span');
-    label.className = 'mle-ctx-label';
-    label.textContent = item.label;
-    row.append(label);
-
-    if (item.hint) {
-      const hint = document.createElement('span');
-      hint.className = 'mle-ctx-hint';
-      hint.textContent = item.hint;
-      row.append(hint);
+    if (hasChildren) {
+      row.setAttribute('aria-haspopup', 'true');
+      row.setAttribute('aria-expanded', 'false');
     }
-    menu.append(row);
-    rows.push(row);
-  }
-  if (rows.length === 0) return { close: dismiss, isOpen: () => false };
 
-  document.body.append(menu);
+    row.append(el('span', 'mle-ctx-label', item.label));
+
+    if (hasChildren) {
+      const arrow = el('span', 'mle-ctx-arrow', '▸');
+      arrow.setAttribute('aria-hidden', 'true');
+      row.append(arrow);
+    } else if (item.hint) {
+      row.append(el('span', 'mle-ctx-hint', item.hint));
+    }
+    itemOf.set(row, item);
+    return row;
+  };
+
+  const fill = (container: HTMLElement, entries: MenuEntry[], list: ContextMenuItem[]): void => {
+    for (const item of list) {
+      if (item.separator) {
+        const rule = el('div', 'mle-ctx-sep');
+        rule.setAttribute('role', 'separator');
+        container.append(rule);
+        continue;
+      }
+      const row = buildRow(item);
+      container.append(row);
+      entries.push({ row, item });
+    }
+  };
+
+  fill(root, rootEntries, items);
+  if (rootEntries.length === 0) return { close: dismiss, isOpen: () => false };
+
+  document.body.append(root);
 
   // Measure-then-clamp: an unclamped menu at the bottom edge hides its own items.
-  const rect = menu.getBoundingClientRect();
+  const rect = root.getBoundingClientRect();
   const pad = 6;
   const left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad));
   const top = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad));
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  root.style.left = `${left}px`;
+  root.style.top = `${top}px`;
 
-  let index = rows.findIndex(row => !row.classList.contains('is-disabled'));
-  if (index < 0) index = 0;
+  const firstEnabled = (entries: MenuEntry[]): number => {
+    const at = entries.findIndex(entry => !entry.row.classList.contains('is-disabled'));
+    return at < 0 ? 0 : at;
+  };
+  rootIndex = firstEnabled(rootEntries);
+
   const paint = (): void => {
-    rows.forEach((row, i) => row.classList.toggle('is-active', i === index));
+    rootEntries.forEach((entry, i) => {
+      entry.row.classList.toggle('is-active', level === 'root' && i === rootIndex);
+    });
+    if (sub) {
+      const open = sub;
+      open.entries.forEach((entry, i) => {
+        entry.row.classList.toggle('is-active', level === 'sub' && i === open.index);
+      });
+    }
+    const activeRow = level === 'sub' && sub
+      ? sub.entries[sub.index]?.row
+      : rootEntries[rootIndex]?.row;
     // jsdom has no scrollIntoView; the menu must still be testable there.
-    rows[index]?.scrollIntoView?.({ block: 'nearest' });
-  };
-  paint();
-  menu.focus({ preventScroll: true });
-
-  const invoke = (row: HTMLElement | undefined): void => {
-    if (!row || row.classList.contains('is-disabled')) return;
-    const item = items.find(candidate => candidate.id === row.getAttribute('data-id'));
-    close();
-    item?.run?.();
+    activeRow?.scrollIntoView?.({ block: 'nearest' });
   };
 
-  const onMouseMove = (event: MouseEvent): void => {
-    const row = (event.target as HTMLElement | null)?.closest?.('.mle-ctx-item') as HTMLElement | null;
-    if (!row) return;
-    const at = rows.indexOf(row);
-    if (at >= 0) {
-      index = at;
-      paint();
+  const closeSubmenu = (): void => {
+    if (!sub) return;
+    sub.panel.remove();
+    sub.parentRow.classList.remove('has-open-submenu');
+    sub.parentRow.setAttribute('aria-expanded', 'false');
+    sub = null;
+    if (level === 'sub') level = 'root';
+  };
+
+  const clampSubmenu = (parent: HTMLElement, panel: HTMLDivElement): void => {
+    const panelRect = panel.getBoundingClientRect();
+    if (panelRect.width === 0 && panelRect.height === 0) return;
+    const parentRect = parent.getBoundingClientRect();
+    if (parentRect.right + panelRect.width > window.innerWidth - pad) panel.classList.add('is-left');
+    if (parentRect.top + panelRect.height > window.innerHeight - pad) {
+      const shift = window.innerHeight - pad - (parentRect.top + panelRect.height);
+      panel.style.top = `${Math.min(-5, shift)}px`;
     }
   };
-  const onClick = (event: MouseEvent): void => {
-    const row = (event.target as HTMLElement | null)?.closest?.('.mle-ctx-item') as HTMLElement | null;
-    invoke(row ?? undefined);
+
+  const entryForRow = (row: HTMLElement): MenuEntry | null => {
+    const inSub = row.closest('.mle-ctx-sub') !== null;
+    const pool = inSub ? sub?.entries ?? [] : rootEntries;
+    return pool.find(entry => entry.row === row) ?? null;
   };
+
+  const openSubmenu = (entry: MenuEntry, focusSubmenu: boolean): void => {
+    if (!entry.item.children || entry.item.children.length === 0) return;
+    if (sub && sub.parentRow === entry.row) {
+      if (focusSubmenu) level = 'sub';
+      paint();
+      return;
+    }
+    closeSubmenu();
+    const panel = document.createElement('div');
+    panel.className = 'mle-ctx mle-ctx-sub is-open';
+    panel.setAttribute('role', 'menu');
+    const entries: MenuEntry[] = [];
+    fill(panel, entries, entry.item.children);
+    entry.row.append(panel);
+    entry.row.classList.add('has-open-submenu');
+    entry.row.setAttribute('aria-expanded', 'true');
+    sub = { parentRow: entry.row, panel, entries, index: firstEnabled(entries) };
+    clampSubmenu(entry.row, panel);
+    if (focusSubmenu) level = 'sub';
+    paint();
+  };
+
+  const step = (entries: MenuEntry[], current: number, delta: number): number => {
+    let next = current;
+    for (let guard = 0; guard < entries.length; guard += 1) {
+      next = (next + delta + entries.length) % entries.length;
+      if (!entries[next].row.classList.contains('is-disabled')) return next;
+    }
+    return current;
+  };
+
+  const entriesAt = (): MenuEntry[] => (level === 'sub' && sub ? sub.entries : rootEntries);
+  const indexAt = (): number => (level === 'sub' && sub ? sub.index : rootIndex);
+  const setIndexAt = (next: number): void => {
+    if (level === 'sub' && sub) sub.index = next;
+    else rootIndex = next;
+  };
+
+  const runEntry = (entry: MenuEntry): void => {
+    if (entry.row.classList.contains('is-disabled')) return;
+    if (entry.item.children && entry.item.children.length > 0) return;
+    close();
+    entry.item.run?.();
+  };
+
+  const onMouseOver = (event: MouseEvent): void => {
+    const target = event.target as HTMLElement | null;
+    const row = target?.closest?.('.mle-ctx-item') as HTMLElement | null;
+    if (!row || !root.contains(row)) return;
+    const entry = entryForRow(row);
+    if (!entry || entry.row.classList.contains('is-disabled')) return;
+    if (row.closest('.mle-ctx-sub')) {
+      if (!sub) return;
+      level = 'sub';
+      sub.index = sub.entries.indexOf(entry);
+      paint();
+      return;
+    }
+    level = 'root';
+    rootIndex = rootEntries.indexOf(entry);
+    paint();
+    if (entry.item.children && entry.item.children.length > 0) openSubmenu(entry, false);
+    else closeSubmenu();
+  };
+
+  const onClick = (event: MouseEvent): void => {
+    const target = event.target as HTMLElement | null;
+    const row = target?.closest?.('.mle-ctx-item') as HTMLElement | null;
+    if (!row || !root.contains(row)) return;
+    const entry = entryForRow(row);
+    if (!entry) return;
+    if (entry.item.children && entry.item.children.length > 0) {
+      openSubmenu(entry, false);
+      return;
+    }
+    runEntry(entry);
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
+    const entries = entriesAt();
+    if (entries.length === 0) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      close();
+      if (level === 'sub' && sub) {
+        closeSubmenu();
+        level = 'root';
+        paint();
+      } else {
+        close();
+      }
       return;
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      for (let guard = 0; guard < rows.length; guard += 1) {
-        index = (index + step + rows.length) % rows.length;
-        if (!rows[index].classList.contains('is-disabled')) break;
-      }
+      setIndexAt(step(entries, indexAt(), event.key === 'ArrowDown' ? 1 : -1));
       paint();
+      return;
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (level !== 'root') return;
+      const entry = rootEntries[rootIndex];
+      if (entry?.item.children?.length) openSubmenu(entry, true);
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (level === 'sub') {
+        closeSubmenu();
+        level = 'root';
+        paint();
+      }
       return;
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      invoke(rows[index]);
+      const entry = entries[indexAt()];
+      if (!entry) return;
+      if (entry.item.children && entry.item.children.length > 0) openSubmenu(entry, true);
+      else runEntry(entry);
     }
   };
 
   // Capture phase + outside test: a click that opens the menu must not close it
   // again on the same gesture, and clicking the document must.
   const onDocMouseDown = (event: MouseEvent): void => {
-    if (!menu.contains(event.target as Node)) close();
+    if (!root.contains(event.target as Node)) close();
   };
   const onDocContextMenu = (event: MouseEvent): void => {
-    if (!menu.contains(event.target as Node)) close();
+    if (!root.contains(event.target as Node)) close();
   };
   const onScrollOrResize = (): void => close();
   const onBlur = (): void => close();
@@ -176,10 +307,12 @@ export function showContextMenu(
     if (event.key === 'Escape') close();
   };
 
-  menu.addEventListener('mousemove', onMouseMove);
-  menu.addEventListener('click', onClick);
-  menu.addEventListener('keydown', onKeyDown);
-  menu.addEventListener('keyup', onKeyUp);
+  root.addEventListener('mouseover', onMouseOver);
+  root.addEventListener('click', onClick);
+  root.addEventListener('keydown', onKeyDown);
+  root.addEventListener('keyup', onKeyUp);
+  root.focus({ preventScroll: true });
+  paint();
 
   function close(): void {
     document.removeEventListener('mousedown', onDocMouseDown, true);
@@ -204,22 +337,12 @@ export function showContextMenu(
     window.removeEventListener('resize', onScrollOrResize);
     window.removeEventListener('blur', onBlur);
   };
-  active = menu;
+  active = root;
 
-  return { close, isOpen: () => menu.isConnected };
+  return { close, isOpen: () => root.isConnected };
 }
 
-/**
- * Bind right-click on `host` to a menu built fresh for every gesture, so item
- * availability can depend on the current selection.
- *
- * `preventDefault()` suppresses the browser menu. Nothing here touches the
- * ProseMirror view, so the selection and caret survive opening the menu.
- *
- * `onClosed` fires whenever a menu goes away - including when an item was run.
- * It runs BEFORE the item's own action, so an item that opens a prompt can still
- * take focus afterwards and win.
- */
+/** Bind right-click on `host` to a menu built fresh for every gesture. */
 export function attachContextMenu(
   host: HTMLElement,
   build: ((x: number, y: number) => ContextMenuItem[]) | ContextMenuItem[],

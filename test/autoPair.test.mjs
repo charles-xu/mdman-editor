@@ -6,11 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { dom, createEditor } from './fixtures/editor.mjs';
 
 function open(enabled = true) {
   const el = document.createElement('div');

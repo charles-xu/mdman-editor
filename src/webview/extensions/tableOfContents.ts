@@ -1,29 +1,14 @@
-/**
- * `[toc]` — auto-updating table of contents.
- *
- * Two designs were tried; only this one survives contact with other tools.
- *
- * Keeping `[toc]` as a plain paragraph is byte-honest in one direction only:
- * TipTap's serializer escapes it to `\[toc\]` because `[toc]` looks like a
- * shortcut reference link. `\[toc\]` renders identically in HTML - so the
- * equivalence guard happily writes it - but Pandoc, VS Code and other Markdown
- * tools all look for the literal `[toc]`, so the marker silently stops working.
- * Measured: `# 手册\n\n[toc]` came back as `# 手册\n\n\[toc\]`.
- *
- * So `[toc]` is its own block node whose serializer emits the marker verbatim.
- * The generated list is a NodeView child, rebuilt from the live document on
- * every update, which means:
- *   - the file always contains exactly `[toc]`, nothing stale;
- *   - deleting the marker deletes the TOC, with nothing to reconcile;
- *   - the list can never disagree with the headings.
- */
+/** `[toc]` — auto-updating table of contents node. */
 import { Node, mergeAttributes } from '@tiptap/core';
 import { Plugin, PluginKey, Selection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import { scrollBlockToCenter } from '../scrollBlockToCenter';
+import { flashTarget } from '../revealFeedback';
+import { setJumpFlash } from './searchHighlight';
 import type { NodeViewRendererProps } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { slugify } from '../../shared/headingNumbers';
+import { button, el } from '../dom';
 
 export interface HeadingEntry {
   level: number;
@@ -48,20 +33,15 @@ function buildList(
   entries: HeadingEntry[],
   onClick: (pos: number) => void
 ): HTMLElement {
-  const list = document.createElement('ul');
+  const list = el('ul');
   if (entries.length === 0) {
-    const empty = document.createElement('li');
-    empty.className = 'mle-toc-empty';
-    empty.textContent = '（还没有标题）';
-    list.appendChild(empty);
+    list.appendChild(el('li', 'mle-toc-empty', '（还没有标题）'));
     return list;
   }
   for (const entry of entries) {
-    const item = document.createElement('li');
-    item.className = `mle-toc-l${Math.min(6, Math.max(1, entry.level))}`;
-    const link = document.createElement('a');
+    const item = el('li', `mle-toc-l${Math.min(6, Math.max(1, entry.level))}`);
+    const link = el('a', null, entry.text);
     link.href = '#';
-    link.textContent = entry.text;
     link.addEventListener('mousedown', event => event.preventDefault());
     link.addEventListener('click', event => {
       event.preventDefault();
@@ -182,20 +162,9 @@ export const Toc = Node.create({
 
   addNodeView() {
     return (props: NodeViewRendererProps) => {
-      const dom = document.createElement('div');
-      dom.className = 'mle-toc';
-
-      const head = document.createElement('div');
-      head.className = 'mle-toc-head';
-
-      const title = document.createElement('span');
-      title.className = 'mle-toc-title';
-      title.textContent = '目录';
-
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'mle-toc-delete';
-      remove.textContent = '删除';
+      const dom = el('div', 'mle-toc');
+      const head = el('div', 'mle-toc-head');
+      const remove = button('mle-toc-delete', '删除');
       remove.title = '删除目录';
       remove.setAttribute('aria-label', '删除目录');
       remove.addEventListener('mousedown', event => event.preventDefault());
@@ -210,10 +179,9 @@ export const Toc = Node.create({
         props.editor.view.dispatch(state.tr.delete(pos, pos + node.nodeSize));
         props.editor.commands.focus();
       });
-      head.append(title, remove);
+      head.append(el('span', 'mle-toc-title', '目录'), remove);
 
-      const list = document.createElement('div');
-      list.className = 'mle-toc-list';
+      const list = el('div', 'mle-toc-list');
 
       dom.append(head, list);
 
@@ -223,8 +191,11 @@ export const Toc = Node.create({
           // 与大纲同一个口径：标题滚到视口正中。`focus()` 的自动
           // `scrollIntoView()` 必须关掉，否则它下一帧执行的边缘对齐会覆盖居中。
           props.editor.chain().focus(null, { scrollIntoView: false }).setTextSelection(pos + 1).run();
+          setJumpFlash(props.editor.view, []);
           const host = props.editor.view.dom.closest('.mle-host') as HTMLElement | null;
-          scrollBlockToCenter(host, props.editor.view.nodeDOM(pos) as HTMLElement | null);
+          const dom = props.editor.view.nodeDOM(pos) as HTMLElement | null;
+          scrollBlockToCenter(host, dom);
+          flashTarget(dom);
         }));
       };
 

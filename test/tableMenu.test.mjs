@@ -12,12 +12,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { openTestEditor } from './fixtures/editor.mjs';
 import { TextSelection } from '@tiptap/pm/state';
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
 const { TABLE_ACTIONS, tableMenuItems, selectTableCellAt, setColumnAlign } = await import(
   '../dist/test/tableControls.js'
 );
@@ -25,16 +22,7 @@ const { TABLE_ACTIONS, tableMenuItems, selectTableCellAt, setColumnAlign } = awa
 const TABLE = '| 甲 | 乙 |\n| --- | --- |\n| 第一行 A | 第一行 B |\n| 第二行 A | 第二行 B |\n';
 const THREE_COL = '| h1 | h2 | h3 |\n| --- | --- | --- |\n| a1 | b1 | c1 |\n| a2 | b2 | c2 |\n';
 
-function openTable(markdown = TABLE) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const openTable = (markdown = TABLE) => openTestEditor(markdown);
 
 /** 某段文字在文档里的起始位置；找不到返回 -1。 */
 function textPos(editor, text) {

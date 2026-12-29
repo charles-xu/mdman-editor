@@ -1,17 +1,4 @@
-/**
- * KaTeX that is not in the entry bundle.
- *
- * `@tiptap/extension-mathematics` imports katex at module scope and renders
- * synchronously inside its NodeView. KaTeX is ~485 KB of the entry bundle and
- * most documents have no math at all, so it should not be paid for on boot -
- * the same reason Mermaid and the spelling dictionary are lazy.
- *
- * This module does NOT render by itself. It owns one thing: getting the real
- * module in, and telling whoever is painting a formula when it is ready. The
- * math NodeView registers `listenForKatexReady` and re-renders then, so there
- * is exactly ONE repaint per formula when the chunk lands (an earlier version
- * rendered both here and in the NodeView, which raced on the same DOM).
- */
+/** KaTeX loaded on first formula instead of living in the entry bundle. */
 import type { KatexOptions } from 'katex';
 
 /** Only `render` is used; keeping the type minimal stops drift from the real API. */

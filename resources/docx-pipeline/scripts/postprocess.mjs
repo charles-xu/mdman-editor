@@ -12,10 +12,8 @@ import path from 'node:path';
 import { readZip } from './lib/zip.mjs';
 import { parseOutlineStyles, extractBookmarkHeadingMap } from './lib/docx-outline.mjs';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
+import { BS, NL, R, countTables, slug } from './lib/markdown-utils.mjs';
 
-const BS = String.fromCharCode(92);
-const NL = String.fromCharCode(10);
-const R = (s, f = '') => new RegExp(s, f);
 const BOX = '[\\u2500-\\u257F\\u2580-\\u259F]';
 const treeKey = (s) => s.replace(R('[' + BS + 's' + BS + BS + ']', 'g'), ''); // 去空白与转义反斜杠
 
@@ -39,13 +37,6 @@ const ASSET_LINK = path
 const notes = [];
 
 // ---------------------------------------------------------- 工具
-function slug(text) {
-  return text
-    .toLowerCase()
-    .replace(R('[^\\p{L}\\p{N}\\p{M}\\s_-]', 'gu'), '')
-    .trim()
-    .replace(R('\\s', 'g'), '-');
-}
 const plain = (s) => s.replace(R('<[^>]*>', 'g'), '').split('**').join('').split(BS).join('').replace(R('\\s+', 'g'), ' ').trim();
 
 // ---------------------------------------------------------- 0. 分页哨兵 -> Markdown 分割线
@@ -260,11 +251,7 @@ function cellToText(html) {
   return lines.join(NL);
 }
 
-/**
- * 单元格里的嵌套表格：GFM 表格不支持嵌套，把内层表格摊成 `字段：值；…` 文本行，
- * 行与行之间用 `<br>`（编辑器与导出都支持单元格内换行）。
- * 从最内层开始剥离，避免嵌套破坏外层表格的配对。
- */
+/** 单元格里的嵌套表格摊成「字段：值；…」文本行（GFM 不支持嵌套表格）。 */
 function flattenNestedTables(html) {
   let out = html;
   const tagRe = /<table\b[^>]*>|<\/table\s*>/gi;
@@ -500,7 +487,7 @@ function dropEmptyPipeColumns(text) {
   return out.join(NL);
 }
 
-// ---------------------------------------------------------- 4. 图片：重命名 + 图题
+// ---------------------------------------------------------- 4. 图片：重命名（保留已有图题）
 // 图片目标可能是 `assets/…` 里的裸路径、`<带 空格/括号 的路径>`（CommonMark 尖括号形式）
 // 或按段百分号编码的路径（粘贴图片 / 上一轮导入写出的）。取文件名/扩展名之前先解码：
 // 否则 `fig-04-1.png)` 之外的 `%20` 之类的编码会留在 `base` 里，查不到 plan、
@@ -514,37 +501,21 @@ function imageTargetBase(src) {
 function imagePlan(text) {
   const lines = text.split(NL);
   const plan = new Map();
-  let chapter = 0, idx = 0, seen = 0, heading = '';
+  let chapter = 0, idx = 0, seen = 0;
   lines.forEach((l, i) => {
     const h = l.match(R('^#{1,6} (\\d+)(?:\\.\\d+)* (.+)$'));
     if (h) {
       const c = Number(h[1]);
       if (c !== chapter) { chapter = c; idx = 0; } // 只在换章时重置序号
-      // 标题本身可能带图（`## 标题：![](路径)`）——当图题用前必须把图片语法剥掉，
-      // 否则 alt 里又嵌了一层 `![](…)`，输出变成 `![图0-1 标题：![](…)](…)`。
-      heading = h[2].split('**').join('').replace(R('!\\[[^\\]]*\\]\\([^)]*\\)', 'g'), '').trim();
     }
     // 一行可能有 0 张或多张图（正文内联图片很常见）
     for (const m of l.matchAll(R('!\\[[^\\]]*\\]\\(([^)]+)\\)', 'g'))) {
       seen++;
       idx++;
       const existing = ((m[0].match(R('^!\\[([^\\]]*)\\]')) || [])[1] || '').trim();
-      // 图题优先级：Word 自带的图片标题 > 上文最近的整行加粗句 > 所属标题
-      let alt = existing;
-      if (!alt) {
-        for (let k = i - 1; k >= 0 && i - k <= 6; k--) {
-          const p = lines[k].trim();
-          if (!p || p.startsWith('|') || p.startsWith('#') || p.startsWith('`')) continue;
-          const c = p.match(R('^\\*\\*(.+?)\\*\\*[：:]?$'));
-          if (c) { alt = c[1]; break; }
-          if (p.length > 4) break;
-        }
-        if (!alt) alt = heading;
-      }
       const base = imageTargetBase(m[1]);
       const ext = (path.extname(base) || '.png').toLowerCase();
-      const label = `图${chapter || 0}-${idx}`;
-      plan.set(base, { name: `fig-${String(chapter || 0).padStart(2, '0')}-${idx}${ext}`, alt: alt ? `${label} ${alt}` : label });
+      plan.set(base, { name: `fig-${String(chapter || 0).padStart(2, '0')}-${idx}${ext}`, alt: existing });
     }
   });
   return { plan, count: seen };
@@ -573,7 +544,7 @@ function rewriteImages(text) {
     if (from && fs.existsSync(from)) { fs.copyFileSync(from, path.join(ASSETS, p.name)); copied++; }
     return `![${p.alt}](${encodeLink(`${ASSET_LINK}/${p.name}`)})`;
   });
-  notes.push(`图片重命名为 ${ASSET_LINK}/fig-<章>-<序> 并补图题（${count} 张，${copied} 张已复制到 ${ASSETS}${/[\\s\\u4e00-\\uffff]/.test(ASSET_LINK) ? '；链接路径已做百分号编码（目录名含空格/中文，否则 Markdown 不认成图片）' : ''}）`);
+  notes.push(`图片重命名为 ${ASSET_LINK}/fig-<章>-<序>（${count} 张，${copied} 张已复制到 ${ASSETS}${/[\\s\\u4e00-\\uffff]/.test(ASSET_LINK) ? '；链接路径已做百分号编码（目录名含空格/中文，否则 Markdown 不认成图片）' : ''}）`);
   return out;
 }
 
@@ -583,18 +554,10 @@ function cleanHeadings(text) {
     .replace(R('^#{1,6}[ \t]*$', 'gm'), '')
     .replace(R('^(#{1,6}) (.+?)[ \t]*$', 'gm'), (_, h, t) => h + ' ' + t.split('**').join('').trim())
     // `1. 引言` / `5.2. 需求详述` / `5.3.1约束条件` 都归一成 `编号 标题`（编号与标题间留一个空格）。
-    // 旧写法只吃 `1.1` 不吃尾缀点，结果把 `1. 引言` 切成 `1 . 引言`，编号体检认不出来了。
     .replace(R('^(#{1,6}) (\\d+(?:\\.\\d+)*)\\.?[ \\t]*(.+)$', 'gm'), (_, h, n, t) => h + ' ' + n + ' ' + t);
 }
 /**
- * pandoc GFM 的空注释 `<!-- -->` 是相邻有序列表之间或编号跳号处补的分隔哨兵，
- * 源 Word 里没有。能安全去掉就去掉；同时把紧跟在顶层 `1.` 条目里、未缩进的
- * `1) 2) 3)` 子序号缩进成该条目的嵌套列表（否则编辑器/GFM 把它们当新的顶层
- * 列表，子序号看不出层级、还会残留哨兵）。
- *
- * 保留哨兵的唯一情形：前后都是同一种定界符的顶层有序列表项（`10.` 下一项是
- * `1.`，或 `1.` 下一项是 `11.`）。CommonMark 里同一列表的编号不能重新起算，
- * 删掉哨兵会把两个独立列表并成一个（变成 10, 11, 12…）；此时注释是必需的。
+ * 去掉 pandoc 补的空注释哨兵，并把顶层条目下未缩进的子序号缩进成嵌套列表。
  */
 function nestParenSublists(text) {
   let removed = 0, nested = 0, kept = 0;
@@ -920,19 +883,6 @@ function markEmptySections(text) {
   for (const mk of marks.reverse()) lines.splice(mk.at, 0, mk.text, '');
   if (marks.length) notes.push(`为 ${marks.length} 个空章节/空表格插入 TODO 注释`);
   return lines.join(NL);
-}
-
-// 表格数：连续的 | 行块 + 至少一行含 - 的分隔行（空单元格行不算分隔行）
-function countTables(text) {
-  let n = 0, inRow = false, sep = false, fence = false;
-  for (const l of text.split(NL)) {
-    if (/^```/.test(l)) { fence = !fence; if (inRow && sep) n++; inRow = false; sep = false; continue; }
-    if (fence) continue;
-    if (/^\s*\|/.test(l)) { inRow = true; if (/^\s*\|[\s:|-]+\|\s*$/.test(l) && l.includes('-')) sep = true; }
-    else { if (inRow && sep) n++; inRow = false; sep = false; }
-  }
-  if (inRow && sep) n++;
-  return n;
 }
 
 // ================================================================ 主流程

@@ -23,7 +23,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { osOpenCommand } = await import('../dist/test/openExternal.js');
+const { osOpenCommand, osOpenCommands } = await import('../dist/test/openExternal.js');
 
 const WIN = 'D:\\文档\\示例\\说明.docx';
 
@@ -75,4 +75,25 @@ test('带空格与特殊字符的路径不被拆碎', () => {
   const cmd = osOpenCommand(p, 'win32');
   // 引号由 Node 加；我们传的必须是**未经加工的原字符串**，否则 Node 会二次转义。
   assert.equal(cmd.args[1], p, '带空格/&/括号的路径必须整体作为单个 argv 传递');
+});
+
+
+test('Linux：优先 xdg-open，失败再试 gio open；路径原样传入', () => {
+  const p = '/home/用户/2026-12-28 10:30/导出 结果.html';
+  const commands = osOpenCommands(p, 'linux');
+  assert.deepEqual(commands.slice(0, 2), [
+    { cmd: 'xdg-open', args: [p] },
+    { cmd: 'gio', args: ['open', p] },
+  ]);
+  for (const cmd of commands) {
+    assert.equal(cmd.args[cmd.args.length - 1], p, '路径必须整体作为一个 argv，不能被拆碎或改写');
+  }
+});
+
+test('Windows：候选命令只走 rundll32，路径里的盘符冒号原样保留', () => {
+  const p = 'D:\\文档\\导出 结果.html';
+  const commands = osOpenCommands(p, 'win32');
+  assert.deepEqual(commands, [{ cmd: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', p] }]);
+  assert.equal(commands[0].args[1], p);
+  assert.ok(commands[0].args[1].includes(':'), '盘符后的冒号不能被丢掉');
 });

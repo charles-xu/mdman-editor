@@ -1,34 +1,12 @@
 /**
- * 源码窗格同步：源码模式 —— 同一个 TextDocument、原始文本、
- * 在富文本视图旁边，并且**跟着富文本视图滚**。
- *
- * 两个方向都在这里：
- *   - 富文本视口报告行号 -> 把源窗格移到同一行；
- *   - 用户滚源窗格 -> 把行号转给渲染层，让它把富文本视图带过去。
- *
- * 自己移动源窗格会以「可见范围变化」事件的形式回来，看起来和用户滚动一模一样，
- * 所以移动期间有一小段「装聋」窗口（见 `drivingAt`）。
- *
- * 状态按视图存在 WeakMap 里：它随视图生灭，不属于文档，也不必散在 ViewState 上。
+ * 源码窗格同步：富文本视口行号 -> 源窗格位置；用户滚源窗格 -> 行号转给渲染层。
  */
 import * as vscode from 'vscode';
 import type { HostToWebview } from '../shared/protocol';
 
 /**
- * 自己移动源窗格之后，多久之内把它回来的事件当成回声忽略。
- *
- * 两个窗格互相跟随，所以我们的 reveal 会以 visible-range 事件的形式回来，而事件
- * 上没有任何字段说明是谁引起的。按行号匹配回复看似精确，却在两种情况下失效：
- *
- *   - VS Code 是平滑滚动的，一次 `revealRange` 会在稳定前发出一串中间事件，只有
- *     最后一个才叫出我们要的那一行；
- *   - 靠近文档末尾时窗格**无法**把那一行放到顶部，诚实的回复会叫出完全另一行。
- *
- * 两者都被读成「用户滚了窗格」，宿主于是把富文本视图往反方向推。两个窗格互相推
- * 就是用户看到的源窗格卡顿。
- *
- * 所以：只要是我们自己在移动窗格，就对它装聋。每次 reveal 都刷新时间戳，
- * 一个窗口覆盖一整个滚动手势。
+ * 自己移动源窗格后，在这段时间内把回来的事件当成回声忽略；两个窗格互相跟随，
+ * 事件本身不说明是谁引起的。
  */
 const PANE_DRIVE_WINDOW_MS = 300;
 /** 源窗格两次 reveal 的最小间隔（用户滚得快时合并）。 */
@@ -38,11 +16,7 @@ interface PaneState {
   pane?: vscode.TextEditor;
   paneListener?: vscode.Disposable;
   scrollListener?: vscode.Disposable;
-  /**
-   * 渲染层报告过的最后一行（1-based 文件行，富文本视口顶部；或用户滚动源窗格
-   * 后窗格顶部）。统一用文件行，因为源码窗格与大纲都讲这个；只在消息边界换算
-   * 一次，三个窗格才不用各做各的算术。
-   */
+  /** 渲染层报告过的最后一行（1-based 文件行）。 */
   line?: number;
   drivingAt?: number;
   /** 我们最后把窗格放到的行，避免对同一行反复 reveal。 */
@@ -141,13 +115,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     return true;
   }
 
-  /**
-   * 富文本视口报告了新的顶部行（1-based 文件行）。
-   *
-   * 文件行在线上两个方向都是这一个约定。渲染层是唯一在解析前把 front matter
-   * 拆掉的一侧，所以也只有它能换算；宿主到处讲同一种行号，三个窗格才不会各做
-   * 各的算术。
-   */
+  /** 富文本视口报告了新的顶部行（1-based 文件行）。 */
   onViewportLine(document: vscode.TextDocument, view: V, fileLine: number): void {
     if (!Number.isFinite(fileLine) || fileLine < 1) return;
     const state = this.state(view);
@@ -157,16 +125,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     this.host.onViewportLine(document, fileLine);
   }
 
-  /**
-   * 移动源窗格，但不超过 `PANE_REVEAL_MIN_INTERVAL_MS` 一次。
-   *
-   * 大纲只在「章节变了」时才重新 reveal，所以看起来很平滑；而被要求跟随每一行的
-   * 窗格却卡顿。窗格是真正的 VS Code 编辑器：每次 `revealRange` 都会重绘，带着
-   * 内置的平滑滚动动画，动画途中来一次新的 reveal 就会重启动画。
-   *
-   * 先走前沿（所以第一次滚动立刻生效），之后对最新行做一次尾随 reveal。被丢掉的
-   * 中间行没有代价：等到窗格能画它们时，它们早就被越过了。
-   */
+  /** 移动源窗格，但不超过 PANE_REVEAL_MIN_INTERVAL_MS 一次，避免高频 reveal 卡顿。 */
   private scheduleReveal(view: V, line: number): void {
     const state = this.state(view);
     if (!state.pane || !view.ready) return;
@@ -198,13 +157,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     state.pendingLine = undefined;
   }
 
-  /**
-   * 打开（或重新对齐）源窗格，并停在 `line` 指定的文件行。
-   *
-   * 从顶部打开正是这里要替代的 bug：用户还得去找刚才在读的块。渲染层知道视口
-   * 顶部是哪个块并换算成源码行（ProseMirror 没有行映射，见 `sourceAnchor.ts`），
-   * 通过 `line` 传过来。之后每条 `viewport.line` 都把窗格移到同一行。
-   */
+  /** 打开（或重新对齐）源窗格并停在 line 指定的文件行。 */
   async open(document: vscode.TextDocument, line: number | undefined, view: V): Promise<void> {
     const position = line && line > 1 ? new vscode.Position(line - 1, 0) : undefined;
     const selection = position ? new vscode.Selection(position, position) : undefined;
@@ -237,10 +190,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     if (position) this.revealInPane(view, position.line + 1, true);
   }
 
-  /**
-   * 打开源窗格所在的新列：所有已用列之外的一列，这样反复打开总落在**同一**新列，
-   * 不会一直往右走。`ViewColumn.Beside` 表达不了这件事——它每次调用都会重新建列。
-   */
+  /** 打开源窗格所在的新列：所有已用列之外的一列。 */
   private newColumn(): vscode.ViewColumn {
     const used = new Set(vscode.window.tabGroups.all.map(group => group.viewColumn));
     for (const column of [
@@ -258,15 +208,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     return vscode.ViewColumn.Beside;
   }
 
-  /**
-   * A still-open raw editor for this document, if any.
-   *
-   * Visibility is checked by URI + view column, NOT by object identity: VS Code
-   * hands out a new `TextEditor` object whenever the pane is re-shown (tab
-   * switch, group focus), so identity would declare a live pane dead. Visibility
-   * also stays true while THIS view is hidden - the source pane is in another
-   * group - which is what keeps Ctrl+/ from opening a second one on return.
-   */
+  /** A still-open raw editor for this document, if any. */
   private paneOf(view: V, document: vscode.TextDocument): vscode.TextEditor | undefined {
     const state = this.state(view);
     const uri = document.uri.toString();
@@ -317,12 +259,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     state.paneListener?.dispose();
     state.paneListener = listener;
 
-    /**
-     * Follow the pane the other way: the user is reading the RAW text, so the
-     * rich view has to catch up. This is the direction that was missing - two
-     * panes each following the other means the pair only ever converges if
-     * echoes are filtered, which `drivingAt` does.
-     */
+    /** Follow the pane the other way: user scrolls the raw text -> reveal in rich view. */
     const scrollListener = vscode.window.onDidChangeTextEditorVisibleRanges(event => {
       if (event.textEditor.document.uri.toString() !== uri) return;
       if (event.textEditor.viewColumn !== state.pane?.viewColumn) return;
@@ -343,25 +280,13 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     state.scrollListener = scrollListener;
   }
 
-  /**
-   * Are we the ones moving the source pane right now?
-   *
-   * See `drivingAt` for why line matching was replaced by this. Kept as a method
-   * rather than an inline `Date.now() - x < W` so the rule has one name and both
-   * callers cannot drift.
-   */
+  /** Are we the ones moving the source pane right now? */
   private isDriven(view: V): boolean {
     const state = this.state(view);
     return state.drivingAt !== undefined && Date.now() - state.drivingAt < PANE_DRIVE_WINDOW_MS;
   }
 
-  /**
-   * 源窗格被用户滚动了（我们自己的 reveal 到不了这里，见 `isDriven`）。把行号
-   * 直接转给渲染层，由它换算并把富文本视图带过去。
-   *
-   * `fileLine` 是 1-based 文件行。宿主这侧不做 front matter 算术：那个数字归渲染层
-   * 所有，宿主去猜正是两端开始不一致的来路。
-   */
+  /** 源窗格被用户滚动了：把行号转给渲染层。 */
   private onPaneScrolled(document: vscode.TextDocument, view: V, fileLine: number): void {
     const state = this.state(view);
     state.line = fileLine;
@@ -369,15 +294,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     this.host.onViewportLine(document, fileLine);
   }
 
-  /**
-   * Move the source pane to `line` (1-based), keeping it at the top.
-   *
-   * Push, not poll: `revealRange` is synchronous, so a burst of scroll events
-   * costs one call per event with the newest line; older ones were already
-   * overtaken and would be a wasted repaint. Never throws at the caller - a
-   * stale editor object means the pane was replaced, and the next scroll
-   * resolves a live one.
-   */
+  /** Move the source pane to `line` (1-based), keeping it at the top. */
   private revealInPane(view: V, line: number, force = false): void {
     const state = this.state(view);
     const pane = state.pane;
@@ -399,15 +316,7 @@ export class SourcePaneSync<V extends { ready: boolean }> {
     }
   }
 
-  /**
-   * Did we already put the pane on this exact line? Re-revealing the same line
-   * every frame is a visible repaint for no movement - one of the two sources
-   * of the stutter the user reported.
-   *
-   * Time-bounded as well as line-matched: a reveal that could not be honoured
-   * (the line is too close to the end for `AtTop`) leaves the pane somewhere
-   * else, and after a moment we should be willing to try again.
-   */
+  /** Skip re-revealing when the pane is already on this exact line. */
   private alreadyOn(view: V, line: number): boolean {
     const state = this.state(view);
     if (state.onLine !== line) return false;

@@ -1,28 +1,4 @@
-/**
- * Auto-pair brackets and quotes.
- *
- * Input-level only: the paired characters are real document text, so they go
- * through ordinary ProseMirror transactions and undo like typing. The pair set
- * is deliberately limited to brackets and quotes; pairing Markdown syntax
- * characters (`*`, `` ` ``, `~`) would fight the Markdown input rules that turn
- * `**bold**` / `` `code` `` into marks as you type.
- *
- * Behaviours:
- *   - typing an opener with an empty selection inserts `open + close` and puts
- *     the caret between them;
- *   - typing a pair character with a non-empty selection wraps the selection
- *     and keeps it selected inside the pair (same textblock only);
- *   - typing a closing character when the next character is that same closer
- *     skips over it instead of inserting a second one;
- *   - Backspace between an empty pair deletes both characters;
- *   - a backslash before the character (escaped) suppresses pairing, and `'`
- *     after a word character is treated as an apostrophe (`don't`), not a pair.
- *
- * Full-width Chinese brackets and quotes pair with their full-width closers as
- * well. Chinese IMEs often insert the closer themselves; when the character
- * right after the caret is already that closer, the handler leaves the text
- * alone instead of adding a second one.
- */
+/** Auto-pair brackets and quotes on typing (not Markdown syntax characters). */
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';

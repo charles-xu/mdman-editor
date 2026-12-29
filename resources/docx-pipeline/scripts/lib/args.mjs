@@ -33,10 +33,18 @@ export const CLI = {
       'toc-depth', 'toc-title', 'mermaid-scale', 'body-font', 'latin-font', 'body-size', 'heading-font', 'heading-size',
     ],
     flag: [
-      'toc', 'json', 'no-style', 'no-mermaid', 'no-furniture', 'no-update-fields',
+      'toc', 'json', 'no-style', 'no-mermaid', 'no-plantuml', 'no-furniture', 'no-update-fields',
       'keep-tmp', 'keep-md-toc', 'keep-mermaid-code', 'keep-meta-title',
-      'no-center-cover-tables', 'no-first-h1-as-title', 'no-figure-numbering',
+      'no-center-cover-tables', 'no-first-h1-as-title',
     ],
+  },
+  'md2html.mjs': {
+    value: ['out', 'css', 'title', 'author', 'lang', 'toc-depth', 'mermaid-scale'],
+    flag: ['no-mermaid', 'keep-mermaid-code', 'json'],
+  },
+  'md2epub.mjs': {
+    value: ['out', 'css', 'title', 'author', 'lang', 'toc-depth', 'mermaid-scale'],
+    flag: ['no-mermaid', 'keep-mermaid-code', 'json'],
   },
   'make-reference.mjs': {
     value: ['out', 'body-font', 'head-font', 'latin-font', 'size', 'margins'],
@@ -53,6 +61,10 @@ export const CLI = {
   'render-mermaid.mjs': {
     value: ['out-dir', 'prefix', 'scale', 'theme', 'concurrency', 'measure-viewport'],
     flag: ['no-baseline', 'dry-run'],
+  },
+  'render-plantuml.mjs': {
+    value: ['out-dir', 'prefix', 'scale'],
+    flag: ['dry-run'],
   },
   'validate-docx.mjs': {
     value: [],

@@ -1,29 +1,4 @@
-/**
- * Footnotes: `[^id]` references and `[^id]: definition` blocks.
- *
- * Why this is hand-built, and why the two halves use different mechanisms:
- *
- * - There is no official `@tiptap/extension-footnote` (npm: Not found).
- * - marked 17 has NO footnote support. `[^1]: 注` is lexed as a `def` token
- *   (link reference definition) and `[^1]` stays plain text inside the paragraph.
- *
- * Definitions therefore claim the `def` token. That is the only reliable hook:
- * marked's block rules run `def` BEFORE `paragraph`, while an extension
- * tokenizer is appended AFTER them - so a custom block tokenizer never gets the
- * definition when it is the first block in the document. Measured.
- *
- * References are NOT an inline tokenizer. An inline extension makes marked cut
- * the preceding text token, and TipTap then emits a stray `\n` before every
- * reference (`正文[^1]。` -> `正文\n[^1]。`). Instead, references are normalized
- * after the fact from plain text, which also covers typing and pasting.
- *
- * Numbering follows first-REFERENCE order, matching pandoc, PHP Markdown Extra
- * and GitHub. Definition order visibly disagrees on documents that define notes
- * out of order, which is common once you edit.
- *
- * Ids are preserved verbatim: `[^gb39786]` is semantic, and rewriting ids to
- * sequential numbers would edit text the user never touched.
- */
+/** Footnotes: `[^id]` references and `[^id]: definition` blocks (marked 17 has no native support). */
 import { Extension, Node, mergeAttributes } from '@tiptap/core';
 import type { NodeViewRendererProps } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
@@ -119,16 +94,7 @@ export function renderDefinition(id: string, body: string): string {
  * Text ranges inside the doc that hold a `[^id]` marker and are NOT inside a
  * code context. Exported so the "don't touch code" rule is directly testable.
  */
-/**
- * Text ranges that mean "footnote reference", including the mangled form.
- *
- * marked has no footnotes, so `[^b]: 第二` is registered as a LINK definition and
- * the inline `[^b]` then resolves as a shortcut reference link: the text becomes
- * `^b` carrying a link mark whose href is the note body. Left alone, the export
- * contains a bogus link `[^b](第二)`. A text node whose whole content is `^id`
- * and that carries a link mark can only have come from `[^id]`, so recognizing
- * that shape is safe and fixes both the view and the serialization.
- */
+/** Text ranges that mean "footnote reference", including mangled forms. */
 export function collectRefReplacements(
   doc: PMNode
 ): Array<{ id: string; from: number; to: number }> {

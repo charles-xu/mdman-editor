@@ -1,28 +1,10 @@
-/*
- * The rich view inherits the workbench theme through VS Code's webview CSS
- * variables. Nothing here hard-codes a colour, so light/dark/high-contrast and
- * any installed theme all work without a setting.
- */
+/* Colours come from VS Code webview CSS variables so themes work without settings. */
 
 /*
  * 高度链路：`html` → `body` → `#live-editor` → `.mle-host`。
- *
- * 这一条曾经是断的：`.mle-host` 写了 `height:100%; overflow-y:auto`，但
- * `#live-editor` 没有任何高度，`height:100%` 于是解析成 `auto`，`.mle-host`
- * 跟着内容长到 3200px、**从不滚动**。真正滚动的是 `documentElement`。
- *
- * 后果（实测，见 README）：
- *   - `editorHost.scrollTop` 恒为 0 —— 切标签页回来滚动位置永远是顶部；
- *   - 打字机模式 `editorHost.scrollTop += …` 写进一个不滚动的盒子，开关点了没反应；
- *   - 表格控制条的 `rect.top + host.scrollTop` 退化成 `rect.top`，一滚动就错位。
- *
- * 补法：给 `html`/`body`/`#live-editor` 一条确定的高度。`#live-editor` 用纵向
- * flex、`.mle-host` 用 `flex:1 1 auto; min-height:0` 吃掉**剩余**空间，而不是
- * 也写 `height:100%`：它上面还有 banner 与工具栏两个兄弟，三个 `height:100%`
- * 叠在一起总高会超出容器，`body{overflow:hidden}` 就把底部裁掉（实测 host 底部
- * 落到 821px、视口只有 800px）。`body{overflow:hidden}` 是外壳该有的样子：溢出
- * 由 `.mle-host` 自己处理，不在窗口上再挂一条滚动条。`body` 的 padding 不动 ——
- * 那是 VS Code 给 webview 注入的 12px 边距，改了正文会贴边。
+ * `#live-editor` 用纵向 flex、`.mle-host` 用 `flex:1 1 auto; min-height:0` 吃掉剩余
+ * 高度，滚动只发生在 `.mle-host`（`body{overflow:hidden}` 不在窗口上再挂滚动条）；
+ * `body` 的 padding 保留给 VS Code 注入的边距，不要改。
  */
 html,
 body {
@@ -59,16 +41,7 @@ body {
   min-height: 60vh;
 }
 
-/*
- * 平铺显示（工具栏「平铺」按钮，默认关）：与上面默认的 820px 居中窄栏相对，
- * 类似 Word 的「Web 版式视图」——正文撑满滚动容器的可用宽度，左右只留 16px
- * 呼吸边距（不让文字贴边/贴滚动条）。表格、图片、Mermaid 图随正文一起变宽；
- * 纵向排版（段距、行高、字体）完全不变。
- *
- * 类由 fillWidth.ts 的 `applyFillWidth` 切换；16px 与那里的 FILL_WIDTH_PAD
- * 是同一个数（`test/fillWidth.test.mjs` 断言两者一致）。选择器带 `.mle-host`
- * 比基础规则更具体，不需要 `!important` 也能赢。
- */
+/* 平铺显示：正文撑满滚动容器，左右留 16px（与 fillWidth.ts 的 FILL_WIDTH_PAD 一致）。 */
 .mle-host.is-fill-width {
   padding-left: 16px;
   padding-right: 16px;
@@ -92,11 +65,7 @@ body {
   display: none;
 }
 
-/*
- * Transient notice (toast). Never used for errors that must be seen - those go
- * to the banner, which stays until dismissed. This is for "I did the thing"
- * feedback where silence would otherwise be indistinguishable from a dead key.
- */
+/* Transient toast for "did the thing" feedback; errors use the persistent banner. */
 .mle-toast {
   position: fixed;
   bottom: 1.2rem;
@@ -119,18 +88,9 @@ body {
   opacity: 1;
 }
 
-/*
- * Anchored variant: parked beside the caret / pointer instead of the bottom
- * edge, so the reply appears where the user is already looking. Positioning is
- * inline (measured after the text is set), so nothing to declare here.
- */
+/* Anchored toast: parked beside the caret/pointer; position is inline. */
 
-/*
- * Anchored single-field prompt (Ctrl+K link address). Drawn in the webview
- * instead of using the host's showInputBox, which VS Code renders at the top of
- * the window - far from the caret. Same "measure then clamp" contract as the
- * context menu.
- */
+/* Anchored prompt: drawn in the webview near the caret, measured then clamped. */
 .mle-prompt {
   position: fixed;
   z-index: 95;
@@ -172,11 +132,20 @@ body {
   outline: none;
 }
 
-.mle-prompt-input:focus {
+.mle-prompt-input:focus,
+.mle-math-input:focus,
+.mle-diagram-wrap.is-editing,
+.mle-find-input:focus,
+.mle-col-input:focus,
+.mle-shortcut-input:focus,
+.mle-meta-input:focus
+{
   border-color: var(--vscode-focusBorder, #007fd4);
 }
 
-.mle-prompt-input::selection {
+.mle-prompt-input::selection,
+.mle-math-input::selection
+{
   background: #add6ff;
   color: #000000;
 }
@@ -192,12 +161,18 @@ body {
   cursor: pointer;
 }
 
-.mle-prompt-ok {
+.mle-prompt-ok,
+.mle-shortcut-foot .mle-shortcut-save
+{
   background: var(--vscode-button-background, #0e639c);
   color: var(--vscode-button-foreground, #ffffff);
 }
 
-.mle-prompt-ok:hover {
+.mle-prompt-ok:hover,
+.mle-dlg-btn.is-primary:hover:not([disabled]),
+.mle-shortcut-foot .mle-shortcut-save:hover,
+.mle-meta-save:hover
+{
   background: var(--vscode-button-hoverBackground, #1177bb);
 }
 
@@ -206,7 +181,11 @@ body {
   color: var(--vscode-button-secondaryForeground, #ffffff);
 }
 
-.mle-prompt-cancel:hover {
+.mle-prompt-cancel:hover,
+.mle-source-bar button:hover,
+.mle-dlg-btn:hover:not([disabled]),
+.mle-shortcut-foot button:hover
+{
   background: var(--vscode-button-secondaryHoverBackground, #45494e);
 }
 
@@ -315,12 +294,16 @@ body {
   color: var(--vscode-descriptionForeground);
 }
 
-.mle-content a {
+.mle-content a,
+.mle-toc li a
+{
   color: var(--vscode-textLink-foreground, #3794ff);
   text-decoration: none;
 }
 
-.mle-content a:hover {
+.mle-content a:hover,
+.mle-toc li a:hover
+{
   text-decoration: underline;
 }
 
@@ -389,17 +372,7 @@ body {
 
 /*
  * 整格/整块选中单元格（prosemirror-tables 的 `CellSelection`）。
- *
- * 高亮必须画在单元格自己的背景上，**不能**用 `:after` 覆盖层：
- * 主题变量 `--vscode-editor-selectionBackground` 是**不透明**的（深色主题
- * #264F78、浅色 #ADD6FF），旧写法 `inset:0` 的伪元素铺在文字上方，选中后
- * 整格变成一块实色、字全被盖住——用户报的「选中看不清楚内容」就是它。
- * 换成 `background-color` 之后，文字永远在背景之上，颜色再深也读得出来；
- * 再用 `color-mix` 把主题色降成半透明，免得深色主题下整格太抢眼。
- *
- * 复合值里用 `background-color` 而不是 `background`：表头格子由
- * `.mle-content th` 的 `background` 简写给了底色，简写会重置 background-color，
- * 两边若都用简写就会互相覆盖，只能靠源码顺序。
+ * 高亮画在单元格背景上（半透明 `color-mix`），不用覆盖文字的伪元素，保证文字始终可读。
  */
 .mle-content .selectedCell {
   /* 不支持 color-mix 时的退路（Chromium 111 以下；本仓别处已用 color-mix）。 */
@@ -460,24 +433,8 @@ body {
 }
 
 /*
- * mermaid 源码面板的行号。
- *
- * 用户 2026-12-15 要的：「mermaid 编辑视图里加下行号，方便定位问题」——mermaid
- * 的语法错误通常报「第 N 行」，没有行号就得自己数。
- *
- * 为什么行号是**独立的 DOM 元素**而不是 CSS 计数器：源码在 DOM 里是一整个文本
- * 节点（`sequenceDiagram\n    participant A\n…`，实测确认），不是一行一个元素，
- * 计数器无从数起。也不能每行包一个 `<span>`：`code` 是 NodeView 的 `contentDOM`，
- * 由 ProseMirror 直接管理，切碎文本节点会让光标/选区错位。
- *
- * 所以行号放在 `code` **外面**（`ignoreMutation: () => true` 让 PM 不去管它），
- * 位置与源码严格对齐靠两个前提：同一字体、同一行高、都不折行（`white-space: pre`），
- * 见下面两处。滚动时两列一起滚——它们同在一个 `pre` 里。
- *
- * 用**两列网格**而不是 flex：`pre` 里除了行号与源码还有一个工具条
- * （`.mle-source-bar`，提示语 + 完成/删除按钮）。flex 会把工具条也当成一栏挤到
- * 左边，变成「工具条 | 行号 | 源码」并排；网格让工具条 `grid-column: 1 / -1`
- * 独占一行，行号与源码才是下面那一行的两栏。
+ * mermaid 源码面板的行号。行号是独立 DOM 元素而不是 CSS 计数器或逐行 span：
+ * 源码在 DOM 里是单个文本节点，且 `code` 由 ProseMirror 管理，切碎节点会让光标错位。
  */
 .mle-diagram-source {
   position: relative;
@@ -501,12 +458,7 @@ body {
   opacity: 0.75;
   user-select: none;
   pointer-events: none;
-  /*
-   * 字号必须与 `code` 一致。`.mle-content pre code` 是 `0.9em`，而它嵌在
-   * `.mle-diagram-source` 的 `0.85em` 里，所以 `code` 实际是 0.85×0.9 em；
-   * 行号列不是 `code` 的子元素，不会自动继承这一层乘法。实测不一致时每行累积
-   * 约 2px 偏差（5 行就差 9px），第 N 个数字会对到第 N+1 行上。
-   */
+  /* 行号字号与 code 一致（code 实际是 0.85×0.9em，行号列不会自动继承）。 */
   font-size: 0.9em;
   /* 与 `code` 完全一致：任何一处不同步，行号就会逐行偏离。 */
   white-space: pre;
@@ -516,16 +468,8 @@ body {
 .mle-diagram-source code {
   min-width: 0;
   /*
-   * 源码**不折行**，超宽就横向滚动。
-   *
-   * 折行会让行号彻底对不上：一条逻辑行排成两行时，它下面所有行号都会高出一整行
-   * 的高度（实测一条长标签折成两行后，第 3、4 个行号偏了 18px）。这不是拿标尺
-   * 校准能解决的——折了几行只有排版引擎知道，行号列与源码是两个元素，没法跟着
-   * 一起折。VS Code 自己的做法也是不折行、横向滚动，语义上还更清楚：「第 N 行」
-   * 与眼睛看到的那一行严格一一对应。
-   *
-   * 横向滚动只作用在 `code` 上：行号列留在原地不动，与编辑器里的行为一致。
-   */
+ * 源码不折行，超宽横向滚动，保证行号与源码行一一对应；滚动只作用在 `code` 上。
+ */
   overflow-x: auto;
   white-space: pre;
 }
@@ -551,11 +495,7 @@ body {
   overflow-x: auto;
 }
 
-/*
- * 块公式的源码面板，与 mermaid 的源码区是同一套交互：双击展开、Esc / 完成 收起、
- * 面板里有删除。所以这里的样式也向 `.mle-diagram-wrap` 看齐（同一个边框语义、
- * 同一条虚线分隔、同一个 `.mle-source-bar`）。
- */
+/* 块公式源码面板与 mermaid 源码区共用同一套交互与样式。 */
 .mle-content .tiptap-mathematics-render[data-type='block-math'].is-editing {
   /* 与表头同一套底色和边框（.mle-content th）：浅灰浮起感，不深不闷，也不与页面底色混在一起。 */
   border: 1px solid var(--vscode-widget-border, #444);
@@ -597,15 +537,6 @@ body {
   outline: none;
 }
 
-.mle-math-input:focus {
-  border-color: var(--vscode-focusBorder, #007fd4);
-}
-
-.mle-math-input::selection {
-  background: #add6ff;
-  color: #000000;
-}
-
 /* 源码面板的可见性由模式类驱动，和 mermaid 用同一套 is-preview / is-editing。 */
 .mle-content .tiptap-mathematics-render.is-editing .mle-math-source {
   display: block;
@@ -644,10 +575,6 @@ body {
   font-size: 0.9em;
 }
 
-.mle-source-bar button:hover {
-  background: var(--vscode-button-secondaryHoverBackground, #45494e);
-}
-
 /* 删除用错误色，和「完成」区分开：两者相邻，不能长得一样。 */
 .mle-source-bar .mle-source-remove {
   background: transparent;
@@ -655,7 +582,9 @@ body {
   border: 1px solid var(--vscode-errorForeground, #f48771);
 }
 
-.mle-source-bar .mle-source-remove:hover {
+.mle-source-bar .mle-source-remove:hover,
+.mle-diagram-btn.mle-diagram-delete:hover:not(:disabled)
+{
   background: var(--vscode-inputValidation-errorBackground, rgba(244, 135, 113, 0.15));
 }
 
@@ -831,15 +760,6 @@ body {
   margin: 0.15em 0;
 }
 
-.mle-toc li a {
-  color: var(--vscode-textLink-foreground, #3794ff);
-  text-decoration: none;
-}
-
-.mle-toc li a:hover {
-  text-decoration: underline;
-}
-
 /* 缩进按层级，与 VS Code 大纲一致 */
 .mle-toc li.mle-toc-l1 { margin-left: 0; }
 .mle-toc li.mle-toc-l2 { margin-left: 1.1em; }
@@ -922,18 +842,8 @@ body {
 }
 
 /*
- * 查找命中的时候，把源码露出来。
- *
- * 用户 2026-12-15 报的：「搜 XDC 显示有 1 个匹配，但没有高亮」。XDC 在 mermaid
- * 源码里——查找索引读的是节点的文本内容（mermaid 的文本就是它的源码），所以搜得到；
- * 但默认视图把源码设成 display:none，高亮装饰画在一个看不见的元素上。
- *
- * 判据放在 CSS 里而不是 JS 里：命中范围是一组装饰，`setSearchHighlights` 已经把
- * 它们画进文档了，用 `:has()` 看源码区里有没有命中即可，不需要再维护一份「哪些
- * 图要展开」的状态，也就不会和查找面板的开合产生同步问题。查找结束（装饰清空）时
- * 这条规则自然失效，源码自动收回，不需要额外的收尾逻辑。
- *
- * `.is-editing` 的优先级更高（源码本来就是展开的），两者不冲突。
+ * 查找命中时把 mermaid 源码露出来：`:has()` 直接看源码区里有没有命中装饰，
+ * 不额外维护「哪些图要展开」的状态；查找结束后规则自然失效。
  */
 .mle-diagram-wrap.is-preview:has(.mle-diagram-source .mle-find-hit) .mle-diagram-source {
   /* 必须是 `grid` 而不是 `block`：行号与源码是两栏，退回 `block` 会让行号
@@ -1011,12 +921,8 @@ body {
 }
 
 /*
- * 查看层顶部**居中**的工具条：编辑 / 复制 / 删除 / 退出 排成一排。
- *
- * 原来「删除图表」「×」分别钉在左上角、右上角两个对角——看图的视线在正中，
- * 按钮却在屏幕两头，操作要满屏找（用户反馈「放最上面两角，感觉操作不是很方便」）。
- * 收成居中一条后按钮紧挨视线落点；危险动作（删除）用红色区分，退出带左分隔线
- * 并放最右，避免误点。
+ * 查看层顶部居中的工具条：编辑 / 复制 / 删除 / 退出排成一排，紧挨视线落点；
+ * 删除用危险色，退出放最右。
  */
 .mle-diagram-chrome {
   position: fixed;
@@ -1058,7 +964,9 @@ body {
   cursor: default;
 }
 
-.mle-diagram-btn:focus-visible {
+.mle-diagram-btn:focus-visible,
+.mle-dlg-input:focus
+{
   outline: 1px solid var(--vscode-focusBorder, #007fd4);
   outline-offset: -1px;
 }
@@ -1069,20 +977,12 @@ body {
   border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent);
 }
 
-.mle-diagram-btn.mle-diagram-delete:hover:not(:disabled) {
-  background: var(--vscode-inputValidation-errorBackground, rgba(244, 135, 113, 0.15));
-}
-
 /* 退出：与前面动作之间加一条竖分隔线，视觉上收尾，也不易误点到删除。 */
 .mle-diagram-btn.mle-diagram-close {
   margin-left: 4px;
   padding-left: 14px;
   border-left: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
   border-radius: 0 5px 5px 0;
-}
-
-.mle-diagram-wrap.is-editing {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .mle-diagram-wrap.is-editing .mle-diagram-preview {
@@ -1097,13 +997,7 @@ body {
    `.mle-source-bar`），样式统一由上面那一份提供——两处面板各写一套是本轮要修的问题
    本身，不要再把样式搬回来。 */
 
-/* ------------------------------------------------------------------ *
- * 查找 / 替换面板（Ctrl+F / Ctrl+H）。
- *
- * 画在 webview 里而不是借 VS Code 的查找框：那个只服务文本编辑器，自定义编辑器
- * 连开关都没有（见 searchPanel.ts 头部的说明）。位置由 searchPanel.place() 按
- * `.mle-host` 的实测位置算出来写进内联样式，这里只管外观。
- * ------------------------------------------------------------------ */
+/* 查找 / 替换面板外观（位置由 searchPanel.place() 写内联样式）。 */
 .mle-find {
   position: fixed;
   z-index: 91;
@@ -1148,10 +1042,6 @@ body {
   outline: none;
 }
 
-.mle-find-input:focus {
-  border-color: var(--vscode-focusBorder, #007fd4);
-}
-
 .mle-find-count {
   flex: 0 0 auto;
   min-width: 3.6em;
@@ -1181,11 +1071,18 @@ body {
 }
 
 .mle-find-btn:hover:not(:disabled),
-.mle-find-toggle:hover {
+.mle-find-toggle:hover,
+.mle-tb-btn:hover,
+.mle-col-editor button:hover,
+.mle-shortcut-close:hover
+{
   background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
 }
 
-.mle-find-btn:disabled {
+.mle-find-btn:disabled,
+.mle-ctx-item.is-disabled,
+.mle-tb-btn.is-disabled
+{
   opacity: 0.4;
   cursor: default;
 }
@@ -1201,11 +1098,7 @@ body {
   padding: 2px 8px;
 }
 
-/*
- * 命中高亮：装饰而不是改写文本，所以既不进 Markdown 也不进撤销栈。
- * 颜色用 editor-findMatch* 那一族变量，与 VS Code 自己的查找高亮同源，
- * 免得同一屏里出现两套"找到你"的颜色。
- */
+/* 命中高亮是装饰，不进 Markdown / 撤销栈；颜色用 editor-findMatch* 变量。 */
 .mle-content .mle-find-hit {
   background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
   border-radius: 2px;
@@ -1213,21 +1106,16 @@ body {
 
 .mle-content .mle-find-hit.is-current {
   background: var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66));
-  outline: 1px solid var(--vscode-editorOverviewRuler-findMatchForeground, rgba(234, 92, 0, 0.9));
+  box-shadow: inset 0 -2px 0 var(--vscode-editor-findMatchForeground, rgba(234, 92, 0, 0.9));
 }
 
 /*
- * 撤销 / 重做之后，闪一下「刚才动了哪里」。
- *
- * 用 editor-diff 那一族变量（VS Code 自己的增删对比色），语义最贴：用户看到的
- * 是「刚刚被改回去的那段」。淡出比直接消失好——高亮是为了回答「发生了什么」，
- * 一闪而过等于没回答；但不能常驻，否则和查找高亮抢同一块视觉。动画在
- * `undoHighlight` 的清理定时器到期前把透明度降到 0，两种时长的关系见那里的注释。
+ * 撤销操作后闪一下刚被改回的那段（VS Code editor-diff 色），在清理定时器到期前淡出。
  */
 .mle-content .mle-undo-flash {
   background: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.28));
   border-radius: 2px;
-  animation: mle-undo-flash-fade 1600ms ease-out forwards;
+  animation: mle-undo-flash-fade 2000ms ease-out forwards;
 }
 
 @keyframes mle-undo-flash-fade {
@@ -1240,11 +1128,7 @@ body {
   }
 }
 
-/* ------------------------------------------------------------------ *
- * Right-click menu. Drawn by the webview because VS Code never fires
- * `editor/context` for a custom editor. Colours come from the menu-* and
- * list-* variables so it matches the workbench in both themes.
- * ------------------------------------------------------------------ */
+/* Right-click menu, drawn by the webview; colours from menu-* / list-* variables. */
 .mle-ctx {
   position: fixed;
   z-index: 90;
@@ -1262,6 +1146,7 @@ body {
 }
 
 .mle-ctx-item {
+  position: relative;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -1277,12 +1162,11 @@ body {
   color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #ffffff));
 }
 
-.mle-ctx-item.is-disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.mle-ctx-item.is-danger .mle-ctx-label {
+.mle-ctx-item.is-danger .mle-ctx-label,
+.mle-dlg-status.is-error,
+.mle-dlg-btn.is-danger,
+.mle-lint-item.is-error .mle-lint-dot
+{
   color: var(--vscode-errorForeground, #f48771);
 }
 
@@ -1297,6 +1181,31 @@ body {
   opacity: 0.7;
 }
 
+.mle-ctx-arrow {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.9em;
+  opacity: 0.65;
+}
+
+.mle-ctx-sub {
+  display: none;
+  position: absolute;
+  left: calc(100% - 2px);
+  top: -5px;
+  min-width: 200px;
+  z-index: 91;
+}
+
+.mle-ctx-sub.is-open {
+  display: block;
+}
+
+.mle-ctx-sub.is-left {
+  left: auto;
+  right: calc(100% - 2px);
+}
+
 .mle-ctx-item.is-active .mle-ctx-hint {
   opacity: 0.85;
 }
@@ -1307,11 +1216,7 @@ body {
   background: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, #454545));
 }
 
-/* ------------------------------------------------------------------ *
- * Spelling check squiggle.
- * ProseMirror inline decoration on a misspelled word. The squiggle is
- * renderer-only and never written to the Markdown.
- * ------------------------------------------------------------------ */
+/* Spelling squiggle: renderer-only inline decoration, never written to Markdown. */
 .mle-spell {
   text-decoration-line: underline;
   text-decoration-style: wavy;
@@ -1360,7 +1265,11 @@ body {
   border-bottom: 1px solid var(--vscode-widget-border, #454545);
 }
 
-.mle-dlg-title {
+.mle-dlg-title,
+.mle-dlg-field-label,
+.mle-lint-title,
+.mle-meta-title
+{
   font-weight: 600;
 }
 
@@ -1405,10 +1314,6 @@ body {
   margin-bottom: 5px;
 }
 
-.mle-dlg-field-label {
-  font-weight: 600;
-}
-
 .mle-dlg-field-hint {
   font-size: 0.85em;
   color: var(--vscode-descriptionForeground, #9d9d9a);
@@ -1423,7 +1328,9 @@ body {
   color: var(--vscode-descriptionForeground, #9d9d9a);
 }
 
-.mle-dlg-inline {
+.mle-dlg-inline,
+.mle-dlg-block-actions
+{
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1439,11 +1346,6 @@ body {
   border-radius: 4px;
   font-family: inherit;
   font-size: inherit;
-}
-
-.mle-dlg-input:focus {
-  outline: 1px solid var(--vscode-focusBorder, #007fd4);
-  outline-offset: -1px;
 }
 
 .mle-dlg-input.is-narrow {
@@ -1505,11 +1407,9 @@ body {
   white-space: nowrap;
 }
 
-.mle-dlg-status.is-error {
-  color: var(--vscode-errorForeground, #f48771);
-}
-
-.mle-dlg-status.is-busy {
+.mle-dlg-status.is-busy,
+.mle-meta-label
+{
   color: var(--vscode-descriptionForeground, #9d9d9a);
 }
 
@@ -1525,22 +1425,10 @@ body {
   cursor: pointer;
 }
 
-.mle-dlg-btn:hover:not([disabled]) {
-  background: var(--vscode-button-secondaryHoverBackground, #45494e);
-}
-
 .mle-dlg-btn.is-primary {
   background: var(--vscode-button-background, #0e639c);
   color: var(--vscode-button-foreground, #ffffff);
   font-weight: 600;
-}
-
-.mle-dlg-btn.is-primary:hover:not([disabled]) {
-  background: var(--vscode-button-hoverBackground, #1177bb);
-}
-
-.mle-dlg-btn.is-danger {
-  color: var(--vscode-errorForeground, #f48771);
 }
 
 .mle-dlg-btn[disabled],
@@ -1574,12 +1462,6 @@ body {
   color: var(--vscode-textPreformat-foreground, #d7ba7d);
 }
 
-.mle-dlg-block-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .mle-dlg-block-code {
   flex: 1 1 auto;
   min-width: 0;
@@ -1596,12 +1478,7 @@ body {
   white-space: pre;
 }
 
-/* ------------------------------------------------------------------ *
- * Formatting toolbar.
- * A discoverable clickable row for common formats; every button's tooltip
- * shows the shortcut it maps to. Hidden via a class toggle (persisted in the
- * webview state), re-shown from the editor context menu.
- * ------------------------------------------------------------------ */
+/* Formatting toolbar: clickable formats with shortcut tooltips. */
 .mle-toolbar {
   position: sticky;
   top: 0;
@@ -1620,13 +1497,7 @@ body {
 }
 
 /*
- * 按钮居中。
- *
- * 用户报「工具栏在左侧，大屏幕的时候不怎么方便」——按钮整排贴窗口左边，而正文
- * 居中在 820px 的窄栏里，2K/4K 屏上两者隔着一大片空白，每次点格式都要把视线和
- * 鼠标从左边缘拉回来。
- *
- * 整排按钮（含最后一个「隐藏」按钮）都放进居中的 `.mle-tb-row` 里。
+ * 工具栏按钮整排居中，避免大屏上贴左边缘、离正文窄栏太远。
  */
 .mle-tb-row {
   flex: 1 1 auto;
@@ -1664,18 +1535,60 @@ body {
   white-space: nowrap;
 }
 
-.mle-tb-btn:hover {
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+.mle-tb-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+}
+
+.mle-tb-svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.mle-tb-glyph {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.mle-tb-glyph.is-small {
+  font-size: 10.5px;
+}
+
+.mle-tb-glyph.is-bold {
+  font-weight: 700;
+}
+
+.mle-tb-glyph.is-italic {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.mle-tb-glyph.is-underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mle-tb-glyph.is-strike {
+  text-decoration: line-through;
+}
+
+.mle-tb-glyph.is-mono {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 9.5px;
+  letter-spacing: -0.04em;
 }
 
 .mle-tb-btn.is-active {
   background: var(--vscode-button-secondary-background, rgba(128, 128, 128, 0.28));
   color: var(--vscode-button-secondaryForeground, #ffffff);
-}
-
-.mle-tb-btn.is-disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .mle-tb-btn.is-disabled:hover {
@@ -1684,14 +1597,7 @@ body {
 
 /* Native tooltip (shown on hover) carries the shortcut hint. */
 /*
- * 悬停提示：显示在按钮**下方**，内容是 `data-tooltip`（按钮名 + 快捷键）。
- *
- * 为什么自己画而不是用 `title`：`title` 出现慢（约 1 秒）、样式不可控、且
- * 位置由浏览器决定，常常盖住按钮本身。工具栏的全部意义是「让新手边点边学
- * 快捷键」，提示迟到或位置漂移就白做了。
- *
- * 只设了 `position: relative` 而没有 `::after` 的旧版本是死代码——属性写了、
- * 提示一次都没出现过；这里补上真正的呈现。
+ * 自绘悬停提示：显示在按钮下方，内容来自 `data-tooltip`（按钮名 + 快捷键）。
  */
 .mle-tb-btn[data-tooltip] {
   position: relative;
@@ -1791,10 +1697,6 @@ body {
   outline: none;
 }
 
-.mle-col-input:focus {
-  border-color: var(--vscode-focusBorder, #007fd4);
-}
-
 .mle-col-editor button {
   min-height: 24px;
   padding: 2px 8px;
@@ -1804,10 +1706,6 @@ body {
   border-radius: 4px;
   cursor: pointer;
   font-size: inherit;
-}
-
-.mle-col-editor button:hover {
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
 }
 
 /* 快捷键设置面板：与公式编辑窗同一套轻量浮层语言。 */
@@ -1860,10 +1758,6 @@ body {
   cursor: pointer;
 }
 
-.mle-shortcut-close:hover {
-  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
-}
-
 .mle-shortcut-hint {
   margin: 0 0 8px;
   font-size: 0.86em;
@@ -1908,10 +1802,6 @@ body {
   cursor: pointer;
 }
 
-.mle-shortcut-input:focus {
-  border-color: var(--vscode-focusBorder, #007fd4);
-}
-
 .mle-shortcut-foot {
   display: flex;
   align-items: center;
@@ -1945,19 +1835,6 @@ body {
   color: var(--vscode-button-secondaryForeground, #ffffff);
 }
 
-.mle-shortcut-foot button:hover {
-  background: var(--vscode-button-secondaryHoverBackground, #45494e);
-}
-
-.mle-shortcut-foot .mle-shortcut-save {
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
-}
-
-.mle-shortcut-foot .mle-shortcut-save:hover {
-  background: var(--vscode-button-hoverBackground, #1177bb);
-}
-
 @media (max-width: 520px) {
   .mle-shortcut-list {
     grid-template-columns: 1fr;
@@ -1973,26 +1850,36 @@ body {
   display: none;
 }
 
-/* 外部文件更新时短暂高亮变化块 ------------------------------------------- */
-.mle-content .mle-external-changed {
-  background-color: var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.22));
-  box-shadow: inset 3px 0 0 var(--vscode-editorInfo-foreground, #3794ff);
+/* 定位目标：固定定位覆盖层（不改 ProseMirror 管理的节点属性，避免 DOM observer 重建节点）。
+   蓝色外框 + 左侧色条 + 淡蓝底，对所有块类型统一。 */
+.mle-jump-overlay {
+  position: fixed;
+  z-index: 15;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px solid var(--vscode-focusBorder, #007fd4);
+  background-color: rgba(0, 127, 212, 0.12);
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 12%, transparent);
+  box-shadow: inset 4px 0 0 var(--vscode-focusBorder, #007fd4);
   border-radius: 3px;
-  transition: background-color 0.5s ease, box-shadow 0.5s ease;
-  outline: 2px solid var(--vscode-editorInfo-foreground, #3794ff);
-  outline-offset: 2px;
 }
 
-/* 表格的表头与固定首列有不透明底色，只给外层包裹加底色会盖不住它们：
-   高亮落到每个单元格上，整张表才是完整的高亮。 */
-.mle-content .mle-external-changed th,
-.mle-content .mle-external-changed td {
-  background-color: var(--vscode-editor-background, #1e1e1e);
-  background-image: linear-gradient(
-    var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.22)),
-    var(--vscode-editor-findMatchHighlightBackground, rgba(255, 200, 0, 0.22))
-  );
-  transition: background-color 0.5s ease, background-image 0.5s ease;
+/* 跳转目标的精确子范围（问题行 / 占位文本 / 缺失链接等）：只加深蓝色背景。 */
+.mle-content .mle-jump-flash {
+  background: rgba(0, 127, 212, 0.24);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 24%, transparent);
+  border-radius: 2px;
+}
+
+/* 改动反馈（撤销操作、外部文件更新）：绿色左条 + 淡绿底，不加外框。 */
+.mle-change-overlay {
+  position: fixed;
+  z-index: 14;
+  pointer-events: none;
+  box-sizing: border-box;
+  background-color: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.28));
+  box-shadow: inset 4px 0 0 var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+  border-radius: 3px;
 }
 
 /* 章节折叠 -------------------------------------------------------------- */
@@ -2096,17 +1983,15 @@ body {
   border-bottom: 1px solid var(--vscode-widget-border, #454545);
 }
 
-.mle-lint-title {
-  font-weight: 600;
-}
-
 .mle-lint-summary {
   flex: 1;
   color: var(--vscode-descriptionForeground, #9d9d9a);
   font-size: 0.9em;
 }
 
-.mle-lint-close {
+.mle-lint-close,
+.mle-meta-close
+{
   border: none;
   background: transparent;
   color: var(--vscode-foreground, #cccccc);
@@ -2139,8 +2024,6 @@ body {
   text-align: center;
   font-weight: 700;
 }
-
-.mle-lint-item.is-error .mle-lint-dot { color: var(--vscode-errorForeground, #f48771); }
 .mle-lint-item.is-warning .mle-lint-dot { color: var(--vscode-editorWarning-foreground, #cca700); }
 .mle-lint-item.is-info .mle-lint-dot { color: var(--vscode-editorInfo-foreground, #3794ff); }
 
@@ -2200,19 +2083,6 @@ body {
   justify-content: space-between;
 }
 
-.mle-meta-title {
-  font-weight: 600;
-}
-
-.mle-meta-close {
-  border: none;
-  background: transparent;
-  color: var(--vscode-foreground, #cccccc);
-  cursor: pointer;
-  font-size: 1.1em;
-  line-height: 1;
-}
-
 .mle-meta-form {
   display: flex;
   flex-direction: column;
@@ -2226,10 +2096,6 @@ body {
   gap: 8px;
 }
 
-.mle-meta-label {
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-}
-
 .mle-meta-input {
   min-width: 0;
   padding: 4px 6px;
@@ -2240,10 +2106,6 @@ body {
   font-family: inherit;
   font-size: inherit;
   outline: none;
-}
-
-.mle-meta-input:focus {
-  border-color: var(--vscode-focusBorder, #007fd4);
 }
 
 .mle-meta-hint {
@@ -2273,190 +2135,4 @@ body {
   background: var(--vscode-button-background, #0e639c);
   color: var(--vscode-button-foreground, #ffffff);
   border-color: transparent;
-}
-
-.mle-meta-save:hover {
-  background: var(--vscode-button-hoverBackground, #1177bb);
-}
-
-/* 图表自动编号与图目录 -------------------------------------------------- */
-.mle-content .mle-fig-label {
-  display: block;
-  margin: 0.35em 0;
-  padding: 0 0.1em;
-  min-height: 1.3em;
-  font-size: 0.85em;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-  user-select: none;
-}
-
-.mle-fig-list-block {
-  margin: 0.6em 0 1.2em;
-  padding: 0.6em 0.9em;
-  border: 1px dashed var(--vscode-widget-border, #454545);
-  border-radius: 6px;
-  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.06));
-}
-
-.mle-fig-list-head {
-  margin-bottom: 0.4em;
-}
-
-.mle-fig-list-title {
-  font-size: 0.8em;
-  letter-spacing: 0.08em;
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-}
-
-.mle-fig-list-items {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2em;
-}
-
-.mle-fig-list-item {
-  color: var(--vscode-textLink-foreground, #3794ff);
-  text-decoration: none;
-  font-size: 0.92em;
-}
-
-.mle-fig-list-item:hover {
-  text-decoration: underline;
-}
-
-.mle-fig-list-empty {
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-  font-size: 0.9em;
-}
-
-.mle-fig-add-caption {
-  margin-left: 0.6em;
-  padding: 0 6px;
-  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
-  border-radius: 3px;
-  background: transparent;
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-  font-size: 0.9em;
-  cursor: pointer;
-}
-
-.mle-fig-add-caption:hover {
-  color: var(--vscode-foreground, #cccccc);
-}
-
-.mle-fig-caption {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4em;
-  margin: 0.35em 0;
-  padding: 0 0.1em;
-  min-height: 1.3em;
-  font-size: 0.85em;
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-}
-
-.mle-fig-caption-label {
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.mle-fig-caption-text {
-  min-width: 4em;
-  color: var(--vscode-foreground, #cccccc);
-  outline: none;
-}
-
-.mle-fig-caption-text.is-empty::before {
-  content: '输入图表标题…';
-  color: var(--vscode-descriptionForeground, #9d9d9a);
-}
-
-.mle-fig-caption-label {
-  user-select: none;
-}
-
-.mle-fig-caption-text {
-  display: inline-block;
-  flex: 1 1 auto;
-  min-height: 1.3em;
-}
-
-.mle-fig-caption-text {
-  display: block;
-}
-
-/* 图表引用芯片与选择器 -------------------------------------------------- */
-.mle-fig-ref {
-  display: inline-block;
-  padding: 0 0.35em;
-  margin: 0 0.1em;
-  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
-  border-radius: 3px;
-  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.08));
-  color: var(--vscode-textLink-foreground, #3794ff);
-  font-size: 0.92em;
-  cursor: pointer;
-  user-select: none;
-}
-
-.mle-fig-ref:hover {
-  text-decoration: underline;
-}
-
-.mle-fig-ref.is-missing {
-  color: var(--vscode-errorForeground, #f48771);
-  border-color: var(--vscode-errorForeground, #f48771);
-}
-
-.mle-ref-picker {
-  position: fixed;
-  z-index: 95;
-  width: 300px;
-  max-height: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  background: var(--vscode-editorWidget-background, #252526);
-  color: var(--vscode-editorWidget-foreground, #cccccc);
-  border: 1px solid var(--vscode-widget-border, #454545);
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
-  font-family: var(--vscode-font-family);
-  font-size: var(--vscode-font-size, 13px);
-}
-
-.mle-ref-picker-input {
-  padding: 3px 6px;
-  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
-  border-radius: 3px;
-  background: var(--vscode-input-background, #3c3c3c);
-  color: var(--vscode-input-foreground, #cccccc);
-  font-family: inherit;
-  font-size: inherit;
-  outline: none;
-}
-
-.mle-ref-picker-list {
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-}
-
-.mle-ref-picker-item {
-  padding: 4px 6px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.mle-ref-picker-item.is-active,
-.mle-ref-picker-item:hover {
-  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16));
-}
-
-.mle-ref-picker-empty {
-  padding: 8px 6px;
-  color: var(--vscode-descriptionForeground, #9d9d9a);
 }

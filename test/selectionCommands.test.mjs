@@ -1,21 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-
-function open(content) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const open = content => openTestEditor(content);
 
 function press(editor, chord) {
   const parts = chord.split('+');

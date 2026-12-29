@@ -1,26 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 const { filterSlashItems, SLASH_ITEMS } = await import('../dist/test/slashMenu.js');
 const { extractFigures } = await import('../dist/test/figures.js');
 const { SHORTCUT_BINDINGS } = await import('../dist/test/shortcuts.js');
 
-function open(content) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  if (content !== undefined) {
-    editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
-  }
-  return editor;
-}
+const open = content => openTestEditor(content);
 
 function press(editor, chord) {
   const parts = chord.split('+');
@@ -119,6 +107,18 @@ test('侧栏图表索引把 PlantUML 计为图，摘要跳过 @startuml/@enduml 
   ].join('\n');
   const figures = extractFigures(md);
   assert.deepEqual(figures, [
-    { kind: 'figure', index: 1, line: 2, detail: 'Alice -> Bob : 你好' },
+    { kind: 'figure', line: 2, detail: 'Alice -> Bob : 你好' },
   ]);
+});
+
+test('构建产物里的 PlantUML 引擎 chunk 必须是合法 JS（不能压坏 TeaVM 标签语句）', async () => {
+  const metaPath = fileURLToPath(new URL('../dist/meta.json', import.meta.url));
+  if (!existsSync(metaPath)) return; // 还没构建 webview 时跳过
+  const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+  const chunk = Object.keys(meta.outputs).find(
+    file => (meta.outputs[file].inputs || {})['node_modules/@plantuml/core/plantuml.js']
+  );
+  assert.ok(chunk, '构建产物里找不到 PlantUML 引擎 chunk');
+  const mod = await import(pathToFileURL(path.resolve(path.dirname(metaPath), '..', chunk)).href);
+  assert.equal(typeof mod.renderToString, 'function', '引擎 chunk 应导出 renderToString');
 });

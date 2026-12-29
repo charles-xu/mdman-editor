@@ -1,17 +1,4 @@
-/**
- * 把放大查看层里的 Mermaid 图复制成图片（PNG）到剪贴板。
- *
- * 为什么是「SVG → canvas → PNG」而不是直接复制 SVG 文本：用户要的是能贴进
- * Word / 聊天软件 / 文档里的**图片**（SVG 文本贴出去多数软件只当纯文字）。
- * 画布先铺白底：redux-color 主题的节点底色是白、文字是深色 #28253D，透明底
- * 贴到深色窗口里会看不清字；编辑器里与导出的 DOCX 也都是白底。
- *
- * 拆成可注入的小工具（`CopyEnv`）是为了能在 jsdom 里钉住状态机：
- *   - 成功：`ClipboardItem` 写 `image/png` → 返回 `'png'`；
- *   - PNG 路径失败（无 canvas / 无 ClipboardItem / 无权限）→ 退回复制 SVG 文本
- *     （`navigator.clipboard.writeText`）→ 返回 `'svg'`，至少不白按；
- *   - 两条都失败 → `'failed'`。
- */
+/** 把放大查看层里的图复制成图片到剪贴板（PNG 优先，失败退回 SVG 文本）。 */
 
 export type CopyOutcome = 'png' | 'svg' | 'failed';
 

@@ -1,19 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { openTestEditor } from './fixtures/editor.mjs';
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-
-function open() {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  return createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-}
+const open = () => openTestEditor();
 
 /**
  * Faithful typing simulation.

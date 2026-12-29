@@ -1,19 +1,6 @@
-/**
- * Anchored single-field prompt.
- *
- * Why this exists: the first link flow used `vscode.window.showInputBox`, which
- * VS Code draws at the TOP of the window - physically far from the caret the
- * user is looking at. On a tall editor that means typing a URL while staring at
- * a box hundreds of pixels away, and having to hunt for it at all. The fix is
- * the same principle as the right-click menu: if the interaction belongs to a
- * spot in the document, draw it at that spot.
- *
- * Design rules (shared with `contextMenu.ts`):
- *  - Appended to `document.body`, NEVER inside ProseMirror's view tree. A
- *    foreign child there produces spurious mutations and can destroy the view.
- *  - Measured then clamped, so a prompt near a screen edge stays fully visible.
- *  - Only one prompt at a time; opening a second closes the first.
- */
+/** Anchored single-field prompt, drawn near the caret (measure then clamp). */
+
+import { button, el } from './dom';
 
 export interface PromptOptions {
   /** Anchor in viewport coordinates (caret or pointer position). */
@@ -52,38 +39,25 @@ export function promptOpen(): boolean {
 export function showPrompt(options: PromptOptions): PromptHandle {
   closeActive?.();
 
-  const panel = document.createElement('div');
-  panel.className = 'mle-prompt';
+  const panel = el('div', 'mle-prompt');
   panel.setAttribute('role', 'dialog');
 
-  const row = document.createElement('div');
-  row.className = 'mle-prompt-row';
+  const row = el('div', 'mle-prompt-row');
 
-  const input = document.createElement('input');
+  const input = el('input', 'mle-prompt-input');
   input.type = 'text';
-  input.className = 'mle-prompt-input';
   input.spellcheck = false;
   if (options.label) input.setAttribute('aria-label', options.label);
   if (options.placeholder) input.placeholder = options.placeholder;
   input.value = options.value ?? '';
 
-  const ok = document.createElement('button');
-  ok.type = 'button';
-  ok.className = 'mle-prompt-ok';
-  ok.textContent = options.okLabel ?? '确定';
-
-  const cancel = document.createElement('button');
-  cancel.type = 'button';
-  cancel.className = 'mle-prompt-cancel';
-  cancel.textContent = '取消';
+  const ok = button('mle-prompt-ok', options.okLabel ?? '确定');
+  const cancel = button('mle-prompt-cancel', '取消');
 
   row.append(input, ok, cancel);
   panel.append(row);
   if (options.label) {
-    const caption = document.createElement('div');
-    caption.className = 'mle-prompt-label';
-    caption.textContent = options.label;
-    panel.prepend(caption);
+    panel.prepend(el('div', 'mle-prompt-label', options.label));
   }
 
   let done = false;

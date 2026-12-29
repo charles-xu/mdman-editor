@@ -1,10 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
-
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
+import { openTestEditor } from './fixtures/editor.mjs';
 const { parseFootnoteDefinition, findFootnoteRefs, renderDefinition, numberFootnotes } =
   await import('../dist/test/footnotes.js');
 
@@ -90,18 +86,7 @@ test('从未被引用的定义也拿到编号，而不是隐身', () => {
 
 // ---- 端到端 -----------------------------------------------------------
 
-function open(content) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  if (content !== undefined) {
-    editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
-  }
-  return editor;
-}
+const open = content => openTestEditor(content);
 
 test('打开含脚注的文件：生成真节点而不是纯文本', () => {
   const editor = open('配置必须轮换[^1]，详见规范[^gb39786]。\n\n[^1]: 周期不超过一年\n[^gb39786]: ISO 9001-2015\n');

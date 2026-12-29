@@ -126,3 +126,45 @@ test('隐藏按钮提示使用传入的当前快捷键（自定义后跟着变�
   assert.doesNotMatch(tip, /Ctrl\+Alt\+H/, '旧默认键位不应再出现在提示里');
   custom.dispose();
 });
+
+test('带 icon 的按钮显示图标而非文字，提示与 aria-label 仍保留名称', () => {
+  const handle = createToolbar(group([
+    {
+      id: 'bold',
+      label: '加粗',
+      icon: '<span class="mle-tb-glyph is-bold">B</span>',
+      hint: 'Ctrl+B',
+      isActive: () => false,
+      run: () => {},
+    },
+  ]), () => {});
+  const btn = handle.el.querySelector('[data-id="bold"]');
+  assert.ok(btn.classList.contains('mle-tb-iconbtn'), '图标按钮应有专门的紧凑样式类');
+  assert.equal(btn.getAttribute('aria-label'), '加粗');
+  assert.match(btn.getAttribute('data-tooltip'), /加粗 \(Ctrl\+B\)/);
+  assert.equal(btn.querySelector('.mle-tb-glyph').textContent, 'B');
+  assert.ok(!btn.textContent.includes('加粗'), '图标按钮不应再渲染文字标签');
+  assert.ok(handle.el.querySelector('.mle-tb-hide .mle-tb-svg'), '隐藏按钮也用图标');
+  handle.dispose();
+});
+
+test('图标按钮的动态提示会更新，但不会抹掉图标', () => {
+  let issues = 0;
+  const handle = createToolbar(group([
+    {
+      id: 'lint-toggle',
+      label: '文档体检',
+      icon: '<svg class="mle-tb-svg"></svg>',
+      hint: '检查',
+      isActive: () => false,
+      dynamicLabel: () => ({ label: '文档体检', hint: issues > 0 ? `${issues} 项问题` : '检查' }),
+      run: () => {},
+    },
+  ]), () => {});
+  const btn = handle.el.querySelector('[data-id="lint-toggle"]');
+  issues = 3;
+  handle.refresh();
+  assert.ok(btn.querySelector('.mle-tb-svg'), 'refresh 后图标必须还在');
+  assert.match(btn.getAttribute('data-tooltip'), /文档体检 \(3 项问题\)/);
+  handle.dispose();
+});

@@ -1,24 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { dom, openTestEditor } from './fixtures/editor.mjs';
 
-const dom = installDom();
-
-const { createEditor } = await import('../dist/test/realEditor.js');
-const { applyExternalContent } = await import('../dist/test/externalContent.js');
-
-function open(content = '原始文本\n') {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  // 宿主推内出走这条路径（与产品同一个函数），否则 setContent 会把外部状态写进撤销栈，
-  // 第一条 Ctrl+Z 就不是在撤销用户自己的编辑。
-  applyExternalContent(editor, content.endsWith('\n') ? content.slice(0, -1) : content);
-  return editor;
-}
+const open = (content = '原始文本\n') =>
+  openTestEditor(content.endsWith('\n') ? content.slice(0, -1) : content, { external: true });
 
 function press(editor, key, modifiers = {}) {
   const event = new dom.window.KeyboardEvent('keydown', {

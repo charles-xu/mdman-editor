@@ -10,6 +10,7 @@ import {
 import { FigureProvider } from './figures';
 import type { SelfTestCase } from '../shared/protocol';
 import { registerDocxCommands } from './docxCommands';
+import { registerWebExportCommands } from './webExport';
 import { headingNumberingModeFor, setHeadingNumberingOverride } from './headingNumberingState';
 import { WordCountStatus } from './wordCount';
 import { activeMarkdownDocument, activeTabUri } from './activeDocument';
@@ -122,19 +123,8 @@ function activateInner(
       MarkdownLiveEditorProvider.viewType,
       provider,
       {
-        // **Keep every markdown tab alive.** Switching away used to destroy the
-        // webview, and coming back had to re-download, re-parse and re-execute
-        // the entry bundle - measured 337 ms of script work plus 64 ms of paint
-        // for a 90-paragraph document (450-900 ms total). The same build loaded
-        // a second time in the same browser profile takes 63 ms, because V8's
-        // code cache is warm; a webview gets a fresh origin every time, so that
-        // cache never hits. The browser never shows this because its tabs are
-        // never unloaded.
-        //
-        // Cost of keeping them: measured ~6 MB JS heap for a text document and
-        // ~12 MB with one Mermaid diagram (scripts/tmp/perf/probe-heap.mjs).
-        // Hidden webviews cannot receive messages, so the host re-syncs content
-        // when the panel becomes visible again - see `onDidChangeViewState`.
+        // 保留每个 Markdown 标签的 webview（retainContextWhenHidden）：隐藏的 webview
+        // 收不到消息，面板重新可见时由 `onDidChangeViewState` 重新同步内容。
         webviewOptions: { retainContextWhenHidden: true },
         supportsMultipleEditorsPerDocument: false,
       }
@@ -151,19 +141,7 @@ function activateInner(
     treeView.onDidChangeVisibility(() => provider.refreshViewportWatch())
   );
 
-  /**
-   * Show `fileLine` as the current chapter in the outline.
-   *
-   * Reveal only when the heading actually changed: `reveal` scrolls the tree
-   * and takes the selection, and doing that on every scroll frame would fight
-   * the user for the tree's scrollbar. `focus: false` is deliberate - revealing
-   * steals focus in some VS Code versions, and the user is typing in the editor.
-   *
-   * `fileLine` is 1-based and in the same convention as the tree's own lines
-   * (both come from the file on disk), so the only conversion is the 1-based to
-   * 0-based one. Everything crossing the wire is already a file line; the
-   * renderer is the side that owns the front-matter arithmetic.
-   */
+  /** Show `fileLine` as the current chapter in the outline. */
   const followOutline = (document: vscode.TextDocument, fileLine: number): void => {
     // The outline already tracks the active document; a message for another
     // file must not move the highlight.
@@ -209,16 +187,9 @@ function activateInner(
       if (activeMarkdownDocument() === event.document) scheduleOutline(event.document);
     }),
     /**
-     * 文档关闭后，大纲不能继续显示它的内容。
-     *
-     * 用户 2026-12-16 报的：「当文档关闭时，大纲窗口和内容都还在。」
-     *
-     * 根因是 `refresh(undefined)` 的语义：它保留当前文档（滚动时「没有新文档就
-     * 别动」需要这个行为）。所以「没有活动文档」那一次刷新什么也没做，面板停在
-     * 已经关闭的那个文件上，点标题也跳不动。
-     *
-     * 只在关掉的**就是**面板当前指向的文档时才清空：`OutlineProvider` 是单例，
-     * 开着 A 和 B 时关掉 B，A 的大纲必须留着。
+     * 文档关闭后，大纲不能继续显示它的内容。`refresh(undefined)` 会保留当前文档，
+     * 所以「没有活动文档」时面板会停在已关闭的文件上；只在关掉的正是面板当前
+     * 指向的文档时才清空（`OutlineProvider` 是单例，开着 A/B 时关 B 要保留 A）。
      */
     vscode.workspace.onDidCloseTextDocument(document => {
       wordCount.forget(document.uri);
@@ -266,22 +237,24 @@ function activateInner(
         if (provider.revealHeading(document.uri, heading)) return;
         // No live rich view: open the raw source at that line instead of
         // pretending the jump worked.
-        const position = new vscode.Position(heading.line, 0);
-        await vscode.window.showTextDocument(document, {
-          selection: new vscode.Selection(position, position),
+        const line = document.lineAt(heading.line);
+        const editor = await vscode.window.showTextDocument(document, {
+          selection: new vscode.Selection(line.range.start, line.range.end),
           preview: false,
         });
+        editor.revealRange(line.range, vscode.TextEditorRevealType.InCenter);
       }
     ),
     vscode.commands.registerCommand('mdman.revealFigure', async (entry: { line: number }) => {
       const document = activeMarkdownDocument();
       if (!document) return;
       if (provider.revealLine(document.uri, entry.line)) return;
-      const position = new vscode.Position(entry.line, 0);
-      await vscode.window.showTextDocument(document, {
-        selection: new vscode.Selection(position, position),
+      const line = document.lineAt(entry.line);
+      const editor = await vscode.window.showTextDocument(document, {
+        selection: new vscode.Selection(line.range.start, line.range.end),
         preview: false,
       });
+      editor.revealRange(line.range, vscode.TextEditorRevealType.InCenter);
     }),
     vscode.commands.registerCommand('mdman.lint', async () => {
       const uri = activeTabUri();
@@ -330,6 +303,7 @@ function activateInner(
   // Save is owned by docxCommands (a single save point), so only the pure
   // flush is passed here.
   registerDocxCommands(context, uri => provider.flush(uri), provider);
+  registerWebExportCommands(context, uri => provider.flush(uri));
 
   // 兜底：把未捕获的宿主侧异常也写进输出通道，避免"没有任何日志"的失败。
   const onUnhandled: NodeJS.UnhandledRejectionListener = (reason) => {

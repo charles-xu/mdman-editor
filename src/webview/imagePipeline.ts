@@ -1,31 +1,4 @@
-/**
- * Image paste / drop / host-saved handling.
- *
- * ── Why this is its own module ───────────────────────────────────────────
- *
- * It is the one block left in `main.ts` that is genuinely self-contained: its
- * only shared inputs are three things that can be injected (the editor, the
- * post function, and how to show an out-of-sync banner), and its one piece of
- * state - `pendingImages` - is private to it. Everything else in the renderer
- * entry reads or writes the same module-level `options` / `documentVersion` /
- * `sync`, so moving that out would mean inventing a shared context object,
- * which trades file size for coupling.
- *
- * ── The round trip ───────────────────────────────────────────────────────
- *
- * The renderer cannot write a file. `insertImageFile` reads the bytes, posts
- * `image.paste` with a request id, and remembers where the image belongs; the
- * host saves it and answers `image.saved` with the relative path, and
- * `handleImageSaved` inserts an `image` node at that remembered position.
- *
- * The position is remembered rather than taken at answer time because the
- * answer arrives after an await: the caret may have moved (or the user may have
- * clicked elsewhere), and the image must land where it was dropped, not where
- * the caret happens to be when the host replies.
- *
- * A `dialog` request (Ctrl+Shift+I) has no remembered job - it is a deliberate
- * "insert here" - so it falls back to the current caret.
- */
+/** Image paste / drop / host-saved handling: bytes go to the host, nodes insert on image.saved. */
 import type { Editor } from '@tiptap/core';
 import type { HostToWebview } from '../shared/protocol';
 import { EXT_BY_MIME } from '../shared/protocol';

@@ -1,18 +1,4 @@
-/**
- * `- [ ] ` must become a checkbox.
- *
- * TipTap's own TaskItem input rule is a `wrappingInputRule` that wraps the
- * current textblock in `taskItem` - but `taskItem` may only live inside a
- * `taskList`, so the wrap produces an invalid structure and the rule fails
- * silently. Measured in the real webview: typing `- [ ] 待办` leaves a plain
- * bullet list whose text is `\[ \] 待办`, and the serializer escapes it, so the
- * marker degrades.
- *
- * Rather than doing schema surgery on the rule's transaction, this fires on the
- * same `handleTextInput` hook, deletes the marker, and hands the conversion to
- * `toggleList` - the tested command path that already knows how to rebuild
- * lists.
- */
+/** `- [ ] ` must become a checkbox (custom input rule wrapping a valid task list). */
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 

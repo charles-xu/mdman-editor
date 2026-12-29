@@ -1,25 +1,4 @@
-/**
- * Bounded presentation state for a hidden webview.
- *
- * `retainContextWhenHidden: false` lets VS Code destroy the renderer when a tab
- * is backgrounded, which is the difference between "10 markdown tabs" and "10
- * markdown tabs each holding a full ProseMirror + Mermaid instance". What may
- * be persisted is presentation ONLY:
- *
- *   version + documentVersion + selection + scrollTop
- *
- * Never document content, never editor state, never anything the host owns.
- *
- * Parsing is strict about the fields it owns and **tolerant of sibling keys**.
- * Strictness is what makes a stale payload degrade to "no restore" instead of a
- * wrong cursor — but that job is done by the `v` check and by validating every
- * field of the cursor itself, not by rejecting the whole object. Rejecting the
- * whole object on an unexpected key is what broke scroll restore: `setState` is
- * a single shared bag, so writing the spelling ignore-list (or the toolbar's
- * hidden flag, or the zoom level) produced a payload that failed validation and
- * silently threw the cursor and scroll position away. See the regression test
- * "同一条 webview 状态里还有别的键时也必须能恢复".
- */
+/** Bounded presentation state persisted for a hidden webview (selection + scroll). */
 
 export const PRESENTATION_STATE_VERSION = 1 as const;
 

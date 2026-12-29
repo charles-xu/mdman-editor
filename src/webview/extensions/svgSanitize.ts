@@ -1,16 +1,4 @@
-/**
- * Defence in depth for Mermaid's SVG output.
- *
- * Mermaid is configured with `securityLevel: 'strict'`, which already forbids
- * click handlers and raw HTML in the diagram source. This pass exists because
- * the output is assigned with `innerHTML`: if a future Mermaid version (or a
- * diagram type) regresses that guarantee, the editor should not become the
- * place where a document's diagram gets to run code.
- *
- * It is deliberately narrow - it removes the things that EXECUTE, not the
- * things that only look different, so a legitimate diagram keeps its shapes,
- * text, markers and styles.
- */
+/** Defence in depth for Mermaid's SVG output. */
 
 /** Attributes that can run script when a node is inserted. */
 const EVENT_ATTRIBUTE = /^on/i;
@@ -56,18 +44,7 @@ export function dedupeTagAttributes(markup: string): string {
   });
 }
 
-/**
- * Strip executable content from an SVG string. Returns the cleaned markup.
- *
- * Parsing is done with `DOMParser` in `image/svg+xml`, which builds an inert
- * document: nothing in it runs while we walk it.
- *
- * FAIL CLOSED: if the markup does not parse, this returns an EMPTY string
- * rather than the original. Returning the original would hand `innerHTML` any
- * markup we could not inspect - which is exactly the input an attacker would
- * craft. A diagram that fails to parse is broken anyway; it is better to show
- * nothing than to show something unvetted.
- */
+/** Strip executable content from an SVG string; returns cleaned markup or empty on failure. */
 export function sanitizeSvg(markup: string): string {
   let doc: Document;
   try {

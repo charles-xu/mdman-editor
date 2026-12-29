@@ -16,22 +16,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom } from './fixtures/jsdom.mjs';
+import { dom, openTestEditor } from './fixtures/editor.mjs';
+const { editingMermaidCount } = await import('../dist/test/realEditor.js');
 
-const dom = installDom();
-
-const { createEditor, editingMermaidCount } = await import('../dist/test/realEditor.js');
-
-function openEditor(markdown = '```mermaid\ngraph LR\n  A --> B\n```\n') {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  const editor = createEditor(el, { mermaidTheme: 'default', mermaidLook: 'classic' }, {
-    onDocumentChanged: () => {},
-    onLinkClick: () => {},
-  });
-  editor.commands.setContent(markdown, { contentType: 'markdown', emitUpdate: false });
-  return editor;
-}
+const openEditor = (markdown = '```mermaid\ngraph LR\n  A --> B\n```\n') => openTestEditor(markdown);
 
 /** 真实按键的目标：焦点元素。焦点在 contenteditable 根上。 */
 function pressEscape(editor) {

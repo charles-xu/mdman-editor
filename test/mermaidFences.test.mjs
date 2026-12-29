@@ -82,3 +82,48 @@ test('围栏内容剥掉开围栏缩进，更深的相对缩进保留', () => {
   const [fence] = scanMermaidFences(markdown);
   assert.equal(fence.code, 'graph TD\n  A --> B', '只剥围栏那层缩进，块内相对缩进要留着');
 });
+const { scanPlantumlFences } = await import(
+  new URL('../resources/docx-pipeline/scripts/lib/mermaid-fences.mjs', import.meta.url).href
+);
+
+test('PlantUML 围栏：plantuml / puml 都识别，普通代码块不混入', () => {
+  const markdown = [
+    '```plantuml',
+    '@startuml',
+    'Alice -> Bob',
+    '@enduml',
+    '```',
+    '',
+    '~~~puml',
+    '@startuml',
+    'A -> B',
+    '@enduml',
+    '~~~',
+    '',
+    '```mermaid',
+    'graph LR; A-->B',
+    '```',
+    '',
+  ].join('\n');
+  const fences = scanPlantumlFences(markdown);
+  assert.equal(fences.length, 2);
+  assert.match(fences[0].code, /Alice -> Bob/);
+  assert.match(fences[1].code, /A -> B/);
+  assert.ok(fences.every(f => f.closed), '两个围栏都应识别为闭合');
+  assert.equal(scanMermaidFences(markdown).length, 1, 'mermaid 扫描不受 plantuml 影响');
+});
+
+test('PlantUML 围栏：支持列表缩进与引用块，未闭合如实报告', () => {
+  const indented = '- 步骤\n\n    ```plantuml\n    @startuml\n    A -> B\n    @enduml\n    ```\n';
+  const [fence] = scanPlantumlFences(indented);
+  assert.ok(fence.closed);
+  assert.match(fence.code, /A -> B/);
+  assert.ok(!fence.code.includes('    @startuml'), '应剥掉开围栏缩进');
+
+  const quoted = '> ```puml\n> @startuml\n> A -> B\n> @enduml\n> ```\n';
+  assert.equal(scanPlantumlFences(quoted).length, 1);
+
+  const unclosed = scanPlantumlFences('```plantuml\n@startuml\nA -> B\n');
+  assert.equal(unclosed.length, 1);
+  assert.equal(unclosed[0].closed, false);
+});

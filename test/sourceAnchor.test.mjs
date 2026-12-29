@@ -26,7 +26,7 @@ const dom = installDom();
 
 const { createHarnessEditor } = await import('../dist/test/roundtripHarness.js');
 const { splitFrontMatter } = await import('../dist/test/frontmatter.js');
-const { mapBlocksToSourceLines, normalizeForAnchor } = await import('../dist/test/sourceAnchor.js');
+const { mapBlocksToSourceLines, normalizeForAnchor, blockSearchText } = await import('../dist/test/sourceAnchor.js');
 const { topLevelBlocks } = await import('../dist/test/sync.js');
 
 const element = document.createElement('div');
@@ -36,7 +36,7 @@ const editor = createHarnessEditor(element);
 /** Exactly what main.ts does: one text per top-level node, in order. */
 function blockTexts() {
   const texts = [];
-  editor.state.doc.forEach(node => texts.push(node.textContent));
+  editor.state.doc.forEach(node => texts.push(blockSearchText(node)));
   return texts;
 }
 
@@ -122,6 +122,7 @@ test('blocks that cannot be matched are interpolated, never dropped', () => {
   const texts = blockTexts();
   const mapped = mapBlocksToSourceLines(body, texts);
   assert.equal(mapped.length, texts.length);
+  assert.equal(mapped[1], 2, '表格块应锚到表头行（0-based 2）');
   assert.ok(mapped.every(line => line >= 0 && line < body.split('\n').length));
   // The closing paragraph must be found, not left at line 0.
   const closing = mapped[mapped.length - 1];
@@ -136,4 +137,23 @@ test('normalizeForAnchor ignores decoration and whitespace but keeps words', () 
   assert.equal(normalizeForAnchor('# 标题 *强调*'), '标题强调');
   assert.equal(normalizeForAnchor('- **粗体** 与 `代码`'), '粗体与代码');
   assert.equal(normalizeForAnchor('a b'), 'ab');
+});
+test('图片-only 段落用 alt/src 作为锚点文本，并映射到图片所在行', () => {
+  const body = '前文段落足够长用来定位。\n\n![架构](assets/a.png)\n\n结尾段落足够长用来定位。\n';
+  editor.commands.setContent(body, { contentType: 'markdown' });
+  const texts = [];
+  editor.state.doc.forEach(node => texts.push(blockSearchText(node)));
+  assert.equal(normalizeForAnchor(texts[1]), '架构assets/a.png');
+  const mapped = mapBlocksToSourceLines(body, texts);
+  assert.equal(mapped[1], 2, '图片段落应落在第 3 行（0-based 2）');
+});
+
+test('图表索引行（1-based）对应到图块所在行', () => {
+  const body = '前文段落足够长用来定位。\n\n```mermaid\ngraph LR\n  A --> B\n```\n';
+  editor.commands.setContent(body, { contentType: 'markdown' });
+  const texts = [];
+  const types = [];
+  editor.state.doc.forEach(node => { texts.push(blockSearchText(node)); types.push(node.type.name); });
+  const mapped = mapBlocksToSourceLines(body, texts, types);
+  assert.equal(mapped[1], 2, 'mermaid 块应落在围栏起始行（0-based 2）');
 });
