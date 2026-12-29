@@ -135,13 +135,14 @@ test('端到端：HTML 单文件自包含（TOC 锚点、MathML、图片内嵌�
       '<span id="sec-2"></span>',
       'href="#sec-1"',
       '<math',
-      '<math display="block"',
       'data:image/png;base64,',
       'class="page-break"',
       '图: 示例图',
     ]) {
       assert.ok(html.includes(needle), `HTML 缺少片段：${needle}`);
     }
+    // pandoc 各版本给 <math> 写属性的顺序不同，按属性本身断言而不依赖固定顺序。
+    assert.match(html, /<math\b[^>]*\bdisplay="block"/, '块级公式应输出为 display="block" 的 MathML');
     assert.ok(!/src="assets\//.test(html), '图片必须内嵌为 data URI');
     assert.ok(!/<img[^>]+src="(?!data:)/.test(html), '不应存在未内嵌的 img');
   } finally {
@@ -180,9 +181,10 @@ test('端到端：EPUB 3 含 mimetype / OPF / nav / 正文、图片与 MathML', 
     const xhtml = names.filter(name => /\.xhtml$/i.test(name) && !/(^|\/)(nav|toc)\.xhtml$/i.test(name));
     assert.ok(xhtml.length > 0, '缺少正文 XHTML');
     const content = xhtml.map(name => parts.get(name).toString('utf8')).join('\n');
-    for (const needle of ['<h1', '<math', 'display="block"', 'page-break', '图: 示例图']) {
+    for (const needle of ['<h1', '<math', 'page-break', '图: 示例图']) {
       assert.ok(content.includes(needle), `EPUB 正文缺少：${needle}`);
     }
+    assert.match(content, /<math\b[^>]*\bdisplay="block"/, 'EPUB 正文的块级公式应为 display="block" 的 MathML');
     assert.ok(names.some(name => /\.(png|jpg|jpeg|svg)$/i.test(name)), 'EPUB 里没有图片');
     const nav = parts.get(navName).toString('utf8');
     assert.ok(!/<a\b[^>]*>\s*<a\b/.test(nav), '导航里不应出现嵌套 <a>');

@@ -338,7 +338,8 @@ test('列表续段：编号项之间的正文段加 numId=0，下一编号项仍
     assert.equal((patchedXml.match(/<w:numId w:val="0"\/>/g) || []).length >= 2, true, patchedXml.slice(0, 600));
     const gfm = spawnSync('pandoc', [outDocx, '-f', 'docx+styles', '-t', 'gfm', '--wrap=none'], { encoding: 'utf8' });
     assert.equal(gfm.status, 0, gfm.stderr);
-    const md = gfm.stdout.replace(/\r/g, '');
+    // docx+styles 会给带段落样式的列表项套 <div data-custom-style>，去掉包装后再看编号标记。
+    const md = gfm.stdout.replace(/\r/g, '').replace(/<\/?div\b[^>]*>/g, '');
     assert.match(md, /\n2\.\s+第二项/, `第二项应保持连续编号 2.：\n${md}`);
     assert.match(md, /\n3\.\s+第三项/, `第三项应保持连续编号 3.：\n${md}`);
     assert.ok(!/\n1\.\s+第二项/.test(md), `第二项不应重新从 1. 计数：\n${md}`);
