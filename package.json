@@ -147,22 +147,6 @@
         "title": "MDMan: 移除缺失资源引用"
       },
       {
-        "command": "mdman.history.diff",
-        "title": "MDMan: 查看上次外部改动"
-      },
-      {
-        "command": "mdman.history.restore",
-        "title": "MDMan: 恢复上次外部改动前"
-      },
-      {
-        "command": "mdman.history.list",
-        "title": "MDMan: 历史快照（查看/恢复）"
-      },
-      {
-        "command": "mdman.history.blocks",
-        "title": "MDMan: 按块恢复快照…"
-      },
-      {
         "command": "mdman.review.open",
         "title": "MDMan: 打开批注"
       },

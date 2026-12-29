@@ -10,7 +10,6 @@ import { renderWebviewHtml } from './html';
 import { openWithOs } from './openExternal';
 import { SourcePaneSync } from './sourcePane';
 import { defaultImageName, saveImage } from './assets';
-import { historyRoot, recordSnapshot } from './historyStore';
 import { loadReviewState, reviewFile } from './reviewStore';
 import { handleReviewAction, isReviewActionMessage } from './reviewHost';
 import type {
@@ -674,16 +673,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     const text = event.document.getText();
     // Every content change on a document we show is the newest known state,
     // whoever made it (this pane, the raw pane, an agent).
-    const previous = this.lastGoodText.get(key);
     const applied = this.lastApplied.get(key);
     const echo = applied !== undefined && applied === text;
-    if (!echo && !event.document.isDirty && previous !== undefined && !sameText(previous, text)) {
-      try {
-        recordSnapshot(historyRoot(event.document.uri.fsPath), previous);
-      } catch {
-        // History is a convenience; never block the actual sync on it.
-      }
-    }
     this.lastGoodText.set(key, text);
     if (echo) {
       // Echo of our own write-through. Sibling views still need the content,
@@ -959,18 +950,6 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       case 'export.pdf':
         await vscode.commands.executeCommand('mdman.export.pdf', document.uri);
-        return;
-      case 'history.diff':
-        await vscode.commands.executeCommand('mdman.history.diff');
-        return;
-      case 'history.restore':
-        await vscode.commands.executeCommand('mdman.history.restore');
-        return;
-      case 'history.list':
-        await vscode.commands.executeCommand('mdman.history.list');
-        return;
-      case 'history.blocks':
-        await vscode.commands.executeCommand('mdman.history.blocks');
         return;
       case 'exportCsv': {
         const csv = message.csv ?? '';

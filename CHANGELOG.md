@@ -2148,11 +2148,10 @@ PNG 路径成功；「编辑」关闭查看层并进入 `.is-editing`；「退�
 - **撤销高亮定位**：撤销/重做高亮按 step 类型区分插入与删除——撤销删除时直接标恢复出的内容，不再一律往落点左侧取字符；删除 mermaid 下方文字后撤销会高亮恢复的文字与所在段落，而不是上面的图。
 - **测试**：`docxCore.test.mjs` 改断言只认扩展包内管线、缺失时不回退外部路径；`exportDialog.test.mjs` 改验缺管线提示不出现设置按钮；`headingFold.test.mjs` 补编辑模式无折叠与只读切换（进入显示箭头、退出清空）用例；新增 `contextMenu.test.mjs`（子菜单点击/悬停/键盘/禁用项）与 `markdownCopy.test.mjs`（选区 Markdown 片段）；`toolbar.test.mjs` 补图标按钮与动态提示用例；`plantuml.test.mjs` 补构建产物里的 PlantUML 引擎 chunk 可被 JS 解析用例，`mermaidFences.test.mjs` 补 PlantUML 围栏扫描用例；新增 `webExport.test.mjs`（CLI 参数/报告解析 + 真实 pandoc 的 HTML/EPUB 端到端导出、双图渲染、标题计数、未闭合围栏报错）、`plantumlDocx.test.mjs`（PlantUML 与 Mermaid 混排的 DOCX 端到端）、`docxImageFit.test.mjs`（图片段落行高与超高图等比缩放）、`docxMath.test.mjs`（OMML 公式）、无一级标题 EPUB 自动书名 h1 不误报用例；删除图表编号/引用测试，侧栏导航测试补已有 `图 N 标题` 显示名用例；`package.json` 的 `npm test` 加 `--test-concurrency=4 --test-force-exit`，857 条用例全过。
 
-### P0 能力扩展：PDF、批注评审、资源管理与外部改动快照（2026-12-29）
+### P0 能力扩展：PDF、批注评审与资源管理（2026-12-29）
 
 - **PDF 导出**：新增 `md2pdf.mjs`，复用单文件 HTML 管线与本机 Chromium `Page.printToPDF`；支持 `mdman.pdf.pageSize` / `margins` / `pageNumbers`，右键「导出 ▸」与命令面板均可导出，补齐打印分页/表格表头/代码块避断规则。
 - **批注与回复**：选中文字或块右键「添加批注…」，工具栏「批注」按钮一键打开右侧批注面板（高对比度、按文档顺序排列，支持定位、回复、编辑、解决/删除）；点击正文高亮可打开批注弹层；批注存 `<文档目录>/.mdman/reviews/<文档名>.json` sidecar，不修改 Markdown；支持 Word 批注导入（含 commentsExtended 已解决状态与回复）、导出 Word 时写回原生 comments 与 commentsExtended 已解决状态（跳过未匹配锚点的条数会在导出结果提示）；批注 sidecar 损坏时备份并提示；可导出评审批注报告。
 - **图表标题 DOCX 往返**：导入时 `figure/figcaption` 图注还原为独立标题段落，不再只写进图片 alt；导出 Word 时紧邻图片/表格的 `图/表/Figure/Table` 标题套用 Word `Caption` 样式，纯数字编号生成 Word `SEQ` 题注域，附录/字母编号保留字面文字；修订删除的整段 `~~...~~` 标题不再触发 lint 重复锚点，避免 DOCX 导入被误中止。
 - **图片/附件管理与外部图片**：侧栏「资源」列出本地/缺失/远程/内嵌引用；远程图片可一键下载到 `mdman.imageFolder` 并改写引用；新增 `mdman.image.allowRemote`（默认关）控制是否允许编辑区直接加载 https 图片。
-- **AI 外部改动快照**：外部写入前自动保存 `<文档目录>/.mdman/history/<文档名>/` 快照（保留最近 10 份），右键「更多」可查看历史快照列表、与当前文档 diff、恢复所选快照或按块恢复快照旧内容。
-- **测试**：新增资源索引、历史快照、批注 sidecar 与 PDF 端到端测试；预检全绿（890 测试 + 宿主 smoke）。
+- **测试**：新增资源索引、批注 sidecar 与 PDF 端到端测试；预检全绿（890 测试 + 宿主 smoke）。

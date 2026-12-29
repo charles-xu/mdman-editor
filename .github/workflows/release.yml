@@ -69,15 +69,24 @@ jobs:
       - name: 打包 VSIX
         run: npm run package
 
-      # Release 先建：它是标签发布的主产物，不能因为下面 artifact 上传的网络抖动而被跳过。
-      - name: 创建 GitHub Release
+      # Release 先建/更新：它是标签发布的主产物，不能因为下面 artifact 上传的网络抖动而被跳过。
+      # 重推/重写标签时 Release 可能已存在，此时不能直接 create（会因 already exists 失败），
+      # 改为把新 VSIX 覆盖上传到现有 Release。
+      - name: 创建或更新 GitHub Release
         if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "${{ steps.ver.outputs.vsix }}" \
-            --title "v${{ steps.ver.outputs.version }}" --generate-notes
+          TAG="$GITHUB_REF_NAME"
+          VSIX="${{ steps.ver.outputs.vsix }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，覆盖上传 $VSIX"
+            gh release upload "$TAG" "$VSIX" --clobber
+          else
+            gh release create "$TAG" "$VSIX" \
+              --title "v${{ steps.ver.outputs.version }}" --generate-notes
+          fi
 
       # upload-artifact 偶发 ECONNRESET；失败重试一次。标签触发时 Release 已建好，
       # artifact 只是附带产物，重试仍失败也不让整个任务变红。

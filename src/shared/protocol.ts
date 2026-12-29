@@ -458,10 +458,6 @@ export type HostRequestMessage = Msg<'host.request', {
     | 'export.html'
     | 'export.epub'
     | 'export.pdf'
-    | 'history.diff'
-    | 'history.restore'
-    | 'history.list'
-    | 'history.blocks'
     | 'exportCsv'
     | 'diagnostics';
   /** For `toggleSourceMode`: 1-based FILE line to reveal on open. */

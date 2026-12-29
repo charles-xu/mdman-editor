@@ -1404,10 +1404,6 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
     { id: 'lint', label: '文档体检', run: () => { lintPanel.open(); toolbar?.refresh(); } },
     { id: 'meta', label: '文档属性…', run: () => { metaPanel.open(); toolbar?.refresh(); } },
     { id: 'review-panel', label: '批注面板', run: () => { reviewPanel.toggle(); toolbar?.refresh(); } },
-    { id: 'history-list', label: '历史快照…', run: () => requestHost('history.list') },
-    { id: 'history-blocks', label: '按块恢复快照…', run: () => requestHost('history.blocks') },
-    { id: 'history-diff', label: '查看上次外部改动', run: () => requestHost('history.diff') },
-    { id: 'history-restore', label: '恢复上次外部改动前', run: () => requestHost('history.restore') },
   ];
   more.push(
     {

@@ -10,7 +10,6 @@ import {
 import { FigureProvider } from './figures';
 import { AssetProvider } from './assetProvider';
 import { registerAssetCommands } from './assetCommands';
-import { registerHistoryCommands } from './historyCommands';
 import { registerReviewCommands } from './reviewCommands';
 import type { SelfTestCase } from '../shared/protocol';
 import { registerDocxCommands } from './docxCommands';
@@ -329,7 +328,6 @@ function activateInner(
   registerWebExportCommands(context, uri => provider.flush(uri));
   context.subscriptions.push(
     ...registerAssetCommands(uri => provider.flush(uri), (uri, line) => provider.revealLine(uri, line)),
-    ...registerHistoryCommands(uri => provider.flush(uri)),
     ...registerReviewCommands(provider)
   );
 
