@@ -19,8 +19,17 @@ import { createTemplateFromSource, readSettings } from './docxTemplates';
 import { openWithOs } from './openExternal';
 import { docxBlocker, scriptsDirFor } from './docxPipeline';
 import { runScript } from './docxRun';
+import { reviewFile } from './reviewStore';
 
 const MARKDOWN_EXT = /\.(md|markdown|mdtxt|mdown|mkd|mdx|rmd)$/i;
+
+function requireDocx2MdScript(scriptsDir: string): boolean {
+  if (fs.existsSync(path.join(scriptsDir, 'docx2md.mjs'))) return true;
+  void vscode.window.showErrorMessage(
+    `MDMan: 当前 docx 管线里没有 docx2md.mjs（${scriptsDir}）。请改用扩展自带的初始管线，或更新自定义管线。`
+  );
+  return false;
+}
 
 async function pickImportSource(target?: vscode.Uri): Promise<string | null> {
   if (target && target.scheme === 'file' && /\.docx$/i.test(target.fsPath)) return target.fsPath;
@@ -54,12 +63,7 @@ export async function importDocxToMarkdown(
   // 不重复弹第二条缺脚本提示。
   const scriptsDir = scriptsDirFor(settings);
   if (!scriptsDir) return;
-  if (!fs.existsSync(path.join(scriptsDir, 'docx2md.mjs'))) {
-    void vscode.window.showErrorMessage(
-      `MDMan: 当前 docx 管线里没有 docx2md.mjs（${scriptsDir}）。请改用扩展自带的初始管线，或更新自定义管线。`
-    );
-    return;
-  }
+  if (!requireDocx2MdScript(scriptsDir)) return;
 
   const saved = await vscode.window.showSaveDialog({
     defaultUri: vscode.Uri.file(defaultImportOutputPath(sourceDocx)),
@@ -118,6 +122,7 @@ export async function importDocxToMarkdown(
         outputMarkdown: outputPath,
         assetsDir,
         buildDir,
+        reviews: reviewFile(outputPath),
         noStyle: true,
       }))
     );
@@ -237,12 +242,7 @@ export async function importFolderToMarkdown(context: vscode.ExtensionContext): 
   }
   const scriptsDir = scriptsDirFor(settings);
   if (!scriptsDir) return;
-  if (!fs.existsSync(path.join(scriptsDir, 'docx2md.mjs'))) {
-    void vscode.window.showErrorMessage(
-      `MDMan: 当前 docx 管线里没有 docx2md.mjs（${scriptsDir}）。请改用扩展自带的初始管线，或更新自定义管线。`
-    );
-    return;
-  }
+  if (!requireDocx2MdScript(scriptsDir)) return;
 
   const docxFiles = listDocxFiles(sourceDir, {
     recursive: scope.recursive,
@@ -316,6 +316,7 @@ export async function importFolderToMarkdown(context: vscode.ExtensionContext): 
               outputMarkdown: item.output,
               assetsDir,
               buildDir,
+              reviews: reviewFile(item.output),
               noStyle: true,
             }),
             undefined,

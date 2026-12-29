@@ -35,7 +35,12 @@ if (!flagOn(opt, 'no-furniture')) {
   const dir = strOpt(opt, 'furniture-dir', null)
     ? path.resolve(opt['furniture-dir'])
     : outAbs
-      ? path.join(path.dirname(outAbs), path.basename(outAbs, '.style.json') + '.page')
+      ? path.join(
+          path.dirname(outAbs),
+          path.basename(outAbs) === 'style.json'
+            ? 'page'
+            : path.basename(outAbs, '.style.json') + '.page'
+        )
       : null;
   const f = extractPageFurniture(path.resolve(src), dir ? { dir } : {});
   p.pageFurniture = f;

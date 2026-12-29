@@ -30,7 +30,7 @@ export const CLI = {
     value: [
       'out', 'reference', 'reference-out', 'style', 'assets',
       'title', 'author', 'page', 'margins',
-      'toc-depth', 'toc-title', 'mermaid-scale', 'body-font', 'latin-font', 'body-size', 'heading-font', 'heading-size',
+      'toc-depth', 'toc-title', 'mermaid-scale', 'body-font', 'latin-font', 'body-size', 'heading-font', 'heading-size', 'reviews',
     ],
     flag: [
       'toc', 'json', 'no-style', 'no-mermaid', 'no-plantuml', 'no-furniture', 'no-update-fields',
@@ -45,6 +45,10 @@ export const CLI = {
   'md2epub.mjs': {
     value: ['out', 'css', 'title', 'author', 'lang', 'toc-depth', 'mermaid-scale'],
     flag: ['no-mermaid', 'keep-mermaid-code', 'json'],
+  },
+  'md2pdf.mjs': {
+    value: ['out', 'css', 'title', 'author', 'lang', 'toc-depth', 'mermaid-scale', 'page-size', 'margins'],
+    flag: ['no-mermaid', 'keep-mermaid-code', 'no-page-numbers', 'json'],
   },
   'make-reference.mjs': {
     value: ['out', 'body-font', 'head-font', 'latin-font', 'size', 'margins'],
@@ -71,7 +75,7 @@ export const CLI = {
     flag: ['json'],
   },
   'docx2md.mjs': {
-    value: ['assets', 'build', 'title', 'version', 'style-out'],
+    value: ['assets', 'build', 'title', 'version', 'style-out', 'reviews'],
     flag: ['no-numbering', 'no-todo', 'no-style', 'no-verify', 'toc'],
   },
   'patch-document-xml.mjs': {

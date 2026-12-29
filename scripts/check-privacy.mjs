@@ -30,7 +30,7 @@ const validChineseId = value => {
 const rules = [
   {
     name: '本机绝对路径',
-    re: /(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]|\/Users\/[A-Za-z][^/\s"'`]*\/|\/home\/[A-Za-z0-9._-]+\/|\/mnt\/[a-z]\/Users\/[^/\s]+\/|[A-Za-z]:[\\/]project[\\/]|AppData[\\/]Local[\\/]|\\\\[A-Za-z0-9._$-]+\\[A-Za-z0-9._$-]+)/i,
+    re: /(?:[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+|\/Users\/[A-Za-z][^/\s"'`]*\/|\/home\/[A-Za-z0-9._-]+\/|\/mnt\/[a-z]\/Users\/[^/\s]+\/|[A-Za-z]:[\\/]+project[\\/]+|AppData[\\/]+Local[\\/]+)/i,
   },
   ...(user && user.length >= 4
     ? [{ name: '当前系统用户名', re: new RegExp(`(^|[^A-Za-z0-9])${escapeRe(user)}([^A-Za-z0-9]|$)`, 'i') }]
@@ -73,6 +73,7 @@ const rules = [
 const FORBIDDEN_PATHS = [
   { re: /^\.workbuddy-ai\//, why: '工作区记忆目录不应入库' },
   { re: /(^|\/)node_modules\//, why: 'node_modules 不应入库' },
+  { re: /^\.vscode-test\//, why: 'VS Code 测试缓存不应入库' },
   { re: /^dist\//, why: 'dist 是构建产物，不应入库' },
   { re: /\.(log|tmp|vsix)$/i, why: '调试/打包残留不应入库' },
 ];

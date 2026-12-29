@@ -31,6 +31,7 @@ import { createSlashMenu } from './slashMenu';
 import { createMathExtensions } from './extensions/math';
 import { attachLowlightRefresh, deferredLowlight } from './extensions/deferredLowlight';
 import { SearchHighlight } from './extensions/searchHighlight';
+import { ReviewHighlight } from './review';
 import { HeadingNumbering } from './extensions/headingNumbering';
 import { AutoPair } from './extensions/autoPair';
 import { HeadingFold } from './extensions/headingFold';
@@ -168,6 +169,7 @@ export function buildExtensions(
     // 查找高亮：装饰而非 DOM 改动，所以既不进 Markdown 也不进撤销栈（与拼写
     // 波浪线同一条口径）。面板自己在 searchPanel.ts，这里只提供画高亮的能力。
     SearchHighlight,
+    ReviewHighlight,
     Spellcheck.configure({
       getState: callbacks.spellState ?? (() => DEFAULT_SPELL_STATE),
     }),

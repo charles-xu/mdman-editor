@@ -94,6 +94,10 @@ export const TOOLBAR_ICONS: Record<string, string> = {
     '<path d="M1.6 8S4 3.8 8 3.8 14.4 8 14.4 8 12 12.2 8 12.2 1.6 8 1.6 8z"/>' +
     '<circle cx="8" cy="8" r="1.7"/>'
   ),
+  'review-toggle': svg(
+    '<path d="M2.2 3.2h11.6a1 1 0 0 1 1 1v6.4a1 1 0 0 1-1 1H7.4L4.2 14v-2.4H2.2a1 1 0 0 1-1-1V4.2a1 1 0 0 1 1-1z"/>' +
+    '<path d="M5 6h6M5 8.5h4"/>'
+  ),
   'lint-toggle': svg(
     '<rect x="3" y="2.6" width="10" height="10.8" rx="1.5"/>' +
     '<path d="M5.5 8l1.7 1.7L10.6 6.5"/>'

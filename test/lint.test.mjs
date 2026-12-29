@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { openTestEditor } from './fixtures/editor.mjs';
 const { runLint, collectRelativeTargets } = await import('../dist/test/lint.js');
 
@@ -85,4 +89,17 @@ test('标题问题只做块定位，不启用行内范围高亮', () => {
   assert.ok(skip);
   assert.ok(!skip.inline, '标题问题应与大纲跳转一致，只高亮标题块');
   editor.destroy();
+});
+
+test('修订删除的标题（整段 ~~...~~）不触发重复锚点，DOCX 导入不中止', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-lint-deleted-heading-'));
+  try {
+    const md = path.join(dir, 'doc.md');
+    fs.writeFileSync(md, '# 标题\n\n## ~~DP_SPEC_数据使用_3~~\n\n## DP_SPEC_数据使用_3\n', 'utf8');
+    const r = spawnSync(process.execPath, [path.resolve('resources/docx-pipeline/scripts/lint.mjs'), md], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /结构自检通过/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -133,6 +133,23 @@ test('blocks that cannot be matched are interpolated, never dropped', () => {
   }
 });
 
+test('表头带 <br> 时表格仍锚到表头行，不会落到标题行', () => {
+  const body = [
+    '表5 保留的VLAN ID',
+    '',
+    '| VID值<br>（十六进制） | 含义/用途 |',
+    '|---|---|',
+    '| 0 | 空VID表示标签头部仅包含优先级信息；帧中没有VID。 |',
+    '',
+    '后续正文足够长用来定位表格后面的段落。',
+  ].join('\n');
+  editor.commands.setContent(body, { contentType: 'markdown' });
+  const texts = [];
+  editor.state.doc.forEach(node => texts.push(blockSearchText(node)));
+  const mapped = mapBlocksToSourceLines(body, texts);
+  assert.equal(mapped[1], 2, '表格应锚到表头行（0-based 2），而不是标题行 0');
+});
+
 test('normalizeForAnchor ignores decoration and whitespace but keeps words', () => {
   assert.equal(normalizeForAnchor('# 标题 *强调*'), '标题强调');
   assert.equal(normalizeForAnchor('- **粗体** 与 `代码`'), '粗体与代码');

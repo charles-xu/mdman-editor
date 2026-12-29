@@ -40,6 +40,9 @@ const builds = [
   { ...shared, entryPoints: ['src/extension/webExportCore.ts'], outfile: 'dist/test/webExportCore.js' },
   { ...shared, entryPoints: ['src/extension/templateLocations.ts'], outfile: 'dist/test/templateLocations.js' },
   { ...shared, entryPoints: ['src/extension/openExternal.ts'], outfile: 'dist/test/openExternal.js' },
+  { ...shared, entryPoints: ['src/extension/assetIndex.ts'], outfile: 'dist/test/assetIndex.js' },
+  { ...shared, entryPoints: ['src/extension/historyStore.ts'], outfile: 'dist/test/historyStore.js' },
+  { ...shared, entryPoints: ['src/extension/reviewStore.ts'], outfile: 'dist/test/reviewStore.js' },
   // outline.ts 依赖 vscode 的 TreeItem/EventEmitter。**不能**标成 external：
   // 那会让 ESM 在运行时去找真实包（测试进程里没有）。alias 到一个桩文件，
   // import 在打包期就被解析掉。

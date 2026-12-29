@@ -11,7 +11,9 @@ const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
 
 const {
   buildWebExportArgs,
+  buildPdfExportArgs,
   defaultWebOutputPath,
+  defaultPdfOutputPath,
   parseWebExportReport,
 } = await import('../dist/test/webExportCore.js');
 
@@ -355,6 +357,49 @@ test('端到端：文档没有一级标题时，pandoc EPUB 自动插入的书�
     const parts = readZip(readFileSync(out));
     const xhtml = [...parts.keys()].filter(k => /\.x?html$/i.test(k) && !/(^|\/)(nav|toc|title_page)\.x?html$/i.test(k)).map(k => parts.get(k).toString('utf8')).join('\n');
     assert.ok(!/unnumbered[^>]*>[^<]*<\/h1>/.test(xhtml), '不应把文件名书名作为可见 h1 留在正文');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PDF 导出参数：默认路径、页面尺寸、页边距与页码', () => {
+  assert.equal(defaultPdfOutputPath('D:/docs/说明.md'), 'D:/docs/说明.pdf');
+  const args = buildPdfExportArgs({
+    scriptsDir: '/s/scripts',
+    markdownPath: '/docs/a.md',
+    outputPath: '/docs/a.pdf',
+    pageSize: 'letter',
+    margins: 'narrow',
+    pageNumbers: false,
+  });
+  assert.deepEqual(args.slice(0, 7), [
+    '/s/scripts/md2pdf.mjs',
+    '/docs/a.md',
+    '-o',
+    '/docs/a.pdf',
+    '--page-size=letter',
+    '--margins=narrow',
+    '--json',
+  ]);
+  assert.ok(args.includes('--no-page-numbers'));
+});
+
+test('端到端：PDF 导出生成有效 PDF 文件', { skip: !hasPandoc || !hasChrome ? '需要 pandoc 与 Chrome/Edge' : false }, () => {
+  const { dir, md } = makeSample();
+  try {
+    const out = path.join(dir, 'doc.pdf');
+    const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'md2pdf.mjs'), md, '-o', out, '--json'], {
+      encoding: 'utf8',
+      timeout: 120000,
+    });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const report = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'), r.stdout.lastIndexOf('}') + 1));
+    assert.equal(report.ok, true);
+    assert.equal(report.format, 'pdf');
+    assert.equal(report.output.pageSize, 'a4');
+    const bytes = readFileSync(out);
+    assert.equal(bytes.subarray(0, 5).toString('latin1'), '%PDF-');
+    assert.ok(bytes.length > 1000);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

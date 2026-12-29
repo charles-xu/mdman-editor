@@ -12,7 +12,7 @@ import path from 'node:path';
 import { readZip } from './lib/zip.mjs';
 import { parseOutlineStyles, extractBookmarkHeadingMap } from './lib/docx-outline.mjs';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
-import { BS, NL, R, countTables, slug } from './lib/markdown-utils.mjs';
+import { BS, NL, R, countTables, isLocalImageAlt, slug } from './lib/markdown-utils.mjs';
 
 const BOX = '[\\u2500-\\u257F\\u2580-\\u259F]';
 const treeKey = (s) => s.replace(R('[' + BS + 's' + BS + BS + ']', 'g'), ''); // 去空白与转义反斜杠
@@ -512,7 +512,8 @@ function imagePlan(text) {
     for (const m of l.matchAll(R('!\\[[^\\]]*\\]\\(([^)]+)\\)', 'g'))) {
       seen++;
       idx++;
-      const existing = ((m[0].match(R('^!\\[([^\\]]*)\\]')) || [])[1] || '').trim();
+      const rawExisting = ((m[0].match(R('^!\\[([^\\]]*)\\]')) || [])[1] || '').trim();
+      const existing = isLocalImageAlt(rawExisting) ? '' : rawExisting;
       const base = imageTargetBase(m[1]);
       const ext = (path.extname(base) || '.png').toLowerCase();
       plan.set(base, { name: `fig-${String(chapter || 0).padStart(2, '0')}-${idx}${ext}`, alt: existing });

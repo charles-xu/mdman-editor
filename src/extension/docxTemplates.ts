@@ -33,7 +33,7 @@ export function readSettings(
   // 两套模板库：
   //   - 全局库（globalStorage 下）= 所有项目共享，新建模板默认落这里；
   //   - 项目库（工作区里的 .mdman/templates）= 跟仓库进 git，供团队共用。
-  // 旧设置 mdman.docx.templateFolder 仍是「项目库」的目录名，保持兼容。
+  // mdman.docx.templateFolder 是项目模板库目录。
   const projectFolder = cfg.get<string>('templateFolder', DEFAULT_TEMPLATE_FOLDER);
   const globalFolder = cfg.get<string>('globalTemplateFolder', '');
   return {
@@ -160,15 +160,16 @@ export async function createTemplateFromSource(
   if (!scriptsDir) return { template: null, error: '找不到 docx 管线脚本（resources/docx-pipeline），无法抽取模板。请重装扩展。' };
 
   await fs.promises.mkdir(folder, { recursive: true });
-  const profileOut = path.join(folder, `${name}.style.json`);
-  const sidecarDir = path.join(folder, `${name}.page`);
-  // 覆盖同名模板时先清掉旧的 `.page/`：新源文档没有页眉页脚的话，
-  // 旧 sidecar 会残留，下一次导出拿旧家具去注入（或直接判成注入失败）。
-  await fs.promises.rm(sidecarDir, { recursive: true, force: true });
+  const templateDir = path.join(folder, name);
+  const profileOut = path.join(templateDir, 'style.json');
+  const sidecarDir = path.join(templateDir, 'page');
+  // 覆盖同名模板时先清掉整个模板目录：新源文档没有页眉页脚的话残留 sidecar 会在下一次导出时被注入。
+  await fs.promises.rm(templateDir, { recursive: true, force: true });
+  await fs.promises.mkdir(templateDir, { recursive: true });
 
   const result = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: `正在从 DOCX 抽取模板「${name}」（${scope === 'global' ? '全局' : '项目'}）…` },
-    () => runScript(buildExtractStyleArgs({ scriptsDir, sourceDocx, profileOut }))
+    () => runScript(buildExtractStyleArgs({ scriptsDir, sourceDocx, profileOut, furnitureDir: sidecarDir }))
   );
 
   if (result.exitCode !== 0 || !fs.existsSync(profileOut)) {
@@ -206,13 +207,12 @@ export async function removeTemplate(settings: DocxSettings, key: string): Promi
   }
   const where = target.scope === 'global' ? '全局' : '项目';
   const confirm = await vscode.window.showWarningMessage(
-    `删除${where}模板「${target.name}」?它的 .style.json 与 .page 目录都会移除。`,
+    `删除${where}模板「${target.name}」?整个模板目录（style.json 与 page/ sidecar）都会移除。`,
     { modal: true },
     '删除'
   );
   if (confirm !== '删除') return;
-  await fs.promises.rm(target.profilePath, { force: true });
-  if (target.pageDir) await fs.promises.rm(target.pageDir, { recursive: true, force: true });
+  await fs.promises.rm(path.dirname(target.profilePath), { recursive: true, force: true });
   void vscode.window.showInformationMessage(`模板「${target.name}」已删除。`);
 }
 

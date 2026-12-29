@@ -140,6 +140,29 @@ test('英文标题与 Markdown 强调写法可识别，普通正文不误判', (
   assert.deepEqual(figures.map(f => `${f.kind}:${f.caption ?? f.detail}`), ['figure:Flow', 'table:Results']);
 });
 
+test('图表标题和表头里的 Markdown 格式符不会显示到侧栏', () => {
+  const md = [
+    '**表 1 **字段**说明**',
+    '',
+    '| **字段** | `说明` |',
+    '| --- | --- |',
+    '| a | b |',
+    '',
+    '图 2 [架构](https://example.com/a.png) **总览**',
+    '',
+    '```mermaid',
+    'graph LR',
+    '  A --> B',
+    '```',
+  ].join('\n');
+  const figures = extractFigures(md);
+  assert.equal(figures[0].caption, '字段说明');
+  assert.equal(figures[1].caption, '架构 总览');
+  assert.equal(figures[1].detail, '架构 总览');
+  const noCaption = extractFigures('| VID值<br>（十六进制） | **含义** |\n|---|---|\n| 0 | x |\n');
+  assert.equal(noCaption[0].detail, 'VID值（十六进制） / 含义');
+});
+
 test('独立图片：上下标题优先于 alt，无标题时 alt 再退回文件名', () => {
   const md = [
     '![外部架构](https://example.com/assets/arch.png)',

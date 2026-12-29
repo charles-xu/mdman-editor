@@ -6,6 +6,7 @@
  * tables are listed for navigation; clicking an item reveals its source line.
  */
 import * as vscode from 'vscode';
+import { cleanHeadingDisplay } from '../shared/headingNumbers';
 
 export interface FigureEntry {
   kind: 'figure' | 'table';
@@ -35,14 +36,12 @@ const CAPTION_MARKER = /^[ \t]{0,3}(图|表|figure|fig\.?|table|tab\.?)(?=[ \t]|
 const CAPTION_NUMBER = /^(?:[A-Za-z]{1,3}(?:[.\-－—]?[0-9０-９]+)+|[0-9０-９]+(?:[.\-－—][0-9０-９]+)*|[一二三四五六七八九十百千零〇]+)/;
 const CAPTION_SEPARATOR = /^[:：、.\-—]+[ \t]*/;
 
-function stripOuterEmphasis(text: string): string {
-  const trimmed = text.trim();
-  const paired = /^(\*\*|__|\*|_)(.+?)\1$/.exec(trimmed);
-  return paired ? paired[2].trim() : trimmed;
+function cleanCaptionText(text: string): string {
+  return cleanHeadingDisplay(text).replace(/<[^>]*>/g, '').trim();
 }
 
 function parseCaption(rawLine: string): { kind: CaptionKind; number?: string; title: string } | null {
-  const line = stripOuterEmphasis(rawLine);
+  const line = cleanCaptionText(rawLine);
   const marker = CAPTION_MARKER.exec(line);
   if (!marker) return null;
   const token = marker[1].toLowerCase();
@@ -58,7 +57,7 @@ function parseCaption(rawLine: string): { kind: CaptionKind; number?: string; ti
     return null;
   }
   rest = rest.replace(CAPTION_SEPARATOR, '').trim();
-  const title = stripOuterEmphasis(rest);
+  const title = cleanCaptionText(rest);
   if (!title) return { kind, ...(number ? { number } : {}), title: '' };
   // A sentence ending with punctuation is prose, not a caption line.
   if (/[。！？.!?]$/.test(title)) return null;
@@ -169,7 +168,7 @@ export function extractFigures(text: string): FigureEntry[] {
     const image = IMAGE_LINE.exec(lines[i]);
     if (image) {
       const found = findCaption(lines, i - 1, i + 1, 'figure', true, usedCaptions);
-      const alt = image[1].trim();
+      const alt = cleanCaptionText(image[1]);
       const fallback = alt || imageFallback(image[2]) || '图片';
       entries.push({
         kind: 'figure',
@@ -190,7 +189,7 @@ export function extractFigures(text: string): FigureEntry[] {
         kind: 'table',
         line: startLine,
         ...captionFields(found),
-        detail: (found?.title || header.join(' / ')).slice(0, 48),
+        detail: (found?.title || cleanCaptionText(header.join(' / '))).slice(0, 48),
       });
       continue;
     }

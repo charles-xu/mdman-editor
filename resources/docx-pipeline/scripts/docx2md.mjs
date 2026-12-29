@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { parseArgs, flagOn, strOpt, assertNoBare } from './lib/args.mjs';
 import { readZip, diagnoseUnreadableDocx, docxProtectionInfo } from './lib/zip.mjs';
+import { extractDocxComments } from './lib/docx-comments.mjs';
+import { isLocalImageAlt } from './lib/markdown-utils.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -48,7 +50,8 @@ function stripTags(html) {
 }
 
 function markdownImage(src, alt) {
-  const cleanAlt = String(alt ?? '')
+  const rawAlt = isLocalImageAlt(alt) ? '' : String(alt ?? '');
+  const cleanAlt = rawAlt
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/\\/g, '\\\\')
@@ -69,8 +72,11 @@ export function normalizePandocImages(markdown) {
     (whole, attrs, caption) => {
       const src = attr(attrs, 'src');
       if (!src) return whole;
-      const alt = attr(attrs, 'alt') || stripTags(caption ?? '');
-      return markdownImage(src, alt);
+      const captionText = stripTags(caption ?? '');
+      const rawAlt = attr(attrs, 'alt');
+      const alt = rawAlt && !isLocalImageAlt(rawAlt) ? rawAlt : captionText;
+      const image = markdownImage(src, alt);
+      return captionText ? `${image}\n\n${captionText}` : image;
     },
   );
   out = out.replace(/<img\b([^>]*)>/gi, (whole, attrs) => {
@@ -234,6 +240,29 @@ function main() {
       process.exit(2);
     }
     if (v.status === 1) console.log('⚠ 少量段落未命中：逐条确认是否可解释（交叉引用改写、转义差异属正常）。');
+  }
+
+  const reviewsOut = strOpt(opt, 'reviews', null);
+  if (reviewsOut) {
+    try {
+      const threads = extractDocxComments(fs.readFileSync(src));
+      const file = path.resolve(reviewsOut);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (fs.existsSync(file)) {
+        try {
+          const existing = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (Array.isArray(existing?.threads) && existing.threads.length > 0) {
+            fs.copyFileSync(file, `${file}.bak-${Date.now()}.json`);
+          }
+        } catch {
+          fs.copyFileSync(file, `${file}.corrupt-${Date.now()}.json`);
+        }
+      }
+      fs.writeFileSync(file, JSON.stringify({ version: 1, threads }, null, 2), 'utf8');
+      if (threads.length > 0) console.log(`批注已导入：${threads.length} 条 → ${file}`);
+    } catch (e) {
+      console.error('批注抽取失败（不影响正文导入）：' + String(e.message || e));
+    }
   }
 
   console.log(`\n完成：${out}`);

@@ -17,7 +17,7 @@ function nonce(): string {
  *    上。只写 nonce 时块加载被 CSP 拦掉，表现恰好是最坏的「没有报错、图不出来」
  *    —— mermaid 与拼写词典都是 chunk。
  */
-export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
+export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.Uri, allowRemoteImages = false): string {
   const cspSource = webview.cspSource;
   // 每次创建 webview 都换一个查询串：同名入口文件（webview.js / webview.css）
   // 在扩展重新安装后路径不变，webview 的 Service Worker 缓存可能继续返回旧脚本。
@@ -34,7 +34,7 @@ export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.
   // `frame-src 'none'` likewise: this editor never embeds a frame.
   const csp = [
     "default-src 'none'",
-    `img-src ${cspSource} data: blob:`,
+    `img-src ${cspSource} data: blob:${allowRemoteImages ? ' https:' : ''}`,
     `style-src ${cspSource} 'unsafe-inline'`,
     `script-src 'nonce-${n}' ${cspSource}`,
     `font-src ${cspSource}`,

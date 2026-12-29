@@ -13,6 +13,8 @@ import { headingNumberingModeFor } from './headingNumberingState';
 import type { ExportBlocker } from '../shared/protocol';
 import type { DocxSettings, ExportChoices } from './docxShared';
 import { runScript, type RunResult } from './docxRun';
+import { reviewFile } from './reviewStore';
+import { confirmMissingAssets } from './assetPreflight';
 
 export async function flushAndSave(
   document: vscode.TextDocument,
@@ -120,6 +122,10 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
     return outcome({ failure: message });
   }
 
+  if (!(await confirmMissingAssets(document))) {
+    return outcome({ failure: '已取消导出：文档存在缺失的图片/附件引用。' });
+  }
+
   // 章节编号跟随「当前文档」的标题编号开关（工具栏按文件覆盖优先，其次设置），
   // 在导出这一刻取，和编辑区 / 大纲看到的一致。
   const numbered = applyNumbering(document.getText(), headingNumberingModeFor(document.uri));
@@ -138,6 +144,7 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
     }
   }
 
+  const reviewsPath = reviewFile(document.uri.fsPath);
   const args = buildMd2DocxArgs({
     scriptsDir,
     markdownPath: exportSource,
@@ -151,6 +158,7 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
     bodyFontLatin: settings.bodyFontLatin,
     headingFontEastAsia: settings.headingFontEastAsia,
     bodySizeHalfPt: settings.bodySizeHalfPt,
+    ...(fs.existsSync(reviewsPath) ? { reviews: reviewsPath } : {}),
   });
 
   report?.('调用导出脚本（pandoc + 图片）');
@@ -203,6 +211,7 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
       ? `页眉 ${furniture.headers?.length ?? 0} · 页脚 ${furniture.footers?.length ?? 0} · 背景${furniture.background ? '已应用' : '无'}`
       : '',
     parsed.pageBreaks ? `分页符 ${parsed.pageBreaks} 处` : '',
+    parsed.comments?.injected ? `批注 ${parsed.comments.injected} 条` : '',
   ].filter(Boolean);
 
   if (furnitureProblems.length > 0) {
@@ -220,7 +229,11 @@ export async function performExport(options: PerformExportOptions): Promise<Expo
     produced: true,
     report: parsed,
     lines,
-    problems: [...(parsed.warnings ?? []), ...compareCounts(parsed)],
+    problems: [
+      ...(parsed.warnings ?? []),
+      ...compareCounts(parsed),
+      ...(parsed.comments?.skipped ? [`批注有 ${parsed.comments.skipped} 条未找到锚点，未写入 Word`] : []),
+    ],
   });
 }
 

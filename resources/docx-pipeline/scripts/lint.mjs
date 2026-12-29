@@ -43,8 +43,10 @@ flush();
 // 3) 标题编号连续性 + 锚点
 const heads = [];
 lines.forEach((l, i) => { const m = l.match(/^(#{1,6}) (.+)$/); if (m && !inFence(i + 1)) heads.push({ level: m[1].length, text: m[2].trim(), n: i + 1 }); });
+// 修订删除的标题整段包在 ~~...~~ 里：它不是有效锚点，不参与重复锚点判定。
+const anchorHeads = heads.filter((h) => !/^~~[\s\S]+~~$/.test(h.text));
 const anchors = new Map();
-for (const h of heads) {
+for (const h of anchorHeads) {
   const a = slug(h.text);
   anchors.set(a, (anchors.get(a) || 0) + 1);
   const num = h.text.match(/^(\d+(?:\.\d+)*)/);

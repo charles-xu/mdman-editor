@@ -9,7 +9,7 @@
 // 不是标题文字；要还原成 Markdown 内部链接，需要先从 document.xml 建立
 // 书签名 → 标题文字的映射。
 
-import { paragraphNumPr, paragraphStyleId } from './docx-xml.mjs';
+import { decodeXmlEntities, paragraphNumPr, paragraphStyleId } from './docx-xml.mjs';
 
 /** 解析 styles.xml：样式继承（basedOn）、自身 outlineLvl、样式名/标题样式 id。 */
 export function parseOutlineStyles(stylesXml) {
@@ -104,19 +104,10 @@ export function isTocStyle(styles, styleId) {
   return /^toc\s*(?:heading|标题)?\s*\d*$/i.test(name) || /^目录\s*\d*$/.test(name);
 }
 
-export function decodeXmlText(s) {
-  return String(s)
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
-}
-
 /** 段落文本：w:t 与 w:delText 都读（修订删除的标题也要算）。 */
 export function paragraphText(pXml) {
   return [...pXml.matchAll(/<(?:w:t|w:delText)(?: [^>]*)?>([\s\S]*?)<\/(?:w:t|w:delText)>/g)]
-    .map((m) => decodeXmlText(m[1]))
+    .map((m) => decodeXmlEntities(m[1]))
     .join('');
 }
 

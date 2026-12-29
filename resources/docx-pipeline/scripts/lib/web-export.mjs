@@ -401,9 +401,10 @@ export function exportWebDocument(options) {
     if (!fs.existsSync(cssPath)) throw new Error('样式表不存在：' + cssPath);
 
     const resourcePath = [path.dirname(srcAbs), work].join(path.delimiter);
+    const reader = 'gfm+tex_math_dollars';
     const args = [
       finalMd,
-      '-f', 'gfm+tex_math_dollars',
+      '-f', reader,
       '-t', format === 'html' ? 'html5' : 'epub3',
       '-o', outAbs,
       '--math-method=mathml',

@@ -31,6 +31,8 @@ import { replaceFences, scanMermaidFences, scanPlantumlFences } from './lib/merm
 import { replacePageBreaks } from './lib/page-breaks.mjs';
 import { styleOverrideDocx } from './lib/style-override.mjs';
 import { countTables } from './lib/markdown-utils.mjs';
+import { injectDocxComments } from './lib/docx-comments.mjs';
+import { styleCaptionParagraphs } from './lib/docx-captions.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.dirname(HERE);
@@ -275,9 +277,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'md2docx-'));
 const tmpMd = path.join(tmp, 'body.mdtxt');
 fs.writeFileSync(tmpMd, bodyForDoc3);
 
+const reader = 'gfm+tex_math_dollars';
 const a = [
   tmpMd,
-  '-f', 'gfm+tex_math_dollars', // $...$ / $$...$$ 公式转成 Word 公式（OMML）
+  '-f', reader, // $...$ / $$...$$ 公式转成 Word 公式（OMML）
   '-t', 'docx',
   '--reference-doc=' + reference,
   '--resource-path=' + [path.dirname(path.resolve(src)), path.resolve('.')].join(path.delimiter),
@@ -570,6 +573,19 @@ doc = doc.replace(/(<w:p\b[^>]*>)([\s\S]*?)(<\/w:p>)/g, (whole, open, body, clos
 for (let i = 0; i < savedTables.length; i++) {
   doc = doc.replace(`\u0001mdle-tbl-${i}\u0001`, savedTables[i]);
 }
+// 导入时被保留成独立段落的图/表标题，导出时套回 Word 的 Caption 样式；
+// 只处理紧邻图片/表格的段落，避免把正文里的「图 1 说明」误判成题注。
+const captionResult = styleCaptionParagraphs(doc);
+doc = captionResult.xml;
+if (captionResult.styled) {
+  console.log(`[md2docx] 图表标题套用 Caption 样式：${captionResult.styled} 处`);
+  const stylesXml = (parts.get('word/styles.xml') || Buffer.from('')).toString('utf8');
+  if (stylesXml && !/<w:style\b[^>]*w:styleId="Caption"/.test(stylesXml)) {
+    const captionStyle = '<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/></w:style>';
+    parts.set('word/styles.xml', Buffer.from(stylesXml.replace('</w:styles>', captionStyle + '</w:styles>'), 'utf8'));
+  }
+}
+
 // **必须在此写回 document.xml**：图片居中是在 `doc` 内存字符串上做的，
 // 漏掉这次 `parts.set` 会把居中改动丢进黑洞——成品里的图片段落仍是旧的
 // 继承缩进/左对齐，等于白改。
@@ -639,6 +655,19 @@ if (bodyFont || latinFont || headingFont || bodySize !== null || headingSize !==
   );
 }
 
+// 4d) 评审 sidecar 批注 → Word 原生 comments
+let commentsResult = null;
+if (opt.reviews && fs.existsSync(path.resolve(String(opt.reviews)))) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.resolve(String(opt.reviews)), 'utf8'));
+    const threads = Array.isArray(parsed?.threads) ? parsed.threads : Array.isArray(parsed) ? parsed : [];
+    commentsResult = injectDocxComments(out, threads);
+    console.log(`[md2docx] 批注写入 Word：${commentsResult.injected} 条（跳过 ${commentsResult.skipped} 条）`);
+  } catch (e) {
+    console.error('⚠ 批注写入失败（不影响正文导出）：' + String(e.message || e));
+  }
+}
+
 // 5) OPC 结构自检（改过包就要查：关系目标、内容类型、sectPr 引用）
 const v = spawnSync(NODE, [path.join(HERE, 'validate-docx.mjs'), out, '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
 let opx = null;
@@ -698,6 +727,8 @@ console.log(JSON.stringify({
     : pumlCount ? 'skipped (--no-plantuml)' : null,
   style: style || '默认模板',
   pageFurniture: furnitureResult,
+  comments: commentsResult,
+  captionsStyled: captionResult.styled,
   styleOverride: styleOverride
     ? {
         正文中文: bodyFont || '（沿用）',

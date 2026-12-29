@@ -10,6 +10,9 @@ import { renderWebviewHtml } from './html';
 import { openWithOs } from './openExternal';
 import { SourcePaneSync } from './sourcePane';
 import { defaultImageName, saveImage } from './assets';
+import { historyRoot, recordSnapshot } from './historyStore';
+import { loadReviewState, reviewFile } from './reviewStore';
+import { handleReviewAction, isReviewActionMessage } from './reviewHost';
 import type {
   Diagnostics,
   EditMessage,
@@ -104,6 +107,7 @@ export interface ViewportHooks {
   onHeadingNumbering?: (document: vscode.TextDocument, enabled: boolean) => void;
   /** 渲染层上报字数统计（全文与选中范围的字数/字符数）。 */
   onStats?: (document: vscode.TextDocument, stats: StatsMessage) => void;
+  /** Review threads changed; refresh the sidebar. */
 }
 
 export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvider {
@@ -127,12 +131,45 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   private readonly restoring = new Set<string>();
   /** Panels refused because their scheme is unsupported. */
   private readonly unsupported = new Map<string, vscode.WebviewPanel>();
+  /** Sidecars already warned about, so one corrupt file is reported once per session. */
+  private readonly warnedSidecars = new Set<string>();
   /** Set by registerDocxCommands: drives the in-webview export dialog. */
   private exportDialog?: (
     document: vscode.TextDocument,
     post: (message: HostToWebview) => void,
     message: ExportDialogMessage
   ) => Promise<void> | void;
+
+  /** Push sidecar review threads to every ready view of this document. */
+  postReviewSync(uri: vscode.Uri): void {
+    const set = this.views.get(docKey(uri));
+    if (!set) return;
+    const document = [...set][0]?.document;
+    if (!document) return;
+    const file = reviewFile(uri.fsPath);
+    const state = loadReviewState(file);
+    if (state.error && !this.warnedSidecars.has(file)) {
+      this.warnedSidecars.add(file);
+      void vscode.window.showWarningMessage(`MDMan: ${state.error}`);
+    }
+    for (const view of set) {
+      if (view.ready) this.post(view, { type: 'review.sync', threads: state.threads });
+    }
+  }
+
+
+  revealReview(uri: vscode.Uri, id: string): boolean {
+    const set = this.views.get(docKey(uri));
+    if (!set) return false;
+    let delivered = false;
+    for (const view of set) {
+      if (view.ready) {
+        this.post(view, { type: 'review.reveal', id });
+        delivered = true;
+      }
+    }
+    return delivered;
+  }
 
   setExportDialogHandler(
     handler: (
@@ -276,7 +313,10 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         ...(vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri),
       ],
     };
-    panel.webview.html = renderWebviewHtml(panel.webview, this.context.extensionUri);
+    const allowRemoteImages = vscode.workspace
+      .getConfiguration('mdman')
+      .get<boolean>('image.allowRemote', false);
+    panel.webview.html = renderWebviewHtml(panel.webview, this.context.extensionUri, allowRemoteImages);
 
     const view: ViewState = {
       panel,
@@ -315,6 +355,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         // rebuilds the renderer). Re-arm the viewport reporting for the new
         // renderer, or it would stay silent until the next Ctrl+/.
         this.updateViewportWatch(document, view);
+        this.postReviewSync(document.uri);
         return;
       }
       if (message.type === 'save.request') {
@@ -334,6 +375,15 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       }
       if (message.type === 'image.paste') {
         await this.handleImagePaste(document, view, message.requestId, message.name, message.dataBase64);
+        return;
+      }
+      if (isReviewActionMessage(message)) {
+        await handleReviewAction(
+          document,
+          message,
+          uri => this.postReviewSync(uri),
+          line => this.logger?.appendLine(line)
+        );
         return;
       }
       if (message.type === 'link.open') {
@@ -624,9 +674,18 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     const text = event.document.getText();
     // Every content change on a document we show is the newest known state,
     // whoever made it (this pane, the raw pane, an agent).
-    this.lastGoodText.set(key, text);
+    const previous = this.lastGoodText.get(key);
     const applied = this.lastApplied.get(key);
-    if (applied !== undefined && applied === text) {
+    const echo = applied !== undefined && applied === text;
+    if (!echo && !event.document.isDirty && previous !== undefined && !sameText(previous, text)) {
+      try {
+        recordSnapshot(historyRoot(event.document.uri.fsPath), previous);
+      } catch {
+        // History is a convenience; never block the actual sync on it.
+      }
+    }
+    this.lastGoodText.set(key, text);
+    if (echo) {
       // Echo of our own write-through. Sibling views still need the content,
       // the originating one must not be rebuilt (that is what resets the caret).
       const source = this.lastAppliedSource.get(key);
@@ -897,6 +956,21 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       case 'export.epub':
         await vscode.commands.executeCommand('mdman.export.epub', document.uri);
+        return;
+      case 'export.pdf':
+        await vscode.commands.executeCommand('mdman.export.pdf', document.uri);
+        return;
+      case 'history.diff':
+        await vscode.commands.executeCommand('mdman.history.diff');
+        return;
+      case 'history.restore':
+        await vscode.commands.executeCommand('mdman.history.restore');
+        return;
+      case 'history.list':
+        await vscode.commands.executeCommand('mdman.history.list');
+        return;
+      case 'history.blocks':
+        await vscode.commands.executeCommand('mdman.history.blocks');
         return;
       case 'exportCsv': {
         const csv = message.csv ?? '';

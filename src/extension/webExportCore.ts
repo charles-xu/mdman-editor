@@ -5,6 +5,8 @@
  * failure messages, the same way `docxCore.ts` does for Word export.
  */
 export type WebExportFormat = 'html' | 'epub';
+export type PdfPageSize = 'a4' | 'letter';
+export type PdfMargins = 'normal' | 'narrow' | 'none';
 
 export const WEB_EXPORT_LABELS: Record<WebExportFormat, string> = {
   html: 'HTML',
@@ -16,6 +18,33 @@ export function defaultWebOutputPath(markdownPath: string, format: WebExportForm
   return markdownPath.replace(/\.(mdtxt|md)$/i, '') + `.${format}`;
 }
 
+export function defaultPdfOutputPath(markdownPath: string): string {
+  return markdownPath.replace(/\.(mdtxt|md)$/i, '') + '.pdf';
+}
+
+export interface PdfExportArgsOptions {
+  scriptsDir: string;
+  markdownPath: string;
+  outputPath: string;
+  pageSize?: PdfPageSize;
+  margins?: PdfMargins;
+  pageNumbers?: boolean;
+}
+
+export function buildPdfExportArgs(options: PdfExportArgsOptions): string[] {
+  const args = [
+    `${options.scriptsDir}/md2pdf.mjs`,
+    options.markdownPath,
+    '-o',
+    options.outputPath,
+    `--page-size=${options.pageSize ?? 'a4'}`,
+    `--margins=${options.margins ?? 'normal'}`,
+    '--json',
+  ];
+  if (options.pageNumbers === false) args.push('--no-page-numbers');
+  return args;
+}
+
 export interface WebExportArgsOptions {
   scriptsDir: string;
   markdownPath: string;
@@ -24,7 +53,8 @@ export interface WebExportArgsOptions {
 
 export function buildWebExportArgs(format: WebExportFormat, options: WebExportArgsOptions): string[] {
   const script = format === 'html' ? 'md2html.mjs' : 'md2epub.mjs';
-  return [`${options.scriptsDir}/${script}`, options.markdownPath, '-o', options.outputPath, '--json'];
+  const args = [`${options.scriptsDir}/${script}`, options.markdownPath, '-o', options.outputPath, '--json'];
+  return args;
 }
 
 export interface WebExportSourceCounts {
@@ -46,7 +76,7 @@ export interface WebExportOutputStats {
 
 export interface WebExportReport {
   ok: boolean;
-  format: WebExportFormat;
+  format: WebExportFormat | 'pdf';
   out: string;
   title: string;
   source: WebExportSourceCounts;
@@ -55,7 +85,7 @@ export interface WebExportReport {
   error?: string;
 }
 
-function emptyReport(format: WebExportFormat, out: string): WebExportReport {
+function emptyReport(format: WebExportFormat | 'pdf', out: string): WebExportReport {
   return {
     ok: false,
     format,
@@ -76,7 +106,7 @@ export function parseWebExportReport(
   stderr: string,
   exitCode: number,
   outputPath: string,
-  format: WebExportFormat
+  format: WebExportFormat | 'pdf'
 ): WebExportReport {
   const base = emptyReport(format, outputPath);
   if (exitCode !== 0) {

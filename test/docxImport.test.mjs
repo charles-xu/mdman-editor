@@ -79,7 +79,7 @@ test('pandoc 图片语法规范化：figure 带图注 / 单张 img / 其他 HTML
     '<figcaption aria-hidden="true"><p>图 1</p></figcaption>',
     '</figure>',
   ].join('\n');
-  assert.equal(normalizePandocImages(figure), '![图 1](assets/media/rId9.png)');
+  assert.equal(normalizePandocImages(figure), '![图 1](assets/media/rId9.png)\n\n图 1');
 
   assert.equal(
     normalizePandocImages('<img src="assets/media/rId9.png" style="width:1in" />'),
@@ -92,6 +92,12 @@ test('pandoc 图片语法规范化：figure 带图注 / 单张 img / 其他 HTML
 });
 
 const hasPandoc = spawnSync('pandoc', ['--version'], { stdio: 'ignore' }).status === 0;
+
+test('导入图片：Word 缓存的绝对路径不能作为 alt 写入 Markdown', () => {
+  const html = '<figure><img src="assets/media/image1.png" alt="C:\\Temp\\INetCache\\Content.MSO\\30AAE6BD.tmp" /><figcaption>图 1 架构</figcaption></figure>';
+  assert.equal(normalizePandocImages(html), '![图 1 架构](assets/media/image1.png)\n\n图 1 架构');
+  assert.equal(normalizePandocImages('<img src="assets/media/a.png" alt="D:\\Cache\\WXWork\\Image\\shot.png" />'), '![](assets/media/a.png)');
+});
 
 test('端到端：docx2md 转出 Markdown、抽取图片并还原为 Markdown 图片', { skip: hasPandoc ? false : '未安装 pandoc，跳过真实导入测试' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-import-'));
@@ -220,7 +226,7 @@ test('修订删除线的几种 flanking 失败写法规整成可渲染形式', (
   }
 });
 
-test('normalize.lua：手打编号标题不叠加、嵌套删除压平、批注转脚注', () => {
+test('normalize.lua：手打编号标题不叠加、嵌套删除压平、批注正文不进入正文', () => {
   const probe = spawnSync('pandoc', ['--version'], { stdio: 'ignore' });
   if (probe.status !== 0) return; // 没装 pandoc 就跳过
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-lua-'));
@@ -250,10 +256,9 @@ test('normalize.lua：手打编号标题不叠加、嵌套删除压平、批注�
     assert.ok(r.stdout.includes('# 4.7 Supplier-chain accountability'), '手打编号标题不应叠加自动编号');
     assert.ok(r.stdout.includes('# 1 Operations Service'), '无编号标题应按层级编 1');
     assert.ok(r.stdout.includes('~~inner outer~~ tail.'), '嵌套删除压平成一层');
-    assert.ok(r.stdout.includes('Text [^2] more.'), '批注锚点转脚注引用');
-    assert.ok(r.stdout.includes('[^2]: 批注 · 李四（2026-09-22）：Ok'), '脚注定义含作者、日期、正文');
-    assert.ok(r.stdout.includes('~~post-SOP~~[^1]'), '删除线里的批注脚注应摘到删除线外，别让 ~~ 与 [^n] 互相干扰');
-    assert.ok(r.stdout.includes('[^1]: 批注 · 张三(Helen)（2026-09-22）：ok'), '批注作者不应带 [3] 这类序号后缀');
+    assert.ok(r.stdout.includes('Text more.'), '批注正文不应作为脚注进入 Markdown');
+    assert.ok(!r.stdout.includes('[^1]') && !r.stdout.includes('[^2]'), '不应再生成批注脚注');
+    assert.ok(r.stdout.includes('~~post-SOP~~ tail.'), '批注正文移除后删除线内容仍完整');
     assert.ok(r.stdout.includes('Word 下划线 整段文字 保留文字。'), 'Word 下划线只当排版：文字保留、不导入 <u> 标签');
     assert.ok(!r.stdout.includes('<u>'), 'Word 下划线不应变成原始 HTML <u>');
   } finally {

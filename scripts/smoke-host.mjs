@@ -153,6 +153,7 @@ const vscodeStub = {
       return { dispose() {} };
     },
     onDidSaveTextDocument: () => ({ dispose() {} }),
+    createFileSystemWatcher: () => ({ onDidChange: () => ({ dispose() {} }), onDidCreate: () => ({ dispose() {} }), onDidDelete: () => ({ dispose() {} }), dispose() {} }),
     onDidChangeConfiguration: () => ({ dispose() {} }),
     workspaceFolders: [],
     textDocuments: [],
@@ -263,6 +264,12 @@ assert.equal(registered.length, 1, 'exactly one custom editor must be registered
 assert.equal(registered[0].viewType, 'mdman.editor');
 assert.equal(typeof registered[0].provider.resolveCustomTextEditor, 'function');
 assert.deepEqual(commands.sort(), [
+  'mdman.asset.deleteUnused',
+  'mdman.asset.localizeRemote',
+  'mdman.asset.open',
+  'mdman.asset.relink',
+  'mdman.asset.removeRef',
+  'mdman.asset.rename',
   'mdman.diagnostics',
   'mdman.docx.createTemplate',
   'mdman.docx.export',
@@ -272,19 +279,29 @@ assert.deepEqual(commands.sort(), [
   'mdman.docx.manageTemplates',
   'mdman.export.epub',
   'mdman.export.html',
+  'mdman.export.pdf',
+  'mdman.history.blocks',
+  'mdman.history.diff',
+  'mdman.history.list',
+  'mdman.history.restore',
   'mdman.lint',
   'mdman.openSource',
   'mdman.openWith',
   'mdman.quickFixSpelling',
   'mdman.revealFigure',
   'mdman.revealHeading',
+  'mdman.review.delete',
+  'mdman.review.exportReport',
+  'mdman.review.open',
+  'mdman.review.reply',
+  'mdman.review.resolve',
   'mdman.wordCountDetails',
 ]);
 // DOCX 导出依赖技能脚本，四个命令必须注册，否则用户根本找不到入口。
 for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates', 'mdman.docx.importMarkdown', 'mdman.docx.importFolder']) {
   assert.ok(commands.includes(need), `缺命令 ${need}`);
 }
-assert.equal(trees.length, 2, 'outline and figure index tree views must be registered');
+assert.equal(trees.length, 3, 'outline, figure and asset tree views must be registered');
 assert.ok(trees.some(tree => tree.id === 'mdman.outline'), '缺少大纲视图');
 assert.ok(trees.some(tree => tree.id === 'mdman.figures'), '缺少图表索引视图');
 for (const tree of trees) {
@@ -642,9 +659,9 @@ assert.equal(
 // 模板库非空时才会走到 Separator / 家具标签分支，所以这里真造一个。
 // 上一轮端到端测试把模板留在 %TEMP%，反而暴露了桩件缺 QuickPickItemKind。
 fs.rmSync(SMOKE_TEMPLATES, { recursive: true, force: true });
-fs.mkdirSync(path.join(SMOKE_TEMPLATES, '样板.page'), { recursive: true });
-fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.style.json'), '{"docx":{}}', 'utf8');
-fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板.page', 'header1.xml'), '<w:hdr/>', 'utf8');
+fs.mkdirSync(path.join(SMOKE_TEMPLATES, '样板', 'page'), { recursive: true });
+fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板', 'style.json'), '{"docx":{}}', 'utf8');
+fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板', 'page', 'header1.xml'), '<w:hdr/>', 'utf8');
 
 /**
  * 回归：自定义编辑器打开时 window.activeTextEditor 是 undefined，导出命令必须

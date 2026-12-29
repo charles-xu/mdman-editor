@@ -42,3 +42,11 @@ export function countTables(text) {
   if (inRow && sep) n++;
   return n;
 }
+
+/** Word 有时把图片的临时缓存绝对路径写进 alt/描述；导入时不能把它当作图注或正文。 */
+export function isLocalImageAlt(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return false;
+  if (/^(?:[A-Za-z]:[\\/]|\\\\|\/\/|~[\\/]|\.{1,2}[\\/]|\/(?:Users|home|tmp|var|private|mnt|Volumes)\b)/i.test(s)) return true;
+  return /\b(?:AppData|INetCache|Content\.MSO|WXWork)\b/i.test(s) && /[\\/]/.test(s);
+}

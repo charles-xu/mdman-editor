@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 const { parseOpenCommand } = await import('../dist/test/fileAssociation.js');
 
 const WINWORD = 'C:\\Program Files\\Microsoft Office\\Root\\Office16\\WINWORD.EXE';
-const DOCX = 'C:\\Users\\me\\导出结果.docx';
+const DOCX = 'C:\\Docs\\导出结果.docx';
 
 test('本机关联的真实形状：丢掉 /o "%u"，保留 /n 与文件', () => {
   const cmd = `"${WINWORD}" /n "%1" /o "%u"`;

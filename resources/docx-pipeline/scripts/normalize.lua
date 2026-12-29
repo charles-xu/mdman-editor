@@ -5,7 +5,7 @@
 --   2) 图片去掉宽高属性，让 writer 输出 ![]() 而不是 <img> 标签
 --   3) 解包 Word 段落样式 Div（保留内容）；空 Div 丢弃
 --   4) 修订（--track-changes=all）：插入保留为正文，删除转删线；嵌套删除压平成一层
---   5) 批注：Word 批注转成 Markdown 脚注（作者、日期、正文放进文末定义），不再静默丢弃
+--   5) 批注：批注正文由 docx2md 抽取到 reviews sidecar；正文只保留被批注文字
 local counters = { 0, 0, 0, 0, 0, 0 }
 local enabled = (os.getenv("MD_NUMBERING") or "1") ~= "0"
 
@@ -104,32 +104,10 @@ local function trim(s)
   return (s:gsub('^%s+', ''):gsub('%s+$', ''))
 end
 
--- Word 批注（comment-start span）→ 脚注：正文保留在锚点位置作为 [^n]，
--- 作者/日期/批注文字进文末脚注定义。
-local function comment_note(el)
-  local author = el.attributes['author'] or ''
-  -- Word 批注作者名后面常带编号后缀（"张三 [3]"），是批注人列表序号，
-  -- 不是名字的一部分；保留只会让读者困惑。
-  author = author:gsub('%s*%[%d+%]%s*$', ''):gsub('%s*【%d+】%s*$', '')
-  local date = el.attributes['date'] or ''
-  local text = trim(pandoc.utils.stringify(el.content))
-  if text == '' then return nil end
-  local stamp = ''
-  if author ~= '' and date ~= '' then
-    stamp = author .. '（' .. date:sub(1, 10) .. '）'
-  elseif author ~= '' then
-    stamp = author
-  elseif date ~= '' then
-    stamp = date:sub(1, 10)
-  end
-  local prefix = stamp ~= '' and ('批注 · ' .. stamp .. '：') or '批注：'
-  return pandoc.Note({ pandoc.Para({ pandoc.Str(prefix .. text) }) })
-end
-
 function Span(el)
   local classes = el.classes
   if classes:includes('comment-start') then
-    return comment_note(el) or {}
+    return {}
   end
   if classes:includes('comment-end') then
     return {}

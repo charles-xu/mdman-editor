@@ -73,6 +73,24 @@ test('非列表段落左侧缩进被剥离，避免 pandoc 读成 BlockQuote', (
   }
 });
 
+test('非列表段落左侧缩进被剥离，避免 pandoc 读成 BlockQuote', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-fid-'));
+  try {
+    const src = path.join(dir, 'in.docx');
+    const md = path.join(dir, 'in.txt');
+    fs.writeFileSync(md, '正常段落\n\n- 列表项\n');
+    const mk = spawnSync('pandoc', [md, '-o', src], { encoding: 'utf8' });
+    assert.equal(mk.status, 0, mk.stderr);
+    const out = path.join(dir, 'out.docx');
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const doc = readZip(fs.readFileSync(out)).get('word/document.xml').toString('utf8');
+    assert.ok(!/w:left="[1-9]/.test(doc), '非列表段落不应残留正 left 缩进');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+});
+
 test('自动编号判定：标题没有 numPr/样式编号时不能凭空补章节号', () => {
   const stylesXml = `
     <w:style w:type="paragraph" w:styleId="2"><w:name w:val="heading 2"/><w:pPr><w:outlineLvl w:val="1"/></w:pPr></w:style>

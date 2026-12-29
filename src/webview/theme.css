@@ -2136,3 +2136,102 @@ body {
   color: var(--vscode-button-foreground, #ffffff);
   border-color: transparent;
 }
+
+.mle-review-hit {
+  background: rgba(168, 85, 247, 0.18);
+  border-bottom: 1px dashed rgba(168, 85, 247, 0.8);
+  border-radius: 2px;
+}
+.mle-review-hit.is-resolved {
+  background: rgba(128, 128, 128, 0.12);
+  border-bottom-color: rgba(128, 128, 128, 0.55);
+}
+
+
+.mle-review-popover {
+  position: fixed;
+  z-index: 10050;
+  width: min(360px, calc(100vw - 16px));
+  max-height: 320px;
+  overflow: auto;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.mle-review-popover-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.mle-review-popover-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mle-review-popover-close { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; }
+.mle-review-comment { padding: 6px 0; border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.2)); }
+.mle-review-comment-meta { opacity: 0.7; margin-bottom: 2px; }
+.mle-review-comment-body { white-space: pre-wrap; }
+.mle-review-popover-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.mle-review-action { border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2)); color: inherit; border-radius: 3px; padding: 3px 8px; cursor: pointer; }
+.mle-review-action.is-danger { color: var(--vscode-errorForeground, #f48771); }
+
+#live-editor { position: relative; box-sizing: border-box; }
+#live-editor.has-review-panel { padding-right: var(--mle-review-panel-width); }
+:root { --mle-review-panel-width: clamp(240px, 32vw, 360px); }
+
+/* Review pane: Word-like right sidebar with inline actions. */
+.mle-review-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--mle-review-panel-width);
+  z-index: 10040;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--vscode-widget-border, #454545);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background, #1e1e1e));
+  color: var(--vscode-foreground, #e6e6e6);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+}
+.mle-review-panel[hidden] { display: none; }
+.mle-review-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--vscode-widget-border, #3c3c3c);
+  background: var(--vscode-sideBarSectionHeader-background, transparent);
+}
+.mle-review-panel-title { font-size: 13px; font-weight: 700; color: var(--vscode-foreground, #e6e6e6); }
+.mle-review-panel-close { border: 0; background: transparent; color: var(--vscode-foreground, #e6e6e6); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
+.mle-review-panel-list { flex: 1; overflow: auto; padding: 8px; }
+.mle-review-panel-empty { padding: 12px 8px; opacity: 0.7; line-height: 1.6; }
+.mle-review-panel-item {
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--vscode-widget-border, #3c3c3c);
+  border-radius: 5px;
+  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-foreground, #e6e6e6);
+  cursor: pointer;
+}
+.mle-review-panel-item:hover { border-color: var(--vscode-focusBorder, #007fd4); }
+.mle-review-panel-item.is-resolved { border-style: dashed; }
+.mle-review-panel-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--vscode-descriptionForeground, #b8b8b8); }
+.mle-review-status { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 9px; background: rgba(55, 148, 255, 0.22); color: var(--vscode-charts-blue, #3794ff); }
+.mle-review-status.is-resolved { background: rgba(63, 185, 80, 0.22); color: var(--vscode-charts-green, #3fb950); }
+.mle-review-author { color: var(--vscode-foreground, #e6e6e6); }
+.mle-review-panel-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.mle-review-panel-quote { font-weight: 650; margin-bottom: 6px; color: var(--vscode-foreground, #f0f0f0); overflow-wrap: anywhere; }
+.mle-review-panel-comment { margin-top: 6px; padding: 6px 8px; border-radius: 4px; background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.16)); color: var(--vscode-foreground, #e6e6e6); line-height: 1.55; }
+.mle-review-comment-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font-size: 11.5px; color: var(--vscode-descriptionForeground, #b8b8b8); }
+.mle-review-comment-date { opacity: 0.85; }
+.mle-review-panel-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mle-review-mini { border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.28)); color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, #e6e6e6)); border-radius: 3px; padding: 2px 7px; font-size: 11.5px; cursor: pointer; }
+.mle-review-mini:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.4)); }
+.mle-review-mini.is-danger { color: var(--vscode-errorForeground, #f48771); }
+.mle-review-reply { display: flex; gap: 6px; margin-top: 8px; }
+.mle-review-reply-input { flex: 1; min-width: 0; background: var(--vscode-input-background, #3c3c3c); color: var(--vscode-input-foreground, #e6e6e6); border: 1px solid var(--vscode-input-border, #555); border-radius: 3px; padding: 4px 7px; font: inherit; }
+.mle-review-reply-input:focus { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: -1px; }
+.mle-review-edit-area { width: 100%; box-sizing: border-box; background: var(--vscode-input-background, #3c3c3c); color: var(--vscode-input-foreground, #e6e6e6); border: 1px solid var(--vscode-input-border, #555); border-radius: 3px; padding: 5px 7px; font: inherit; resize: vertical; }
+.mle-review-edit-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }

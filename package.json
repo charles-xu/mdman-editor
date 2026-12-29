@@ -129,6 +129,66 @@
       {
         "command": "mdman.export.epub",
         "title": "MDMan: 导出为 EPUB…"
+      },
+      {
+        "command": "mdman.export.pdf",
+        "title": "MDMan: 导出为 PDF…"
+      },
+      {
+        "command": "mdman.asset.localizeRemote",
+        "title": "MDMan: 下载远程图片到本地…"
+      },
+      {
+        "command": "mdman.asset.relink",
+        "title": "MDMan: 重新链接缺失资源…"
+      },
+      {
+        "command": "mdman.asset.removeRef",
+        "title": "MDMan: 移除缺失资源引用"
+      },
+      {
+        "command": "mdman.history.diff",
+        "title": "MDMan: 查看上次外部改动"
+      },
+      {
+        "command": "mdman.history.restore",
+        "title": "MDMan: 恢复上次外部改动前"
+      },
+      {
+        "command": "mdman.history.list",
+        "title": "MDMan: 历史快照（查看/恢复）"
+      },
+      {
+        "command": "mdman.history.blocks",
+        "title": "MDMan: 按块恢复快照…"
+      },
+      {
+        "command": "mdman.review.open",
+        "title": "MDMan: 打开批注"
+      },
+      {
+        "command": "mdman.review.reply",
+        "title": "MDMan: 回复批注"
+      },
+      {
+        "command": "mdman.review.resolve",
+        "title": "MDMan: 解决/重新打开批注"
+      },
+      {
+        "command": "mdman.review.delete",
+        "title": "MDMan: 删除批注"
+      },
+      {
+        "command": "mdman.review.exportReport",
+        "title": "MDMan: 导出评审批注报告"
+      },
+      {
+        "command": "mdman.asset.rename",
+        "title": "MDMan: 重命名资源文件…"
+      },
+      {
+        "command": "mdman.asset.deleteUnused",
+        "title": "MDMan: 清理未引用资源…"
       }
     ],
     "configuration": {
@@ -137,7 +197,7 @@
         "mdman.docx.templateFolder": {
           "type": "string",
           "default": ".mdman/templates",
-          "markdownDescription": "**项目模板库**目录：只属于当前工作区，可随仓库提交给团队。相对路径以工作区根为基准。\n\n模板 = `<名称>.style.json` + 可选 `<名称>.page/` sidecar（后者承载页眉/页脚/背景水印）。\n\n新建模板时对话框会问「保存到全局还是项目」，默认**全局**；两套库的模板会一起列在导出对话框里，**同名时项目库优先**（仓库里的那份跟着文档走）；被遮住的全局同名模板会在对话框里说明。"
+          "markdownDescription": "**项目模板库**目录：只属于当前工作区，可随仓库提交给团队。相对路径以工作区根为基准。\n\n每个模板是一个目录 `<名称>/`，内含 `style.json` 与可选的 `page/` sidecar（后者承载页眉/页脚/背景水印）。\n\n新建模板时对话框会问「保存到全局还是项目」，默认**全局**；两套库的模板会一起列在导出对话框里，**同名时项目库优先**（仓库里的那份跟着文档走）；被遮住的全局同名模板会在对话框里说明。"
         },
         "mdman.docx.globalTemplateFolder": {
           "type": "string",
@@ -202,6 +262,28 @@
           "minimum": 0,
           "maximum": 200,
           "markdownDescription": "**正文字号**，单位半磅：`21` = 五号（10.5pt）、`24` = 小四（12pt）、`32` = 三号（16pt）。`0`（默认）= 用模板档案里的字号。\n\n留空/为 0 时不覆盖；填了就覆盖正文族（正文、列表、表格、代码块、引用）。标题字号仍由模板决定。"
+        },
+        "mdman.pdf.pageSize": {
+          "type": "string",
+          "enum": ["a4", "letter"],
+          "default": "a4",
+          "description": "PDF 导出的页面尺寸。"
+        },
+        "mdman.pdf.margins": {
+          "type": "string",
+          "enum": ["normal", "narrow", "none"],
+          "default": "normal",
+          "description": "PDF 导出的页边距：normal 约 0.7 英寸，narrow 约 0.4 英寸，none 为 0。"
+        },
+        "mdman.pdf.pageNumbers": {
+          "type": "boolean",
+          "default": true,
+          "description": "PDF 导出是否在页脚显示页码。"
+        },
+        "mdman.image.allowRemote": {
+          "type": "boolean",
+          "default": false,
+          "description": "允许编辑区直接加载 https 远程图片（会联网，破坏完全离线；默认关闭，建议用「下载远程图片到本地」）。"
         },
         "mdman.imageFolder": {
           "type": "string",
@@ -348,6 +430,12 @@
           "name": "图表",
           "contextualTitle": "Markdown 图表索引",
           "visibility": "visible"
+        },
+        {
+          "id": "mdman.assets",
+          "name": "资源",
+          "contextualTitle": "Markdown 图片与附件",
+          "visibility": "visible"
         }
       ]
     },
@@ -389,6 +477,28 @@
           "command": "mdman.docx.exportAgain",
           "group": "navigation@4",
           "when": "resourceLangId == markdown"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "mdman.asset.localizeRemote",
+          "when": "view == mdman.assets && viewItem == mdmanAsset.remote",
+          "group": "inline"
+        },
+        {
+          "command": "mdman.asset.relink",
+          "when": "view == mdman.assets && viewItem == mdmanAsset.missing",
+          "group": "inline"
+        },
+        {
+          "command": "mdman.asset.removeRef",
+          "when": "view == mdman.assets && viewItem == mdmanAsset.missing",
+          "group": "inline"
+        },
+        {
+          "command": "mdman.asset.rename",
+          "when": "view == mdman.assets && viewItem == mdmanAsset.local",
+          "group": "inline"
         }
       ],
       "editor/context": [

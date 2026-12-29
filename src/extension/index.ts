@@ -8,6 +8,10 @@ import {
   type HeadingNode,
 } from './outline';
 import { FigureProvider } from './figures';
+import { AssetProvider } from './assetProvider';
+import { registerAssetCommands } from './assetCommands';
+import { registerHistoryCommands } from './historyCommands';
+import { registerReviewCommands } from './reviewCommands';
 import type { SelfTestCase } from '../shared/protocol';
 import { registerDocxCommands } from './docxCommands';
 import { registerWebExportCommands } from './webExport';
@@ -101,6 +105,7 @@ function activateInner(
 ): InnerActivate {
   const outline = new OutlineProvider(document => headingNumberingModeFor(document.uri) === 'auto');
   const figures = new FigureProvider();
+  const assets = new AssetProvider();
   const wordCount = new WordCountStatus(MarkdownLiveEditorProvider.viewType);
   context.subscriptions.push(wordCount);
   /** The heading line the outline currently highlights, so it is revealed once. */
@@ -135,6 +140,8 @@ function activateInner(
   context.subscriptions.push(treeView);
   const figuresView = vscode.window.createTreeView('mdman.figures', { treeDataProvider: figures });
   context.subscriptions.push(figuresView);
+  const assetsView = vscode.window.createTreeView('mdman.assets', { treeDataProvider: assets });
+  context.subscriptions.push(assetsView);
   // The outline becoming visible is what turns viewport reporting on (and
   // hiding it turns it off again), so the provider has to be told.
   context.subscriptions.push(
@@ -173,6 +180,7 @@ function activateInner(
       const target = document ?? activeMarkdownDocument();
       outline.refresh(target);
       figures.refresh(target);
+      assets.refresh(target);
     }, 250);
   };
 
@@ -198,6 +206,7 @@ function activateInner(
         currentOutlineLine = -1;
       }
       if (figures.isShowing(document)) figures.clear();
+      if (assets.isShowing(document)) assets.clear();
       // 关掉的是别的文档时，仍然让下一次刷新按「当前活动文档」重新定位——
       // 被关的那份如果正好是活动标签，大纲就该跟着换掉或清空。
       scheduleOutline();
@@ -297,6 +306,20 @@ function activateInner(
 
   scheduleOutline();
 
+  // Sidecar files can change outside the editor (git checkout / another window).
+  const sidecarWatcher = vscode.workspace.createFileSystemWatcher('**/.mdman/reviews/**/*.json');
+  const refreshSidecars = (): void => {
+    const active = activeMarkdownDocument();
+    if (!active) return;
+    provider.postReviewSync(active.uri);
+  };
+  context.subscriptions.push(
+    sidecarWatcher,
+    sidecarWatcher.onDidChange(refreshSidecars),
+    sidecarWatcher.onDidCreate(refreshSidecars),
+    sidecarWatcher.onDidDelete(refreshSidecars)
+  );
+
   // DOCX export is driven by the bundled docx pipeline scripts; it needs a
   // flush hook to push the renderer's queued edits into the TextDocument, and a
   // channel to the live webview because the export dialog is drawn there.
@@ -304,6 +327,11 @@ function activateInner(
   // flush is passed here.
   registerDocxCommands(context, uri => provider.flush(uri), provider);
   registerWebExportCommands(context, uri => provider.flush(uri));
+  context.subscriptions.push(
+    ...registerAssetCommands(uri => provider.flush(uri), (uri, line) => provider.revealLine(uri, line)),
+    ...registerHistoryCommands(uri => provider.flush(uri)),
+    ...registerReviewCommands(provider)
+  );
 
   // 兜底：把未捕获的宿主侧异常也写进输出通道，避免"没有任何日志"的失败。
   const onUnhandled: NodeJS.UnhandledRejectionListener = (reason) => {

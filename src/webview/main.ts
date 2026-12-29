@@ -24,9 +24,12 @@ import { insertPlainText } from './plainPaste';
 import { EXAMPLE_BLOCK_MATH, insertBlockMath } from './extensions/math';
 import { createViewportReporter } from './viewportReporter';
 import { setUndoFlash, setJumpFlash } from './extensions/searchHighlight';
-import { flashTarget, flashChange } from './revealFeedback';
+import { orderReviewThreads, setReviewThreads } from './review';
+import { closeReviewPopover, isReviewPopoverOpen } from './reviewPopover';
+import { addReviewAtSelection, attachReviewPopover, revealReviewThread } from './reviewUi';
+import { flashTarget } from './revealFeedback';
 import { isHistoryTransaction } from '@tiptap/pm/history';
-import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostRequestMessage, type HostToWebview, type LossReportDto } from '../shared/protocol';
+import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostRequestMessage, type HostToWebview, type LossReportDto, type ReviewThreadDto } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';
 import { SHORTCUT_BINDINGS, bindingId, configureShortcuts, keyName, lookupBinding, shortcutLabelFor } from './shortcuts';
 import { openShortcutDialog, shortcutDialogOpen } from './shortcutDialog';
@@ -36,6 +39,7 @@ import { selectTableCellAt, setCsvExportHandler, tableMenuItems } from './extens
 import { syncTableLayout } from './tableSticky';
 import { runLint, type LintIssue } from './lint';
 import { createLintPanel } from './lintPanel';
+import { createReviewPanel } from './reviewPanel';
 import { createMetaPanel } from './metaPanel';
 import { createToolbar, type ToolbarButton, type ToolbarGroup } from './toolbar';
 import { TOOLBAR_ICONS } from './toolbarIcons';
@@ -230,6 +234,7 @@ function setSpellEnabled(enabled: boolean): Promise<void> {
 
 
 let editor: Editor;
+let reviewThreads: ReviewThreadDto[] = [];
 let sync: DocumentSyncController;
 
 /** 把全文与选中范围的计数发给宿主，由宿主在状态栏显示。 */
@@ -568,7 +573,6 @@ function showUndoChange(transaction: Parameters<typeof undoChangeFromTransaction
   const blockPos = blockPosAt(editor.state.doc, change.from);
   const block = editor.view.nodeDOM(blockPos) as HTMLElement | null;
   scrollBlockToCenter(editorHost, block, 'auto');
-  if (block && block.nodeType === Node.ELEMENT_NODE) flashChange([block]);
   if (undoFlashTimer !== undefined) window.clearTimeout(undoFlashTimer);
   undoFlashTimer = window.setTimeout(() => {
     undoFlashTimer = undefined;
@@ -782,6 +786,26 @@ function checkMissingPaths(paths: string[]): Promise<string[]> {
 }
 
 const lintPanel = createLintPanel(() => editor, jumpToIssue, checkMissingPaths);
+const reviewUiDeps = {
+  getEditor: () => editor,
+  host: editorHost,
+  getThreads: () => reviewThreads,
+  postMessage: (message: unknown) => vscode.postMessage(message),
+  toast,
+  posAnchor,
+  sourceAnchors,
+};
+
+const reviewPanel = createReviewPanel(
+  () => (editor ? orderReviewThreads(editor.state.doc, reviewThreads) : reviewThreads.slice()),
+  {
+  jump: id => revealReviewThread(reviewUiDeps, id),
+  reply: (id, body) => vscode.postMessage({ type: 'review.reply', id, body }),
+  edit: (threadId, commentId, body) => vscode.postMessage({ type: 'review.edit', threadId, commentId, body }),
+  resolve: id => vscode.postMessage({ type: 'review.resolve', id }),
+  remove: id => vscode.postMessage({ type: 'review.delete', id }),
+  }
+);
 
 const metaPanel = createMetaPanel(
   () => frontMatter,
@@ -909,7 +933,7 @@ function buildToolbarGroups(): ToolbarGroup[] {
     },
     {
       name: '视图',
-      buttons: [tbSpell(), tbHeadingNumbering(), tbFillWidth(), tbMeta(), tbReadOnly(), tbLint(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
+      buttons: [tbSpell(), tbHeadingNumbering(), tbFillWidth(), tbMeta(), tbReadOnly(), tbLint(), tbReviewPanel(), tbZoomOut(), tbZoomLevel(), tbZoomIn()],
     },
   ];
 }
@@ -1078,6 +1102,13 @@ function tbLint(): ToolbarButton {
       hint: lintIssueCount > 0 ? `${lintIssueCount} 项问题` : '检查结构 / 表格 / 图表 / 占位内容',
     }),
   });
+}
+
+function tbReviewPanel(): ToolbarButton {
+  return tbToggle('review-toggle', '批注', '右侧批注面板', () => reviewPanel.isOpen(), () => {
+    reviewPanel.toggle();
+    toolbar?.refresh();
+  }, { isDisabled: () => !editor });
 }
 
 function tbMeta(): ToolbarButton {
@@ -1322,6 +1353,10 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
   }
   if (items.length > beforeClipboard) pushSeparator('sep-clip');
 
+  if (!readOnly && editor) {
+    items.push({ id: 'review-add', label: '添加批注…', run: () => addReviewAtSelection(reviewUiDeps, x, y) });
+  }
+
   items.push({
     id: 'export-menu',
     label: '导出',
@@ -1342,6 +1377,7 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
       { id: 'sep-export-formats', label: '', separator: true },
       { id: 'export-html', label: '导出为 HTML…', run: () => requestHost('export.html') },
       { id: 'export-epub', label: '导出为 EPUB…', run: () => requestHost('export.epub') },
+      { id: 'export-pdf', label: '导出为 PDF…', run: () => requestHost('export.pdf') },
     ],
   });
 
@@ -1367,6 +1403,11 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
     { id: 'source', label: '打开/关闭原始源码', hint: '并排', run: () => requestHost('toggleSourceMode', topVisibleFileLine()) },
     { id: 'lint', label: '文档体检', run: () => { lintPanel.open(); toolbar?.refresh(); } },
     { id: 'meta', label: '文档属性…', run: () => { metaPanel.open(); toolbar?.refresh(); } },
+    { id: 'review-panel', label: '批注面板', run: () => { reviewPanel.toggle(); toolbar?.refresh(); } },
+    { id: 'history-list', label: '历史快照…', run: () => requestHost('history.list') },
+    { id: 'history-blocks', label: '按块恢复快照…', run: () => requestHost('history.blocks') },
+    { id: 'history-diff', label: '查看上次外部改动', run: () => requestHost('history.diff') },
+    { id: 'history-restore', label: '恢复上次外部改动前', run: () => requestHost('history.restore') },
   ];
   more.push(
     {
@@ -1389,6 +1430,9 @@ function contextMenuItems(x: number, y: number): ContextMenuItem[] {
 // 消失，焦点就落到 body，之后打字没有任何反应。除非接着弹出了别的浮层（输入框
 // /导出对话框），那时焦点应该归那个浮层。
 const contextMenu = attachContextMenu(editorHost, contextMenuItems, refocusEditorUnlessOverlay);
+
+editorHost.addEventListener('click', attachReviewPopover(reviewUiDeps));
+
 
 /** The dialog lives in the webview; every decision is the host's. */
 const exportDialogBridge: ExportDialogBridge = {
@@ -1627,6 +1671,15 @@ window.addEventListener('message', event => {
       }
       break;
     }
+    case 'review.sync':
+      reviewThreads = message.threads;
+      if (editor) setReviewThreads(editor, reviewThreads);
+      if (isReviewPopoverOpen()) closeReviewPopover();
+      reviewPanel.refresh();
+      break;
+    case 'review.reveal':
+      revealReviewThread(reviewUiDeps, message.id);
+      break;
     case 'viewport.watch':
       viewportReporter.watch(message.watch);
       break;

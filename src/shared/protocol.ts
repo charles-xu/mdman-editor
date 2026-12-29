@@ -298,6 +298,46 @@ export type HeadingNumberingSetMessage = Msg<'headingNumbering.set', { enabled: 
 /** 渲染层「快捷键设置」面板保存：宿主写入 `mdman.shortcuts`。 */
 export type ShortcutsSetMessage = Msg<'shortcuts.set', { shortcuts: Record<string, string> }>;
 
+
+/* ------------------------------------------------------------------ *
+ * Review threads (sidecar JSON, no Markdown pollution).
+ * ------------------------------------------------------------------ */
+export interface ReviewAnchorDto {
+  quote: string;
+  blockIndex?: number;
+  line?: number;
+  prefix?: string;
+  suffix?: string;
+}
+export interface ReviewCommentDto {
+  id: string;
+  author: string;
+  createdAt: string;
+  body: string;
+}
+export interface ReviewThreadDto {
+  id: string;
+  status: 'open' | 'resolved';
+  createdAt: string;
+  author: string;
+  anchor: ReviewAnchorDto;
+  comments: ReviewCommentDto[];
+}
+export type ReviewSyncMessage = Msg<'review.sync', { threads: ReviewThreadDto[] }>;
+export type ReviewAddMessage = Msg<'review.add', {
+  quote: string;
+  blockIndex?: number;
+  line?: number;
+  prefix?: string;
+  suffix?: string;
+  body: string;
+}>;
+export type ReviewRevealMessage = Msg<'review.reveal', { id: string }>;
+export type ReviewReplyMessage = Msg<'review.reply', { id: string; body: string }>;
+export type ReviewResolveMessage = Msg<'review.resolve', { id: string }>;
+export type ReviewDeleteMessage = Msg<'review.delete', { id: string }>;
+export type ReviewEditMessage = Msg<'review.edit', { threadId: string; commentId: string; body: string }>;
+
 export type HostToWebview =
   | InitMessage
   | SyncMessage
@@ -320,7 +360,9 @@ export type HostToWebview =
   | QuickFixSpellingMessage
   | FlushRequestMessage
   | LintOpenMessage
-  | LintPathsMessage;
+  | LintPathsMessage
+  | ReviewSyncMessage
+  | ReviewRevealMessage;
 
 export type WebviewToHost =
   | EditMessage
@@ -340,7 +382,12 @@ export type WebviewToHost =
   | HeadingNumberingSetMessage
   | ShortcutsSetMessage
   | StatsMessage
-  | LintCheckPathsMessage;
+  | LintCheckPathsMessage
+  | ReviewAddMessage
+  | ReviewReplyMessage
+  | ReviewResolveMessage
+  | ReviewDeleteMessage
+  | ReviewEditMessage;
 
 /** Render a known diagram inside the real webview and report the outcome. */
 export type SelfTestMermaidMessage = Msg<'selftest.mermaid', { requestId: string; sources: string[] }>;
@@ -410,6 +457,11 @@ export type HostRequestMessage = Msg<'host.request', {
     | 'docx.exportAgain'
     | 'export.html'
     | 'export.epub'
+    | 'export.pdf'
+    | 'history.diff'
+    | 'history.restore'
+    | 'history.list'
+    | 'history.blocks'
     | 'exportCsv'
     | 'diagnostics';
   /** For `toggleSourceMode`: 1-based FILE line to reveal on open. */

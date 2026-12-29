@@ -42,6 +42,7 @@ export function blockSearchText(node: PMNode): string {
 export function normalizeForAnchor(text: string): string {
   return text
     .toLowerCase()
+    .replace(/<[^>]*>/g, '')
     .replace(/[*_`~#>![\]()|\\]/g, '')
     // A list bullet or ordered marker left at the start would make the source
     // line fail to match the list node's plain text ("- 粗体与代码" vs

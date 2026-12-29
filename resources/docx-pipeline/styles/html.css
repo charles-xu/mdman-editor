@@ -290,3 +290,33 @@ strong { font-weight: 650; }
     text-decoration: none;
   }
 }
+
+@media print {
+  html, body {
+    background: #fff;
+    color: #111;
+  }
+  body {
+    max-width: none;
+    padding: 0;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    break-after: avoid-page;
+  }
+  pre, blockquote, table, figure, img {
+    break-inside: avoid-page;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr {
+    break-inside: avoid;
+  }
+  .page-break {
+    break-after: page;
+  }
+}

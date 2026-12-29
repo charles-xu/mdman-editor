@@ -7,4 +7,10 @@ const require = createRequire(import.meta.url);
 const { name, version } = require('../package.json');
 const vsix = `${name}-${version}.vsix`;
 
-execSync(`code --install-extension ${JSON.stringify(vsix)}`, { stdio: 'inherit' });
+// VS Code CLI 内部仍使用 url.parse()，安装时会打印 Node 的 DEP0169 警告；
+// 这是 CLI 自身的行为，只在这个子进程里关闭该条警告，避免安装输出里出现噪音。
+const nodeOptions = [process.env.NODE_OPTIONS, '--disable-warning=DEP0169'].filter(Boolean).join(' ');
+execSync(`code --install-extension ${JSON.stringify(vsix)}`, {
+  stdio: 'inherit',
+  env: { ...process.env, NODE_OPTIONS: nodeOptions },
+});

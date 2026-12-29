@@ -65,26 +65,24 @@ export interface TemplateInfo {
   scope: TemplateScope;
 }
 
-/** A template is `<name>.style.json` plus an optional `<name>.page/` sidecar. */
+/** A template is one directory `<name>/style.json` plus an optional `<name>/page/` sidecar. */
 export function listTemplates(
   folder: string,
   fs: FsProbe & { readdir: (p: string) => string[]; stat: (p: string) => { mtimeMs: number } },
   scope: TemplateScope = 'project'
 ): TemplateInfo[] {
   if (!fs.existsSync(folder)) return [];
-  const entries = fs.readdir(folder);
   const templates: TemplateInfo[] = [];
 
-  for (const entry of entries) {
-    if (!entry.endsWith('.style.json')) continue;
-    const name = entry.slice(0, -'.style.json'.length);
-    if (validateTemplateName(name)) continue;
-    const profilePath = `${folder}/${entry}`;
-    const pageDir = `${folder}/${name}.page`;
+  for (const entry of fs.readdir(folder)) {
+    if (validateTemplateName(entry)) continue;
+    const profilePath = `${folder}/${entry}/style.json`;
+    if (!fs.existsSync(profilePath)) continue;
+    const pageDir = `${folder}/${entry}/page`;
     const hasPage = fs.existsSync(pageDir);
-    // 目录存在 ≠ 有家具：早期版本给「无页眉页脚」的源文档也造了空壳 `.page/`
-    // （只写了个 theme1.xml），按目录存在判 hasFurniture 会让这类模板导出时被
-    // checkFurniture 判成「页眉页脚没注入」。所以要看目录里真的有 header/footer 部件。
+    // 目录存在 ≠ 有家具：空壳 page 目录（例如只写了 theme1.xml）按目录存在判
+    // hasFurniture 会让这类模板导出时被 checkFurniture 判成「页眉页脚没注入」，
+    // 所以要看目录里真的有 header/footer 部件。
     let hasParts = false;
     if (hasPage) {
       try {
@@ -94,7 +92,7 @@ export function listTemplates(
       }
     }
     templates.push({
-      name,
+      name: entry,
       profilePath,
       pageDir: hasPage ? pageDir : null,
       hasFurniture: hasPage && hasParts,
@@ -110,15 +108,18 @@ export interface ExtractStyleRequest {
   scriptsDir: string;
   sourceDocx: string;
   profileOut: string;
+  furnitureDir?: string;
 }
 
 export function buildExtractStyleArgs(request: ExtractStyleRequest): string[] {
-  return [
+  const args = [
     `${request.scriptsDir}/extract-style.mjs`,
     request.sourceDocx,
     '-o',
     request.profileOut,
   ];
+  if (request.furnitureDir) args.push(`--furniture-dir=${request.furnitureDir}`);
+  return args;
 }
 
 export interface ExportOptions {
@@ -138,6 +139,8 @@ export interface ExportOptions {
   bodyFontLatin?: string;
   headingFontEastAsia?: string;
   bodySizeHalfPt?: number;
+  /** Review sidecar JSON path; comments are injected as Word comments. */
+  reviews?: string;
 }
 
 /** --style rebuilds reference.docx from the profile; --json returns a report. */
@@ -167,6 +170,7 @@ export function buildMd2DocxArgs(options: ExportOptions): string[] {
   if (options.bodyFontLatin) args.push(`--latin-font=${options.bodyFontLatin}`);
   if (options.headingFontEastAsia) args.push(`--heading-font=${options.headingFontEastAsia}`);
   if (options.bodySizeHalfPt) args.push(`--body-size=${options.bodySizeHalfPt}`);
+  if (options.reviews) args.push(`--reviews=${options.reviews}`);
   return args;
 }
 
@@ -229,6 +233,7 @@ export interface ExportReport {
     sectPr?: boolean;
   };
   mermaid?: { blocks?: number; rendered?: number; failed?: string[] };
+  comments?: { injected?: number; skipped?: number };
   raw?: string;
   exitCode?: number;
   stderr?: string;
@@ -254,6 +259,7 @@ export function parseExportReport(stdout: string, stderr: string, exitCode: numb
       warnings,
       furniture: parsed.pageFurniture,
       mermaid: parsed.mermaid,
+      comments: parsed.comments,
       raw: stdout,
       exitCode,
     };
@@ -378,6 +384,8 @@ export function defaultImportOutputPath(sourceDocx: string): string {
 }
 
 export interface DocxToMarkdownRequest {
+  /** Optional review sidecar JSON output for Word comments. */
+  reviews?: string;
   scriptsDir: string;
   sourceDocx: string;
   outputMarkdown: string;
@@ -398,6 +406,7 @@ export function buildDocxToMarkdownArgs(request: DocxToMarkdownRequest): string[
   if (request.assetsDir) args.push(`--assets=${request.assetsDir}`);
   if (request.buildDir) args.push(`--build=${request.buildDir}`);
   if (request.noStyle) args.push('--no-style');
+  if (request.reviews) args.push(`--reviews=${request.reviews}`);
   return args;
 }
 

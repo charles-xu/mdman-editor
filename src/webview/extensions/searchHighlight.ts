@@ -70,6 +70,7 @@ function decorationsFor(
   flash: Array<{ from: number; to: number }>,
   jumpFlash: Array<{ from: number; to: number }>
 ): DecorationSet {
+  if (ranges.length === 0 && flash.length === 0 && jumpFlash.length === 0) return DecorationSet.empty;
   const decorations = ranges
     .filter(range => range.from < range.to && range.to <= doc.content.size)
     .map((range, index) =>

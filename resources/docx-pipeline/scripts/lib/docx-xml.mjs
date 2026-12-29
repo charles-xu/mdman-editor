@@ -21,3 +21,24 @@ export function paragraphNumPr(pXml) {
   const pPr = (pXml.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0];
   return numPrOfPPr(pPr);
 }
+
+/** Decode XML character and named entities. */
+export function decodeXmlEntities(text) {
+  return String(text)
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
+
+/** Escape text for XML attribute values or text nodes. */
+export function xmlEscape(text) {
+  return String(text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** Concatenate all `<w:t>` text nodes in a WordprocessingML fragment. */
+export function wordText(xml) {
+  return [...String(xml).matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
+    .map(match => decodeXmlEntities(match[1]))
+    .join('');
+}

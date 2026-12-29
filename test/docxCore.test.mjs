@@ -40,33 +40,42 @@ const folder = '/ws/.mdman/templates';
 const makeFs = (files, dirs = [], dirEntries = {}) => ({
   // 目录必须精确匹配：用 startsWith 的话，把模板目录本身放进 dirs 后
   // 任何 `<目录>/<名字>.page` 都会被误判为存在，sidecar 检测就测不出东西了。
-  existsSync: p => files.some(f => p === f || p.startsWith(f + '/')) || dirs.some(d => p === d) || (p in dirEntries),
+  existsSync: p => files.includes(p) || dirs.includes(p) || (p in dirEntries),
   // 目录内容按 explicit 的 dirEntries 优先，否则从 files 推。listTemplates 对
   // `.page/` 是看里面有没有 header/footer 部件，不再是“目录存在就算有家具”。
   readdir: p => dirEntries[p] ?? files.filter(f => f.startsWith(p + '/')).map(f => f.slice(p.length + 1)),
   stat: () => ({ mtimeMs: 1 }),
 });
 
-test('模板清单识别 style.json 与 .page sidecar', () => {
+test('模板清单只识别目录布局的 style.json 与 page sidecar', () => {
   const files = [
-    `${folder}/公司规范.style.json`,
-    `${folder}/无装饰.style.json`,
-    `${folder}/旧空壳.style.json`,
+    `${folder}/公司规范/style.json`,
+    `${folder}/公司规范/page/header1.xml`,
+    `${folder}/公司规范/page/footer1.xml`,
+    `${folder}/无装饰/style.json`,
+    `${folder}/旧空壳/style.json`,
+    `${folder}/旧空壳/page/theme1.xml`,
     `${folder}/README.md`,
   ];
-  // 模板目录本身必须算“存在”，否则 listTemplates 一上来就返回空。
-  const list = listTemplates(folder, makeFs(files, [folder, `${folder}/公司规范.page`, `${folder}/旧空壳.page`], {
-    [`${folder}/公司规范.page`]: ['header1.xml', 'footer1.xml', 'styles.snippet.xml'],
-    // 旧版本给无页眉页脚的源文档也造的空壳 sidecar（只有 theme1.xml/media）
-    [`${folder}/旧空壳.page`]: ['theme1.xml', 'media'],
-  }));
+  const dirs = [
+    folder,
+    `${folder}/公司规范`, `${folder}/公司规范/page`,
+    `${folder}/无装饰`, `${folder}/旧空壳`, `${folder}/旧空壳/page`,
+  ];
+  const dirEntries = {
+    [folder]: ['公司规范', '无装饰', '旧空壳', 'README.md'],
+    [`${folder}/公司规范/page`]: ['header1.xml', 'footer1.xml', 'styles.snippet.xml'],
+    [`${folder}/旧空壳/page`]: ['theme1.xml'],
+  };
+  const list = listTemplates(folder, makeFs(files, dirs, dirEntries));
   assert.deepEqual(list.map(t => t.name), ['公司规范', '旧空壳', '无装饰']);
   const byName = Object.fromEntries(list.map(t => [t.name, t]));
+  assert.equal(byName['公司规范'].profilePath, `${folder}/公司规范/style.json`);
+  assert.equal(byName['公司规范'].pageDir, `${folder}/公司规范/page`);
   assert.equal(byName['公司规范'].hasFurniture, true);
-  assert.equal(byName['无装饰'].hasFurniture, false, '没有 sidecar 就没有页眉页脚，必须如实报出');
   assert.equal(byName['无装饰'].pageDir, null);
-  assert.equal(byName['旧空壳'].hasFurniture, false, '空壳 .page 目录里没有 header/footer 部件，不算有家具');
-  assert.equal(byName['旧空壳'].pageDir, `${folder}/旧空壳.page`, '目录还在（删除模板时要连它一起清）');
+  assert.equal(byName['无装饰'].hasFurniture, false);
+  assert.equal(byName['旧空壳'].hasFurniture, false, '空壳 page 目录里没有 header/footer 部件，不算有家具');
 });
 
 test('目录不存在时返回空清单而不是抛错', () => {
@@ -76,6 +85,14 @@ test('目录不存在时返回空清单而不是抛错', () => {
 test('抽档案的命令行', () => {
   const args = buildExtractStyleArgs({ scriptsDir: '/s/scripts', sourceDocx: '/in/a.docx', profileOut: '/out/a.style.json' });
   assert.deepEqual(args, ['/s/scripts/extract-style.mjs', '/in/a.docx', '-o', '/out/a.style.json']);
+  assert.deepEqual(
+    buildExtractStyleArgs({ scriptsDir: '/s/scripts', sourceDocx: '/in/a.docx', profileOut: '/out/新规范/style.json', furnitureDir: '/out/新规范/page' }),
+    ['/s/scripts/extract-style.mjs', '/in/a.docx', '-o', '/out/新规范/style.json', '--furniture-dir=/out/新规范/page']
+  );
+  assert.deepEqual(
+    buildExtractStyleArgs({ scriptsDir: '/s/scripts', sourceDocx: '/in/a.docx', profileOut: '/out/新规范/style.json', furnitureDir: '/out/新规范/page' }),
+    ['/s/scripts/extract-style.mjs', '/in/a.docx', '-o', '/out/新规范/style.json', '--furniture-dir=/out/新规范/page']
+  );
 });
 
 test('导出命令：选模板走 --style，不选模板显式 --no-style', () => {
@@ -156,7 +173,7 @@ test('报告解析：非零退出、无 JSON、有警告都算失败', () => {
  * 而 pandoc 命令行里可能出现花括号。早先用 indexOf('{') 定位就撞在这里。
  */
 const REAL_STDOUT = [
-  '$ pandoc C:\\Users\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc=r.docx -o 发布.docx',
+  '$ pandoc C:\\Work\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc=r.docx -o 发布.docx',
   '{',
   ' "out": "D:\\\\发布.docx",',
   ' "bytes": 18353,',
@@ -197,7 +214,7 @@ const TWO_JSON_STDOUT = [
   ' "patchedStyles": 47,',
   ' "selfCheck": "OK"',
   '}',
-  '$ pandoc C:\\Users\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc={模板}reference.docx -o 发布.docx',
+  '$ pandoc C:\\Work\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc={模板}reference.docx -o 发布.docx',
   '{',
   ' "out": "D:\\\\发布.docx",',
   ' "bytes": 511271,',

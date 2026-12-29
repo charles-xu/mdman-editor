@@ -137,6 +137,10 @@ test('真实撤销：范围落在刚被撤销的那处，而不是相邻段落',
       !text.includes('第二段'),
       `高亮不该标到下一段，实际覆盖 ${JSON.stringify(text)}`
     );
+    assert.ok(
+      change.to - change.from <= 1,
+      `撤销粘贴只应标出精确落点，不应扩成整段，实际宽度 ${change.to - change.from}`
+    );
   } finally {
     editor.destroy();
     element.remove();
