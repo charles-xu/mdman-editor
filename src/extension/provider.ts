@@ -8,6 +8,7 @@ import { detectInlineHtmlLoss, summarizeLoss } from './sync/lossGuard';
 import { computeMinimalTextReplacement } from './sync/minimalEdit';
 import { renderWebviewHtml } from './html';
 import { openWithOs } from './openExternal';
+import { findHeadingByFragment } from './anchors';
 import { SourcePaneSync } from './sourcePane';
 import { defaultImageName, saveImage } from './assets';
 import { loadReviewState, reviewFile } from './reviewStore';
@@ -879,9 +880,29 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       );
       return;
     }
-    const target = vscode.Uri.joinPath(document.uri, '..', href.split('#')[0].split('?')[0]);
+    const hash = href.indexOf('#');
+    const fragment = hash >= 0 ? href.slice(hash + 1) : '';
+    const pathPart = (hash >= 0 ? href.slice(0, hash) : href).split('?')[0];
+    if (!pathPart && fragment) {
+      this.revealAnchor(document, fragment);
+      return;
+    }
+    const target = vscode.Uri.joinPath(document.uri, '..', pathPart);
     if (/^file:/i.test(href)) {
       await openWithOs(target.fsPath);
+      return;
+    }
+    if (fragment && /\.(?:md|mdtxt|markdown)$/i.test(target.fsPath)) {
+      try {
+        const targetDocument = await vscode.workspace.openTextDocument(target);
+        if (!this.hasLiveView(target)) {
+          await vscode.commands.executeCommand('vscode.openWith', target, MarkdownLiveEditorProvider.viewType);
+        }
+        await this.ensureLiveView(target);
+        this.revealAnchor(targetDocument, fragment);
+      } catch {
+        void vscode.window.showWarningMessage(`MDMan: cannot open ${href}`);
+      }
       return;
     }
     try {
@@ -889,6 +910,15 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     } catch {
       void vscode.window.showWarningMessage(`MDMan: cannot open ${href}`);
     }
+  }
+
+  private revealAnchor(document: vscode.TextDocument, fragment: string): boolean {
+    const heading = findHeadingByFragment(document.getText(), fragment);
+    if (!heading) {
+      void vscode.window.showWarningMessage(`MDMan: 找不到锚点 #${fragment}`);
+      return false;
+    }
+    return this.revealHeading(document.uri, heading);
   }
 
   /** Inline HTML the rich view cannot keep. Computed host-side so the webview stays dependency-light. */

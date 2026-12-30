@@ -85,7 +85,7 @@ async function launchDetached(
 /** 按扩展名解析一次关联，结果缓存。非 Windows 或解析失败返回 null。 */
 async function nativeOpenerFor(filePath: string): Promise<OsOpener | null> {
   if (process.platform !== 'win32') return null;
-  // `extname` 而不是手切 `lastIndexOf('.')`：后者在 `D:\dir.v2\README` 这种
+  // `extname` 而不是手切 `lastIndexOf('.')`：后者在 `<盘符>:\dir.v2\README` 这种
   // 「目录名里带点、文件名没有扩展名」的路径上会切出 `.v2\README`。
   const ext = path.extname(filePath).toLowerCase();
   if (!ext) return null;

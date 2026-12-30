@@ -101,6 +101,7 @@ export function createReviewPanel(
       });
       input.addEventListener('keydown', event => {
         event.stopPropagation();
+        if (event.isComposing) return;
         if (event.key === 'Enter') {
           event.preventDefault();
           send.click();

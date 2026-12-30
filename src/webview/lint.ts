@@ -1,6 +1,7 @@
 /** Document health checks for design docs (structure, tables, placeholders, diagrams). */
 import type { Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
+import { headingSlug } from '../shared/headingNumbers';
 
 export interface LintIssue {
   id: string;
@@ -42,49 +43,86 @@ function lintTables(editor: Editor, doc: PMNode): LintIssue[] {
     for (let i = 1; i < rows.length; i += 1) {
       if (tableCols(rows[i]) !== headerCols) badRows.push(i);
     }
-    if (badRows.length === 0) return;
-    const fixable = badRows.some(i => tableCols(rows[i]) < headerCols);
-    const firstBad = badRows[0];
-    issues.push({
-      id: `table-cols-${pos}`,
-      severity: 'warning',
-      message: `表格列数不一致：表头 ${headerCols} 列，第 ${badRows.map(i => i + 1).join('、')} 行列数不同`,
-      pos,
-      from: rowPositions[firstBad],
-      to: rowPositions[firstBad] + rows[firstBad].nodeSize,
-      ...(fixable
-        ? {
-            fixLabel: '补齐空列',
-            fix: () => {
-              const { state } = editor;
-              const table = state.doc.nodeAt(pos);
-              if (!table || table.type.name !== 'table') return;
-              const schema = state.schema;
-              const tr = state.tr;
-              const targets: Array<{ rowPos: number; row: PMNode }> = [];
-              let rowPos = pos + 1;
-              table.forEach(row => {
-                targets.push({ rowPos, row });
-                rowPos += row.nodeSize;
-              });
-              const headerRow = targets[0]?.row;
-              const cols = headerRow ? tableCols(headerRow) : 0;
-              for (let index = targets.length - 1; index >= 1; index -= 1) {
-                const { rowPos: start, row } = targets[index];
-                const have = tableCols(row);
-                if (have >= cols) continue;
-                const cells: PMNode[] = [];
-                row.forEach(cell => cells.push(cell));
-                for (let c = have; c < cols; c += 1) {
-                  cells.push(schema.nodes.tableCell.create(null, schema.nodes.paragraph.create()));
+    if (badRows.length > 0) {
+      const fixable = badRows.some(i => tableCols(rows[i]) < headerCols);
+      const firstBad = badRows[0];
+      issues.push({
+        id: `table-cols-${pos}`,
+        severity: 'warning',
+        message: `表格列数不一致：表头 ${headerCols} 列，第 ${badRows.map(i => i + 1).join('、')} 行列数不同`,
+        pos,
+        from: rowPositions[firstBad],
+        to: rowPositions[firstBad] + rows[firstBad].nodeSize,
+        ...(fixable
+          ? {
+              fixLabel: '补齐空列',
+              fix: () => {
+                const { state } = editor;
+                const table = state.doc.nodeAt(pos);
+                if (!table || table.type.name !== 'table') return;
+                const schema = state.schema;
+                const tr = state.tr;
+                const targets: Array<{ rowPos: number; row: PMNode }> = [];
+                let rowPos = pos + 1;
+                table.forEach(row => {
+                  targets.push({ rowPos, row });
+                  rowPos += row.nodeSize;
+                });
+                const headerRow = targets[0]?.row;
+                const cols = headerRow ? tableCols(headerRow) : 0;
+                for (let index = targets.length - 1; index >= 1; index -= 1) {
+                  const { rowPos: start, row } = targets[index];
+                  const have = tableCols(row);
+                  if (have >= cols) continue;
+                  const cells: PMNode[] = [];
+                  row.forEach(cell => cells.push(cell));
+                  for (let c = have; c < cols; c += 1) {
+                    cells.push(schema.nodes.tableCell.create(null, schema.nodes.paragraph.create()));
+                  }
+                  tr.replaceWith(start, start + row.nodeSize, row.type.create(row.attrs, cells));
                 }
-                tr.replaceWith(start, start + row.nodeSize, row.type.create(row.attrs, cells));
-              }
-              editor.view.dispatch(tr);
-            },
-          }
-        : {}),
+                editor.view.dispatch(tr);
+              },
+            }
+          : {}),
+      });
+    }
+    const cellTexts = rows.map(row => {
+      const cells: string[] = [];
+      row.forEach(cell => cells.push(cell.textContent.trim()));
+      return cells;
     });
+    const headers = cellTexts[0] ?? [];
+    const seenHeaders = new Map<string, number>();
+    headers.forEach((text, index) => {
+      if (!text) return;
+      const key = text.toLowerCase();
+      if (seenHeaders.has(key)) {
+        issues.push({
+          id: `table-dup-header-${pos}-${index}`,
+          severity: 'warning',
+          message: `表头重复：「${text}」`,
+          pos,
+          from: rowPositions[0],
+          to: rowPositions[0] + rows[0].nodeSize,
+        });
+      } else {
+        seenHeaders.set(key, index);
+      }
+    });
+    const maxCols = Math.max(...cellTexts.map(cells => cells.length));
+    for (let col = 0; col < maxCols; col += 1) {
+      if (cellTexts.every(cells => !(cells[col] ?? '').trim())) {
+        issues.push({
+          id: `table-empty-col-${pos}-${col}`,
+          severity: 'info',
+          message: `表格第 ${col + 1} 列整列为空`,
+          pos,
+          from: rowPositions[0],
+          to: rowPositions[0] + rows[0].nodeSize,
+        });
+      }
+    }
   });
   return issues;
 }
@@ -119,6 +157,73 @@ function findTextMatch(node: PMNode, pos: number, pattern: RegExp): { text: stri
   };
   visit(node, pos + 1);
   return found;
+}
+
+function lintAnchors(doc: PMNode): LintIssue[] {
+  const issues: LintIssue[] = [];
+  const counts = new Map<string, number>();
+  const slugs = new Set<string>();
+  doc.forEach(node => {
+    if (node.type.name !== 'heading') return;
+    const base = headingSlug(node.textContent.trim());
+    if (!base) return;
+    const count = counts.get(base) ?? 0;
+    counts.set(base, count + 1);
+    slugs.add(count === 0 ? base : `${base}-${count}`);
+  });
+  doc.descendants((node, pos) => {
+    if (!node.isText) return true;
+    for (const mark of node.marks) {
+      if (mark.type.name !== 'link') continue;
+      const href = String(mark.attrs.href ?? '').trim();
+      if (!href.startsWith('#')) continue;
+      const raw = href.slice(1);
+      let target = raw;
+      try { target = decodeURIComponent(raw); } catch { /* keep raw */ }
+      if (!slugs.has(target) && !slugs.has(target.toLowerCase())) {
+        issues.push({
+          id: `anchor-missing-${pos}-${href}`,
+          severity: 'warning',
+          message: `内部锚点不存在：${href}`,
+          pos,
+          from: pos,
+          to: pos + node.nodeSize,
+          inline: true,
+        });
+      }
+    }
+    return true;
+  });
+  return issues;
+}
+
+function lintCaptionNumbers(doc: PMNode): LintIssue[] {
+  const issues: LintIssue[] = [];
+  const seen = new Map<string, number>();
+  const CAPTION = /^(图|表|figure|fig\.?|table|tab\.?)\s*([0-9]+(?:[.\-][0-9]+)*)/i;
+  doc.forEach((node, pos) => {
+    if (node.type.name !== 'paragraph') return;
+    const text = node.textContent.trim();
+    if (!text || /[。！？.!?]$/.test(text)) return;
+    const match = CAPTION.exec(text);
+    if (!match) return;
+    const token = match[1].toLowerCase();
+    const kind = token === '图' || token === 'figure' || token === 'fig' || token === 'fig.' ? '图' : '表';
+    const key = `${kind}${match[2]}`;
+    if (seen.has(key)) {
+      issues.push({
+        id: `caption-dup-${pos}`,
+        severity: 'info',
+        message: `图表编号重复：${key}`,
+        pos,
+        from: pos + 1,
+        to: pos + node.nodeSize - 1,
+      });
+    } else {
+      seen.set(key, pos);
+    }
+  });
+  return issues;
 }
 
 export function runLint(editor: Editor): LintIssue[] {
@@ -212,6 +317,8 @@ export function runLint(editor: Editor): LintIssue[] {
   });
 
   issues.push(...lintTables(editor, doc));
+  issues.push(...lintAnchors(doc));
+  issues.push(...lintCaptionNumbers(doc));
   return issues.sort((a, b) => a.pos - b.pos);
 }
 

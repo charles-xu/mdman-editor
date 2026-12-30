@@ -19,10 +19,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { findBrowser } from '../../resources/docx-pipeline/scripts/lib/chromium.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DIST = path.join(ROOT, 'dist');
-export const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+export const CHROME = findBrowser(['CHROME_PATH', 'MERMAID_BROWSER', 'PLANTUML_BROWSER']) ?? '';
 
 /** 探针统一用这个退出码表示「看到了不期望的结果」（区别于崩溃）。 */
 export const FAIL = 1;
@@ -63,7 +64,7 @@ export function finish(failures) {
  * 浏览器起不来是**自检失败**，不是业务结论——直接抛。
  */
 export async function withBrowser({ content, html, width = 1200, height = 900, label = 'probe' }, body) {
-  requireEnv(fs.existsSync(CHROME), `找不到 Chrome：${CHROME}`);
+  requireEnv(Boolean(CHROME) && fs.existsSync(CHROME), '找不到 Chrome/Edge，请设置 CHROME_PATH 或安装本机浏览器');
   requireEnv(fs.existsSync(path.join(DIST, 'webview.js')), 'dist/webview.js 不存在，先 npm run build');
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `mle-${label}-`));

@@ -478,7 +478,7 @@ export async function run() {
   console.log('[integration] 脚注往返 OK');
 
   // --- 独立安装：内置 docx 管线必须在扩展包里，不能依赖外部 skill ----------
-  // 这是"开箱即导出"的根基：脚本随扩展分发，无 .pi/agent 任何机器都能导出。
+  // 这是"开箱即导出"的根基：脚本随扩展分发，无外部技能目录任何机器都能导出。
   for (const rel of [
     'resources/docx-pipeline/scripts/md2docx.mjs',
     'resources/docx-pipeline/scripts/render-mermaid.mjs',

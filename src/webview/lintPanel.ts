@@ -38,7 +38,7 @@ export function createLintPanel(
     summary.textContent = issues.length === 0 ? '未发现问题' : `${issues.length} 项`;
     list.replaceChildren();
     if (issues.length === 0) {
-      list.appendChild(el('div', 'mle-lint-empty', '未发现标题跳级、表格列数、占位内容或图表问题。'));
+      list.appendChild(el('div', 'mle-lint-empty', '未发现标题、锚点、图表编号、表格或占位内容问题。'));
       return;
     }
     for (const issue of issues) {

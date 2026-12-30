@@ -4,20 +4,20 @@
 const EVENT_ATTRIBUTE = /^on/i;
 
 /** Element names that never belong in a rendered diagram. */
-const FORBIDDEN_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'foreignobject']);
+const FORBIDDEN_TAGS = new Set(['script', 'iframe', 'object', 'embed', 'foreignobject', 'link', 'meta', 'base', 'handler', 'listener', 'audio', 'video', 'canvas']);
 
 /** URL-valued attributes: only these schemes are allowed through. */
 const URL_ATTRIBUTES = new Set(['href', 'src', 'xlink:href', 'action', 'formaction']);
-const SAFE_URL = /^(?:#|data:image\/|https?:|mailto:|\.\.?\/|[^:]*$)/i;
+const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif);/i;
+const SAFE_URL = /^(?:#|https?:|mailto:|\.\.?\/|[^:]*$)/i;
 
 function isUnsafeUrl(value: string): boolean {
   const trimmed = value.trim();
-  if (SAFE_URL.test(trimmed)) return false;
-  // A bare `javascript:` with whitespace/control characters up front is the
-  // usual obfuscation; `trim()` above covers the common case, this catches
-  // the rest by inspecting the scheme directly.
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed)?.[1]?.toLowerCase();
-  return scheme !== undefined && scheme !== '#' && !['http', 'https', 'mailto', 'data'].includes(scheme);
+  if (SAFE_DATA_IMAGE.test(trimmed) || SAFE_URL.test(trimmed)) return false;
+  // Any other scheme (including javascript:, vbscript:, data:text/html and
+  // data:image/svg+xml) is rejected. `trim()` covers the common whitespace
+  // obfuscation; the scheme check catches the rest.
+  return /^([a-z][a-z0-9+.-]*):/i.test(trimmed);
 }
 
 /**

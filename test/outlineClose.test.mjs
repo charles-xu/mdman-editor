@@ -125,3 +125,15 @@ test('clear() 会通知视图刷新，而不是只改内部状态', () => {
   outline.clear();
   assert.equal(fired, 1, '清空必须触发 onDidChangeTreeData，否则 UI 不会重画');
 });
+
+test('标题失去子标题后，复用的树项必须去掉折叠箭头', () => {
+  const outline = new OutlineProvider();
+  outline.refresh(fakeDoc('/tmp/tree.md', '# 标题\n\n## 子标题\n'));
+  const root = outline.getChildren()[0];
+  assert.equal(root.collapsibleState, stub.TreeItemCollapsibleState.Expanded);
+  // 子标题升为同级：父标题自身没变，但不再有 children。
+  outline.refresh(fakeDoc('/tmp/tree.md', '# 标题\n\n# 子标题\n'));
+  const after = outline.getChildren()[0];
+  assert.equal(after, root, '同一标题项应复用');
+  assert.equal(after.collapsibleState, stub.TreeItemCollapsibleState.None, '没有子标题后不应保留下拉箭头');
+});

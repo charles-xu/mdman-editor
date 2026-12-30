@@ -1774,7 +1774,7 @@ window.addEventListener(
     // Ctrl+F / Ctrl+H = 查找 / 替换。**在 window 上、捕获阶段**，理由有两层：
     //  1) 这两条键在 webview 里没有主人 —— VS Code 的查找框只服务文本编辑器，
     //     自定义编辑器里 `enableFindWidget` 连位置都没有（见上面面板的注释）。
-    //     实测它们能到达渲染层（scripts/probe/search-panel.mjs）。
+    //     实测它们能到达渲染层。
     //  2) 必须比 ProseMirror 先拿到：PM 的 keymap 会为 Ctrl+F 之类给出默认行为，
     //     等它处理完再补救就已经晚了（`stopPropagation` 在正确的时机才拦得住）。
     //     捕获阶段是在**下传**途中，所以这里拦下来不会伤到别的东西：下面两行

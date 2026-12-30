@@ -62,8 +62,8 @@ export const TOOLBAR_ICONS: Record<string, string> = {
     '<rect x="2" y="3" width="12" height="10" rx="1.6"/>' +
     '<path d="M6.2 6.2L4.4 8l1.8 1.8M9.8 6.2L11.6 8l-1.8 1.8"/>'
   ),
-  blockMath: glyph('∑'),
-  formula: glyph('∑'),
+  blockMath: svg('<path d="M12.8 3.2H3.2l8.2 4.8-8.2 4.8h9.6"/>'),
+  formula: svg('<path d="M12.8 3.2H3.2l8.2 4.8-8.2 4.8h9.6"/>'),
   mermaid: svg(
     '<rect x="5" y="1.8" width="6" height="2.8" rx=".8"/>' +
     '<path d="M8 4.6v1.2"/>' +

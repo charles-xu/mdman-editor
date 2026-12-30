@@ -34,13 +34,18 @@ const BROWSER_PATHS = [
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
+  '/usr/bin/microsoft-edge',
+  '/snap/bin/chromium',
+  '/opt/google/chrome/chrome',
 ];
 
 /** First existing browser from the named env vars, then the platform defaults. */
-export function findBrowser(envNames) {
-  const candidates = [...envNames.map(name => process.env[name]), ...BROWSER_PATHS].filter(Boolean);
+export function findBrowser(envNames = []) {
+  const envs = [...envNames, 'CHROME_PATH', 'CHROME_BIN'];
+  const candidates = [...envs.map(name => process.env[name]), ...BROWSER_PATHS].filter(Boolean);
   return candidates.find(candidate => fs.existsSync(candidate)) ?? null;
 }
 

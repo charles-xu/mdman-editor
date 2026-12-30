@@ -17,7 +17,7 @@ export function unescapeHeadingText(text: string): string {
   // CommonMark: a backslash escapes ASCII punctuation, and before anything else
   // (a space, a letter, a CJK character) it is a literal backslash. That is why
   // the pattern is an explicit punctuation class rather than `\\(.)` - the
-  // latter would turn `C:\Users` into `C:Users`.
+  // latter would turn `C:\Work` into `C:Work`.
   return text.replace(/\\([!-\/:-@\[-`{-~])/g, '$1');
 }
 
@@ -106,6 +106,10 @@ export function headingNumberLabel(displayText: string, number: string | null): 
 }
 
 /** GitHub-style anchor slug; CJK is preserved, which matters for Chinese specs. */
+export function headingSlug(text: string): string {
+  return slugify(cleanHeadingDisplay(unescapeHeadingText(text)));
+}
+
 export function slugify(text: string): string {
   return text
     .trim()

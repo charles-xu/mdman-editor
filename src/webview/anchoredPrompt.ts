@@ -84,6 +84,11 @@ export function showPrompt(options: PromptOptions): PromptHandle {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    // IME composition owns Enter/Esc while a candidate window is open.
+    if (event.isComposing) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

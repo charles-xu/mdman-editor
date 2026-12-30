@@ -283,6 +283,10 @@ function build(b: SearchPanelBridge): HTMLDivElement {
 }
 
 function onFieldKeyDown(event: KeyboardEvent, inReplaceField: boolean): void {
+  if (event.isComposing) {
+    event.stopPropagation();
+    return;
+  }
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();

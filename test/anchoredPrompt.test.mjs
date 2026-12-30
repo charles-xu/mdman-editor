@@ -139,3 +139,16 @@ test('预填已有链接，便于编辑而不是清空重打', () => {
   assert.equal(submitted, 'https://old.example');
   void handle;
 });
+
+test('IME 组合输入时回车不会提前提交', () => {
+  let submitted = null;
+  const handle = showPrompt({ x: 10, y: 10, onSubmit: value => { submitted = value; } });
+  const input = document.querySelector('.mle-prompt-input');
+  input.value = '中文输入中';
+  const event = new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'isComposing', { value: true });
+  input.dispatchEvent(event);
+  assert.equal(submitted, null, '组合输入中的回车不能提交');
+  assert.equal(handle.isOpen(), true, '提示框应保持打开');
+  handle.close();
+});

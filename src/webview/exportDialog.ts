@@ -203,6 +203,7 @@ function renderNewTemplate(draft: ExportNewTemplateDraft): void {
   };
   create.addEventListener('click', commit);
   name.addEventListener('keydown', event => {
+    if (event.isComposing) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       commit();
@@ -541,6 +542,7 @@ export function openExportDialog(next: ExportDialogState, handler: ExportDialogB
     }
   });
   shell.addEventListener('keydown', event => {
+    if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

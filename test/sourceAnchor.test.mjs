@@ -40,8 +40,8 @@ function blockTexts() {
   return texts;
 }
 
-function check(file) {
-  const source = readFileSync(file, 'utf8');
+function check(file, sourceOverride) {
+  const source = sourceOverride ?? readFileSync(file, 'utf8');
   const body = splitFrontMatter(source).body;
   editor.commands.setContent(body, { contentType: 'markdown' });
   const texts = blockTexts();
@@ -99,8 +99,12 @@ test('README: every unique block anchors to its exact source line', () => {
   check('README.md');
 });
 
-test('CHANGELOG: a document this large still anchors exactly', () => {
-  check('CHANGELOG.md');
+test('大文档：唯一块足够多时仍然精确锚定', () => {
+  const paragraphs = Array.from({ length: 80 }, (_, index) =>
+    `第 ${index + 1} 段用于验证长文档锚点定位的唯一内容 unique-anchor-${index + 1}`
+  );
+  const source = ['# 大文档', '', ...paragraphs.flatMap(p => [p, ''])].join('\n');
+  check('synthetic-large.md', source);
 });
 
 test('front matter offset is inside the body, not the whole file', () => {

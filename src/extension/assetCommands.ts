@@ -60,11 +60,33 @@ async function download(url: string): Promise<{ bytes: Uint8Array; name: string 
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const length = Number(response.headers.get('content-length') || '0');
     if (length > MAX_BYTES) throw new Error('图片超过 20MB 限制');
-    const buffer = new Uint8Array(await response.arrayBuffer());
-    if (buffer.byteLength > MAX_BYTES) throw new Error('图片超过 20MB 限制');
     const contentType = response.headers.get('content-type') || '';
     if (contentType && !contentType.toLowerCase().startsWith('image/')) {
       throw new Error(`返回内容不是图片（${contentType.split(';')[0]}）`);
+    }
+    const reader = response.body?.getReader();
+    if (!reader) {
+      const buffer = new Uint8Array(await response.arrayBuffer());
+      if (buffer.byteLength > MAX_BYTES) throw new Error('图片超过 20MB 限制');
+      return { bytes: buffer, name: remoteName(url, contentType) };
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BYTES) {
+        await reader.cancel();
+        throw new Error('图片超过 20MB 限制');
+      }
+      chunks.push(value);
+    }
+    const buffer = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      buffer.set(chunk, offset);
+      offset += chunk.byteLength;
     }
     return { bytes: buffer, name: remoteName(url, contentType) };
   } finally {

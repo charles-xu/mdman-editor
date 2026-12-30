@@ -947,7 +947,7 @@ const fm = [
 ].filter((x) => x !== null).join(NL);
 
 const finalDoc = fm + toc + (toc ? '' : NL) + '---' + NL + NL + body + NL;
-// 输出目录已存在时直接写；Windows 上对已存在的盘符根目录（D:\）做
+// 输出目录已存在时直接写；Windows 上对已存在的盘符根目录（如 X:\）做
 // mkdirSync(..., { recursive: true }) 会抛 EPERM，不能无条件建。
 const outDir = path.dirname(path.resolve(OUT));
 if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });

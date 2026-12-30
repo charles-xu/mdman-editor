@@ -6,7 +6,7 @@
  *
  * 为什么这些断言值得写：面板与编辑器之间只有 bridge 一层契约，出了错不会有
  * 异常，只会表现成「按了没反应」或「高亮跑到别的命中上」—— 最难查的那类。
- * 真机手势另有 `scripts/probe/search-panel.mjs`（CDP 真按键）。
+ * 真机手势另有 CDP 探针覆盖。
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

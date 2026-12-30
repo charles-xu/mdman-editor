@@ -239,8 +239,7 @@ const extension = require(entry);
 const subscriptions = [];
 const api = extension.activate({
   // 指向项目根：resources/docx-pipeline 就放在这里，smoke 才能验证"独立安装"
-  // 的默认路径（无外部 skill 也工作）。旧值是 /tmp/fake-extension，找不到
-  // 包内管线会静默回退 .pi/agent，等于没测到独立安装这条关键路径。
+  // 的默认路径（无外部技能目录也工作），避免测不到独立安装这条关键路径。
   extensionUri: Uri.file(path.join(here, '..')),
   // 真实 ExtensionContext 一直有 globalState；桩件缺字段会让“只有真机才能
   // 暴露”的错在测试里规避开。同 showWarningMessage 必须返回 Thenable 一个道理。
@@ -866,7 +865,7 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板', 'page', 'header1.xml'), '<
    * 模板也不提示。这里跑完整链路：选文件 -> 输入名字 -> 跑抽取 -> 重推 state。
    */
   {
-    // 用内置管线（resources/docx-pipeline）而不是外部 .pi/agent skill：
+    // 用内置管线（resources/docx-pipeline）而不是外部技能目录：
     // smoke 要验证的是"独立安装"也能导出，依赖外部 skill 会让这条路径静默失效。
     const skill = path.join(here, '..', 'resources', 'docx-pipeline');
     const hasPandoc = spawnSync('pandoc', ['--version'], { encoding: 'utf8' }).status === 0;

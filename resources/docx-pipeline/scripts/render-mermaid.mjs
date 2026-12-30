@@ -68,31 +68,11 @@ const PREFIX = strOpt(opt, 'prefix', 'fig');
 // ---------- 浏览器与运行库
 const browser = findBrowser(['MERMAID_BROWSER']);
 if (!browser) { console.error('❌ 找不到 Chrome/Edge。设 MERMAID_BROWSER=<路径>（Linux 上也可装 chromium）'); process.exit(3); }
-// 运行库查找：包内 vendor > 环境变量 > 全局 skill 目录 > 已安装的 pi 包（仓库里的 tools/ 副本靠后两项兼容）
-function findVendor(dir, depth) {
-  const out = [];
-  if (depth <= 0 || !fs.existsSync(dir)) return out;
-  let ents = [];
-  try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  for (const e of ents) {
-    const p = path.join(dir, e.name);
-    if (!e.isDirectory()) continue;
-    if (e.name === 'vendor') { const v = path.join(p, 'mermaid.min.js'); if (fs.existsSync(v)) out.push(v); }
-    else out.push(...findVendor(p, depth - 1));
-  }
-  return out;
-}
-const LIB_ROOTS = [
-  path.join(os.homedir() || '', '.pi', 'agent', 'skills'),
-  path.join(os.homedir() || '', '.pi', 'agent', 'packages'),
-  path.join(os.homedir() || '', '.pi', 'agent', 'npm', 'node_modules'),
-  path.join(os.homedir() || '', '.agents', 'skills'),
-];
+// 运行库查找：包内 vendor 优先；环境变量用于开发态/自定义路径。
 const LIB_CANDIDATES = [
   process.env.MERMAID_LIB,
   path.join(SKILL, 'vendor', 'mermaid.min.js'),
   path.join(HERE, 'vendor', 'mermaid.min.js'),
-  ...LIB_ROOTS.flatMap((r) => findVendor(r, 4)),
 ].filter(Boolean);
 const LIB = LIB_CANDIDATES.find((p) => fs.existsSync(p));
 if (!LIB) {

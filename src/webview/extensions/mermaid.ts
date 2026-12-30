@@ -42,7 +42,7 @@ async function loadMermaid(): Promise<MermaidModule> {
 }
 
 /**
- * Baseline validated on this machine (see the mermaid notes in MEMORY.md):
+ * Baseline validated in real Chromium:
  * `look: neo` + `theme: redux-color`, and `curve: stepAfter` so a build without
  * the ELK layout still draws right angles - with ELK present `curve` is ignored,
  * so setting both costs nothing either way.
@@ -108,6 +108,10 @@ export interface MermaidOptions extends MermaidRenderOptions, DiagramNodeOptions
 /** 插入一个带示例内容的 Mermaid 图块（工具栏、快捷键与 `/` 菜单共用）。 */
 export function insertMermaid(editor: Editor): boolean {
   return insertDiagramNode(editor, 'mermaid', 'mermaid', 'graph LR\n  草稿 --> 评审 --> 发布');
+}
+
+export function insertMindmap(editor: Editor): boolean {
+  return insertDiagramNode(editor, 'mermaid', 'mermaid', 'mindmap\n  root((中心主题))\n    分支一\n      子节点 A\n      子节点 B\n    分支二');
 }
 
 async function renderMermaidSvg(source: string, id: string): Promise<string> {

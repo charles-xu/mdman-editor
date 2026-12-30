@@ -71,6 +71,12 @@ class HeadingItem extends vscode.TreeItem {
    */
   update(node: HeadingNode, labelText: string): void {
     this.node = node;
+    // Children can appear/disappear without this heading's own line/level/text
+    // changing (a following heading changes level). Reused items must refresh
+    // the tree's collapse affordance too, or a stale dropdown arrow remains.
+    this.collapsibleState = node.children.length > 0
+      ? vscode.TreeItemCollapsibleState.Expanded
+      : vscode.TreeItemCollapsibleState.None;
     if (labelText === this.labelText) return;
     this.labelText = labelText;
     this.label = labelText || '（空标题）';

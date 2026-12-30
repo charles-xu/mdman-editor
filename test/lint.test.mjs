@@ -103,3 +103,14 @@ test('修订删除的标题（整段 ~~...~~）不触发重复锚点，DOCX 导�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('文档体检：内部锚点不存在、图表编号重复、表头重复与全空列', () => {
+  const editor = open('# 一\n\n## 二\n\n[好](#二) [坏](#不存在)\n\n图1 标题\n\n图1 标题\n\n| 字段 | 字段 |  |\n| --- | --- | --- |\n| a | b |  |\n');
+  const issues = runLint(editor);
+  assert.ok(issues.some(i => i.message.includes('内部锚点不存在：#不存在')));
+  assert.ok(issues.some(i => i.message.includes('图表编号重复：图1')));
+  assert.ok(issues.some(i => i.message.includes('表头重复：「字段」')));
+  assert.ok(issues.some(i => i.message.includes('第 3 列整列为空')));
+  assert.ok(!issues.some(i => i.message.includes('内部锚点不存在：#二')), '有效锚点不应误报');
+  editor.destroy();
+});

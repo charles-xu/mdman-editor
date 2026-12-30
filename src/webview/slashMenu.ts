@@ -15,7 +15,7 @@ import { Extension } from '@tiptap/core';
 import type { Editor } from '@tiptap/core';
 import { Plugin as PMPlugin } from '@tiptap/pm/state';
 import { toggleCodeBlockSelection } from './codeBlockToggle';
-import { insertMermaid } from './extensions/mermaid';
+import { insertMermaid, insertMindmap } from './extensions/mermaid';
 import { insertPlantuml } from './extensions/plantuml';
 import { el } from './dom';
 
@@ -151,6 +151,14 @@ export const SLASH_ITEMS: SlashItem[] = [
     keywords: ['mermaid', 'diagram', 'flow', 'tu'],
     hint: '```mermaid',
     run: editor => { insertMermaid(editor); },
+  },
+  {
+    id: 'mindmap',
+    label: '思维导图',
+    group: '图表',
+    keywords: ['mindmap', 'mind', 'siweidaotu', '思维导图'],
+    hint: '```mermaid mindmap',
+    run: editor => { insertMindmap(editor); },
   },
   {
     id: 'plantuml',
@@ -379,7 +387,7 @@ export function createSlashMenu(items: SlashItem[] = SLASH_ITEMS): Extension {
         new PMPlugin({
           props: {
             handleKeyDown: (_view, event) => {
-              if (!state.open) return false;
+              if (!state.open || event.isComposing) return false;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 const size = Math.min(state.items.length, 12);
                 const delta = event.key === 'ArrowDown' ? 1 : -1;

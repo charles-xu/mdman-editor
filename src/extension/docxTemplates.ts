@@ -161,19 +161,29 @@ export async function createTemplateFromSource(
 
   await fs.promises.mkdir(folder, { recursive: true });
   const templateDir = path.join(folder, name);
-  const profileOut = path.join(templateDir, 'style.json');
-  const sidecarDir = path.join(templateDir, 'page');
-  // 覆盖同名模板时先清掉整个模板目录：新源文档没有页眉页脚的话残留 sidecar 会在下一次导出时被注入。
-  await fs.promises.rm(templateDir, { recursive: true, force: true });
-  await fs.promises.mkdir(templateDir, { recursive: true });
+  // Extract into a temporary sibling first: if extraction fails, an existing
+  // template with the same name must stay intact instead of being deleted
+  // before we know the new one is usable.
+  const tempDir = path.join(folder, `.${name}.tmp-${process.pid}-${Date.now()}`);
+  const profileOut = path.join(tempDir, 'style.json');
+  const sidecarDir = path.join(tempDir, 'page');
+  await fs.promises.rm(tempDir, { recursive: true, force: true });
+  await fs.promises.mkdir(tempDir, { recursive: true });
 
-  const result = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: `正在从 DOCX 抽取模板「${name}」（${scope === 'global' ? '全局' : '项目'}）…` },
-    () => runScript(buildExtractStyleArgs({ scriptsDir, sourceDocx, profileOut, furnitureDir: sidecarDir }))
-  );
+  let result;
+  try {
+    result = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `正在从 DOCX 抽取模板「${name}」（${scope === 'global' ? '全局' : '项目'}）…` },
+      () => runScript(buildExtractStyleArgs({ scriptsDir, sourceDocx, profileOut, furnitureDir: sidecarDir }))
+    );
+  } catch (error) {
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+    return { template: null, error: `模板「${name}」创建失败。${error instanceof Error ? error.message : String(error)}` };
+  }
 
   if (result.exitCode !== 0 || !fs.existsSync(profileOut)) {
     const detail = (result.stderr || result.stdout).slice(0, 400);
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
     return {
       template: null,
       error: result.killed
@@ -181,6 +191,8 @@ export async function createTemplateFromSource(
         : `模板「${name}」创建失败。${detail}`,
     };
   }
+  await fs.promises.rm(templateDir, { recursive: true, force: true });
+  await fs.promises.rename(tempDir, templateDir);
 
   const hasFurniture = fs.existsSync(sidecarDir)
     && fs.readdirSync(sidecarDir).some(f => /^(header|footer)\d*\.xml$/i.test(f));

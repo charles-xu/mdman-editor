@@ -30,7 +30,7 @@ function expandEnv(text: string): string {
 /**
  * 把关联命令行拆成 `{ exe, args }`。
  *
- * 命令行形状是 `"C:\…\X.EXE" /n "%1" /o "%u"`：第一段是 exe（可能带引号也可能不带），
+ * 命令行形状是 `"<盘符>:\…\APP.EXE" /n "%1" /o "%u"`：第一段是 exe（可能带引号也可能不带），
  * 后面是按空白切分的参数（引号内的空格不算分隔符）。`%1` 换成文件路径，`%u` 整个丢掉。
  *
  * 导出是为了让 `node --test` 能钉住各种形状——这个仓库在「打开器命令形状」上已经
@@ -70,7 +70,7 @@ export function parseOpenCommand(command: string, target: string): ResolvedOpen 
     }
     // Chromium 的 `--single-argument` 会把后面的剩余命令行**原样**当成一个参数；
     // Node 对含空格的路径会自动加引号，Chrome 于是把引号当成路径的一部分，
-    // 把 `"D:\... b.html"` 当 URL 打开成 http://"d/...。去掉该开关，让路径走
+    // 把带引号的本地路径当 URL 打开。去掉该开关，让路径走
     // 普通 argv（由 Node 正确加引号、Chrome 正常解引号）。
     if (bare.toLowerCase() === '--single-argument') continue;
     cleaned.push(raw);

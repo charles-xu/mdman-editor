@@ -40,6 +40,15 @@ test('SVG：<foreignObject> 被移除（合法 XML 形式）', () => {
   assert.ok(!/foreignObject/i.test(out), `内嵌文档残留: ${out}`);
 });
 
+test('SVG：data:image/svg+xml 与外部可执行标签被移除，普通 data 图片保留', () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml,%3Csvg%20onload=alert(1)%3E" width="10" height="10"/><image href="data:image/png;base64,AAAA" width="10" height="10"/><link href="https://evil.example/x.css" rel="stylesheet"/><rect width="1" height="1"/></svg>';
+  const out = sanitizeSvg(svg);
+  assert.ok(!/data:image\/svg\+xml/i.test(out), `SVG data URL 不应保留: ${out}`);
+  assert.ok(out.includes('data:image/png'), '普通 data 图片应保留');
+  assert.ok(!/<link/i.test(out), '外部 link 标签应移除');
+  assert.ok(out.includes('rect'), '正常图形应保留');
+});
+
 test('SVG：解析失败时失败关闭（不把未检查的标记交出去）', () => {
   // 这是攻击者最容易构造的形态：故意不闭合，诱使「解析失败就原样返回」。
   const out = sanitizeSvg('<svg><img src=x onerror=alert(1)></svg>');
