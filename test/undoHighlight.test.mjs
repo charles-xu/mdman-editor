@@ -15,7 +15,7 @@ import { installDom } from './fixtures/jsdom.mjs';
 
 const dom = installDom();
 
-const { undoChangeFromTransaction, blockPosAt } = await import('../dist/test/undoHighlight.js');
+const { undoChangeFromTransaction, undoVisualTargets, blockPosAt } = await import('../dist/test/undoHighlight.js');
 const { createEditor } = await import('../dist/test/realEditor.js');
 const { applyExternalContent } = await import('../dist/test/externalContent.js');
 const { undo, isHistoryTransaction } = await import('../dist/test/history-shim.js');
@@ -227,6 +227,36 @@ test('真实撤销：删除 mermaid 下方图表标题后撤销，高亮落在�
     assert.equal(text, '图 1 系统架构', `高亮应覆盖恢复的标题，实际覆盖 ${JSON.stringify(text)}`);
     const block = editor.state.doc.nodeAt(blockPosAt(editor.state.doc, change.from));
     assert.equal(block?.type.name, 'paragraph', '高亮块应是标题段落，不是 mermaid 图');
+  } finally {
+    editor.destroy();
+    element.remove();
+  }
+});
+
+
+test('undoVisualTargets 收集图片和图表节点用于 overlay 高亮', () => {
+  const element = document.createElement('div');
+  document.body.appendChild(element);
+  const editor = createEditor(
+    element,
+    { mermaidTheme: 'default', mermaidLook: 'classic' },
+    { onDocumentChanged: () => {}, onLinkClick: () => {} }
+  );
+  try {
+    applyExternalContent(editor, '# 标题\n\n![图](assets/a.png)\n\n```mermaid\ngraph LR\n  A --> B\n```\n');
+    let imagePos = -1;
+    let imageSize = 0;
+    let mermaidPos = -1;
+    let mermaidSize = 0;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image') { imagePos = pos; imageSize = node.nodeSize; }
+      if (node.type.name === 'mermaid') { mermaidPos = pos; mermaidSize = node.nodeSize; }
+    });
+    assert.ok(imagePos >= 0 && mermaidPos >= 0, '夹具应包含图片和 mermaid 节点');
+    const imageTargets = undoVisualTargets(editor.view, imagePos, imagePos + imageSize);
+    assert.ok(imageTargets.some(node => node.tagName === 'IMG'), '图片节点应返回 img 目标');
+    const diagramTargets = undoVisualTargets(editor.view, mermaidPos, mermaidPos + mermaidSize);
+    assert.ok(diagramTargets.some(node => node.classList.contains('mle-mermaid-wrap')), '图表节点应返回 NodeView 容器');
   } finally {
     editor.destroy();
     element.remove();

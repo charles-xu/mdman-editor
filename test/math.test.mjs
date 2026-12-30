@@ -42,12 +42,12 @@ test('货币形状的 $100$ 写入后字节不变', () => {
   assert.equal(serializeDocument(source).trim(), source.trim());
 });
 
-test('双击公式块展开就地源码面板（与 mermaid 同一套手势）', () => {  editRequests.length = 0;
+test('双击公式块展开就地源码面板', () => {  editRequests.length = 0;
   const editor = open('前文\n\n$$\na = b\n$$\n');
   const dom = editor.view.dom.querySelector('[data-type="block-math"]');
   assert.ok(dom, '公式块没有渲染出节点');
   dom.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-  // 块公式不再走浮动提示框——它和 mermaid 一样就地展开源码面板。
+  // 块公式不再走浮动提示框，而是就地展开源码面板。
   assert.equal(editRequests.length, 0, '块公式不该再请求浮动输入框');
   assert.ok(dom.classList.contains('is-editing'), '双击后应进入编辑态');
   const panel = dom.querySelector('.mle-math-source');
@@ -84,7 +84,7 @@ test('双击行内公式仍走浮动提示框（句子里不该撑开面板）',
   assert.equal(editRequests[0].latex, 'x^2');
 });
 
-test('公式面板里回车换行，继承上一行的缩进（与 mermaid 同一口径）', () => {
+test('公式面板里回车换行，继承上一行的缩进（与图表源码框同一口径）', () => {
   // 两个面板共享同一个键（Enter 换行），所以对新行的处理必须一致：`newlineIndentAt`
   // 复制光标所在行的前导空白。LaTeX 的多行环境（`\begin{aligned}`）里靠它省掉每行
   // 都补一遍空格。这里直接派发 keydown 到 textarea —— 焦点在那里时事件 target 就是它。

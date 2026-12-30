@@ -1,5 +1,5 @@
 /**
- * Tab / Shift+Tab 与 Enter 的源码面板键位处理（mermaid 源码区与块公式 textarea 共用）。
+ * Tab / Shift+Tab 与 Enter 的源码编辑键位处理（公式 textarea 与图表分屏编辑器共用）。
  *
  * 源码面板里 Tab 默认会把焦点移走（到「完成」按钮或离开 textarea），所以自行处理：
  * 缩进用空格（宽度取源码其他行已有的最小缩进，测不出时用 2），Enter 换行并继承

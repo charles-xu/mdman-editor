@@ -8,6 +8,14 @@ import { replaceDocumentText } from './documentEdit';
 import { activeMarkdownDocument } from './activeDocument';
 
 const REMOTE = /^https?:\/\//i;
+type AssetArg = AssetRef | { ref?: AssetRef };
+
+/** Tree inline/context actions pass the TreeItem; commands accept either it or a raw AssetRef. */
+function assetRefOf(arg?: AssetArg): AssetRef | undefined {
+  if (!arg) return undefined;
+  return 'ref' in arg && arg.ref ? arg.ref : arg as AssetRef;
+}
+
 const MAX_BYTES = 20 * 1024 * 1024;
 const MIME_EXT: Record<string, string> = {
   'image/png': 'png',
@@ -112,9 +120,10 @@ export function registerAssetCommands(
   revealLine: (uri: vscode.Uri, line: number) => boolean
 ): vscode.Disposable[] {
   return [
-    vscode.commands.registerCommand('mdman.asset.open', async (ref?: AssetRef) => {
+    vscode.commands.registerCommand('mdman.asset.open', async (arg?: AssetArg) => {
       const document = activeMarkdownDocument();
       if (!document) return;
+      const ref = assetRefOf(arg);
       if (ref && typeof ref.line === 'number') {
         if (revealLine(document.uri, ref.line)) return;
         const line = document.lineAt(Math.max(0, Math.min(document.lineCount - 1, ref.line)));
@@ -125,14 +134,15 @@ export function registerAssetCommands(
         editor.revealRange(line.range, vscode.TextEditorRevealType.InCenter);
       }
     }),
-    vscode.commands.registerCommand('mdman.asset.localizeRemote', async (arg?: AssetRef) => {
+    vscode.commands.registerCommand('mdman.asset.localizeRemote', async (arg?: AssetArg) => {
       const document = activeMarkdownDocument();
       if (!document) {
         void vscode.window.showWarningMessage('MDMan: 当前没有活动的 Markdown 文档。');
         return;
       }
       await flush(document.uri);
-      const ref = arg && typeof arg.target === 'string' && REMOTE.test(arg.target) ? arg : await pickRemote(document);
+      const argRef = assetRefOf(arg);
+      const ref = argRef && typeof argRef.target === 'string' && REMOTE.test(argRef.target) ? argRef : await pickRemote(document);
       if (!ref) return;
       const dir = path.dirname(document.uri.fsPath);
       const current = findAssetRef(document, ref);
@@ -156,11 +166,11 @@ export function registerAssetCommands(
         );
       }
     }),
-    vscode.commands.registerCommand('mdman.asset.relink', async (arg?: AssetRef) => {
+    vscode.commands.registerCommand('mdman.asset.relink', async (arg?: AssetArg) => {
       const document = activeMarkdownDocument();
       if (!document) return;
       await flush(document.uri);
-      const current = findAssetRef(document, arg);
+      const current = findAssetRef(document, assetRefOf(arg));
       if (!current) {
         void vscode.window.showWarningMessage('MDMan: 找不到这条资源引用，文档可能已变化。');
         return;
@@ -185,12 +195,12 @@ export function registerAssetCommands(
         void vscode.window.showErrorMessage(`MDMan: 重新链接失败 — ${error instanceof Error ? error.message : String(error)}`);
       }
     }),
-    vscode.commands.registerCommand('mdman.asset.rename', async (arg?: AssetRef) => {
+    vscode.commands.registerCommand('mdman.asset.rename', async (arg?: AssetArg) => {
       const document = activeMarkdownDocument();
       if (!document) return;
       await flush(document.uri);
       const dir = path.dirname(document.uri.fsPath);
-      let current = arg;
+      let current = assetRefOf(arg);
       if (!current) {
         const local = extractAssetRefs(document.getText(), dir).filter(ref => ref.status === 'local');
         if (local.length === 0) {
@@ -298,11 +308,11 @@ export function registerAssetCommands(
       }
       void vscode.window.showInformationMessage(`MDMan: 已删除 ${picked.length} 个未引用资源。`);
     }),
-    vscode.commands.registerCommand('mdman.asset.removeRef', async (arg?: AssetRef) => {
+    vscode.commands.registerCommand('mdman.asset.removeRef', async (arg?: AssetArg) => {
       const document = activeMarkdownDocument();
       if (!document) return;
       await flush(document.uri);
-      const current = findAssetRef(document, arg);
+      const current = findAssetRef(document, assetRefOf(arg));
       if (!current) {
         void vscode.window.showWarningMessage('MDMan: 找不到这条资源引用，文档可能已变化。');
         return;

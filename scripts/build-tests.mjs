@@ -76,6 +76,8 @@ const builds = [
   { ...shared, entryPoints: ['src/webview/extensions/diagramViewer.ts'], outfile: 'dist/test/diagramViewer.js' },
   // 图形查看层的「复制图片」：纯工具函数，可在 jsdom 下注入 env 测状态机。
   { ...shared, entryPoints: ['src/webview/extensions/diagramCopy.ts'], outfile: 'dist/test/diagramCopy.js' },
+  { ...shared, entryPoints: ['src/webview/extensions/diagramLanguage.ts'], outfile: 'dist/test/diagramLanguage.js' },
+  { ...shared, entryPoints: ['src/webview/extensions/diagramEditor.ts'], outfile: 'dist/test/diagramEditor.js' },
   { ...shared, entryPoints: ['src/webview/extensions/deferredLowlight.ts'], outfile: 'dist/test/deferredLowlight.js' },
   { ...shared, entryPoints: ['src/webview/tableBarPlacement.ts'], outfile: 'dist/test/tableBarPlacement.js' },
   { ...shared, entryPoints: ['src/webview/extensions/tableControls.ts'], outfile: 'dist/test/tableControls.js' },

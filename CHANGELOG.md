@@ -232,3 +232,5 @@ MIT。核心机制的设计取自 [concretios/markdown-for-humans](https://githu
 - 公式工具栏图标改为 SVG，统一基线对齐。
 - Webview 复用导出管线的 Mermaid / PlantUML vendor 引擎，去掉重复打包的 5MB+ 引擎 chunk，VSIX 从 6.9MB 降到约 5.9MB。
 - 新增内部/跨文件锚点跳转（`#标题`、`other.md#标题`）、`/` 菜单思维导图入口；文档体检增加锚点缺失、图表编号重复、重复表头、全空列检查。
+- 图表（Mermaid / PlantUML）新增全窗口左右分屏编辑：左侧可缩放平移的实时预览、右侧源码，重新渲染保持当前视图；源码支持语法高亮、自动补全、缩进宽度识别与 Tab/Shift+Tab/Enter 编辑。
+- 图表编辑层补「适应窗口」「实际大小」「−/+」缩放控制与当前比例显示，支持拖动分隔条与复制/删除。

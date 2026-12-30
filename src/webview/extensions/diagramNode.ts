@@ -8,7 +8,6 @@
  */
 import { Node, mergeAttributes, type Editor, type NodeViewRendererProps } from '@tiptap/core';
 import { createDiagramNodeView, type DiagramLogEntry, type DiagramNodeViewConfig } from './diagramNodeView';
-import { sourceEditEscapePlugin } from './sourceEdit';
 
 export interface DiagramNodeOptions {
   /** ms to wait after the last keystroke before re-rendering. */
@@ -121,13 +120,6 @@ export function createDiagramNode<O extends DiagramNodeOptions>(config: DiagramN
         createDiagramNodeView(props, { ...config.nodeView(options), record: config.record });
     },
 
-    /**
-     * Esc = 完成编辑。挂在插件上，因为 NodeView 自己的 dom 收不到这个事件
-     * （见 `sourceEdit.ts` 头部注释）；公式节点共用同一张登记表。
-     */
-    addProseMirrorPlugins() {
-      return [sourceEditEscapePlugin()];
-    },
   });
 }
 

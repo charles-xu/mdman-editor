@@ -6,7 +6,7 @@
  *   2. 工具条在窗口顶部**居中**（水平中心 ≈ 窗口中心，top ≈ 14），不在左右两角；
  *   3. 点「复制」：按钮变「复制中…」→ 终态「已复制」或「已复制 SVG」或「复制失败」；
  *      在真实 Chrome 里 Clipboard API 应成功（PNG 成功）；
- *   4. 点「编辑」：退出查看层并进入这张图的源码编辑态（.mle-mermaid-wrap.is-editing），
+ *   4. 点「编辑」：退出查看层并打开这张图的分屏编辑层（.mle-diagram-editor），
  *      与双击图同一目的地；
  *   5. 点「退出」：查看层关闭，不进编辑态。
  */
@@ -83,14 +83,13 @@ await withBrowser({ content, label: 'diagram-toolbar' }, async ({ evaluate, wait
   await new Promise(r => setTimeout(r, 300));
   const afterEdit = JSON.parse(await evaluate(`JSON.stringify({
     viewer: !!document.querySelector('.mle-diagram-viewer'),
-    editing: !!document.querySelector('.mle-mermaid-wrap.is-editing'),
+    editor: !!document.querySelector('.mle-diagram-editor'),
   })`));
   failures += report('点「编辑」：查看层关闭', afterEdit.viewer === false);
-  failures += report('点「编辑」：进入源码编辑态（与双击图同一目的地）', afterEdit.editing === true);
+  failures += report('点「编辑」：打开分屏编辑层（与双击图同一目的地）', afterEdit.editor === true);
 
-  // 回到预览态：点源码面板的「完成」（Esc 由 ProseMirror 的 keydown 处理，探针
-  // 里合成到 document 的 Escape 到不了 view.dom，点按钮才是真实路径）。
-  await evaluate(`document.querySelector('.mle-source-done')?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`);
+  // 回到预览态：点编辑层的「取消」按钮（Esc 只关闭补全候选，不退出编辑层）。
+  await evaluate(`[...document.querySelectorAll('.mle-diagram-editor button')].find(b => b.textContent === '取消')?.click()`);
   await new Promise(r => setTimeout(r, 500));
   await press(center.x, center.y);
   await waitFor(`!!document.querySelector('.mle-diagram-viewer')`, { what: '再次打开查看层' });
@@ -102,9 +101,9 @@ await withBrowser({ content, label: 'diagram-toolbar' }, async ({ evaluate, wait
   await new Promise(r => setTimeout(r, 300));
   const afterQuit = JSON.parse(await evaluate(`JSON.stringify({
     viewer: !!document.querySelector('.mle-diagram-viewer'),
-    editing: !!document.querySelector('.mle-mermaid-wrap.is-editing'),
+    editor: !!document.querySelector('.mle-diagram-editor'),
   })`));
-  failures += report('点「退出」：查看层关闭且不进编辑态', afterQuit.viewer === false && afterQuit.editing === false, JSON.stringify(afterQuit));
+  failures += report('点「退出」：查看层关闭且不打开编辑层', afterQuit.viewer === false && afterQuit.editor === false, JSON.stringify(afterQuit));
   close();
 });
 

@@ -1,20 +1,17 @@
 /**
- * In-place source editing shared by mermaid diagrams and math formulas: render
- * by default, expand a source panel on double-click, close on Esc / 完成, and
- * delete from the panel. The Esc key handler lives on a plugin because keydown
- * lands on the contenteditable root, not the NodeView's own DOM.
+ * In-place source editing for math formulas: render by default, expand a
+ * source panel on double-click, close on Esc / 完成, and delete from the panel.
+ * The Esc key handler lives on a plugin because keydown lands on the
+ * contenteditable root, not the NodeView's own DOM.
  */
 import { Plugin } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { button, el } from '../dom';
 
-export type SourceEditKind = 'mermaid' | 'plantuml' | 'math';
-
 /** `promote` means search revealed the source without opening the editor. */
-export type PanelOpenReason = 'open' | 'promote';
+type PanelOpenReason = 'open' | 'promote';
 
-export interface SourceEditEntry {
-  kind: SourceEditKind;
+interface SourceEditEntry {
   /** The view this panel belongs to; the registry is module-level. */
   view: EditorView;
   /** The node's position; `undefined` once the view is detached from the doc. */
@@ -34,7 +31,6 @@ let lastOpened: SourceEditEntry | null = null;
  * 编辑区时面板还没开，所以另登记一份。按 view + kind + 节点位置查找。
  */
 export interface SourceEditOpener {
-  kind: SourceEditKind;
   view: EditorView;
   getPos: () => number | undefined;
   nodeSize: () => number;
@@ -52,9 +48,9 @@ export function unregisterSourceEditOpener(opener: SourceEditOpener): void {
 }
 
 /** 展开指定位置上那个节点的源码面板；没找到返回 false。 */
-export function openSourceEditAt(view: EditorView, kind: SourceEditKind, pos: number): boolean {
+export function openSourceEditAt(view: EditorView, pos: number): boolean {
   for (const opener of openers) {
-    if (opener.view !== view || opener.kind !== kind) continue;
+    if (opener.view !== view) continue;
     const start = opener.getPos();
     if (typeof start !== 'number') continue;
     if (pos >= start && pos <= start + opener.nodeSize()) {
@@ -65,31 +61,22 @@ export function openSourceEditAt(view: EditorView, kind: SourceEditKind, pos: nu
   return false;
 }
 
-export function registerSourceEdit(entry: SourceEditEntry): void {
+function registerSourceEdit(entry: SourceEditEntry): void {
   entries.add(entry);
   lastOpened = entry;
 }
 
-export function unregisterSourceEdit(entry: SourceEditEntry): void {
+function unregisterSourceEdit(entry: SourceEditEntry): void {
   entries.delete(entry);
   if (lastOpened === entry) lastOpened = null;
 }
 
-/**
- * How many source editors are open right now - of one kind, or of all of them.
- *
- * The kind filter keeps the two callers' tests meaningful: a mermaid test that
- * asserts "one editor is open" must not be satisfied by an open formula.
- */
-export function editingSourceCount(kind?: SourceEditKind): number {
-  if (!kind) return entries.size;
-  let count = 0;
-  for (const entry of entries) if (entry.kind === kind) count += 1;
-  return count;
+export function editingSourceCount(): number {
+  return entries.size;
 }
 
 /** Close the source editor the selection is inside; else the last-opened one. */
-export function closeSourceEdit(view: EditorView, from: number, to: number): boolean {
+function closeSourceEdit(view: EditorView, from: number, to: number): boolean {
   let insideSelection: SourceEditEntry | null = null;
   for (const entry of entries) {
     // Only this view's panels: see `SourceEditEntry.view`.
@@ -124,12 +111,8 @@ export function sourceEditEscapePlugin(): Plugin {
 }
 
 export interface SourcePanelOptions {
-  /**
-   * The element the `is-editing` / `is-preview` classes go on. Both nodes use
-   * their NodeView's `dom`.
-   */
+  /** The element the `is-editing` / `is-preview` classes go on. */
   root: HTMLElement;
-  kind: SourceEditKind;
   view: EditorView;
   getPos: () => number | undefined;
   nodeSize: () => number;
@@ -145,8 +128,6 @@ export interface SourcePanelOptions {
 }
 
 export interface SourcePanel {
-  /** The registry entry; pass to `editingSourceCount` / `closeSourceEdit` tests. */
-  readonly entry: SourceEditEntry;
   isEditing(): boolean;
   open(): void;
   /**
@@ -165,12 +146,11 @@ export interface SourcePanel {
   destroy(): void;
 }
 
-/** The open/close state machine both source panels share. */
+/** The open/close state machine for the math source panel. */
 export function createSourcePanel(options: SourcePanelOptions): SourcePanel {
   let editing = false;
 
   const entry: SourceEditEntry = {
-    kind: options.kind,
     view: options.view,
     getPos: options.getPos,
     nodeSize: options.nodeSize,
@@ -180,8 +160,7 @@ export function createSourcePanel(options: SourcePanelOptions): SourcePanel {
   const set = (next: boolean, reason: PanelOpenReason = 'open'): void => {
     const wasEditing = editing;
     if (next === wasEditing) {
-      // Idempotent: a second `open()` is not a second open. Still let the caller
-      // react (mermaid re-syncs its line numbers from the node here).
+      // Idempotent: a second `open()` is not a second open. Still let the caller react.
       if (next) options.onEnter?.(true, reason);
       return;
     }
@@ -195,7 +174,6 @@ export function createSourcePanel(options: SourcePanelOptions): SourcePanel {
   };
 
   return {
-    entry,
     isEditing: () => editing,
     open: () => set(true),
     promote: () => set(true, 'promote'),

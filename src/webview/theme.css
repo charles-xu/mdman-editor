@@ -134,7 +134,6 @@ body {
 
 .mle-prompt-input:focus,
 .mle-math-input:focus,
-.mle-diagram-wrap.is-editing,
 .mle-find-input:focus,
 .mle-col-input:focus,
 .mle-shortcut-input:focus,
@@ -427,55 +426,17 @@ body {
 
 .mle-diagram-source {
   margin: 0;
+  padding: 0.45em 0.65em;
   border-top: 1px dashed var(--vscode-widget-border, #444);
   border-radius: 0;
+  overflow-x: auto;
   font-size: 0.85em;
 }
-
-/*
- * mermaid 源码面板的行号。行号是独立 DOM 元素而不是 CSS 计数器或逐行 span：
- * 源码在 DOM 里是单个文本节点，且 `code` 由 ProseMirror 管理，切碎节点会让光标错位。
- */
-.mle-diagram-source {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-}
-
-/* 工具条横跨两栏，独占网格的第一行。 */
-.mle-diagram-source > .mle-source-bar {
-  grid-column: 1 / -1;
-}
-
-/* 行号列：只在编辑态显示，预览态整块源码本来就隐藏。 */
-.mle-source-lines {
-  padding-right: 0.75em;
-  border-right: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
-  margin-right: 0.75em;
-  text-align: right;
-  color: var(--vscode-editorLineNumber-foreground, rgba(128, 128, 128, 0.8));
-  opacity: 0.75;
-  user-select: none;
-  pointer-events: none;
-  /* 行号字号与 code 一致（code 实际是 0.85×0.9em，行号列不会自动继承）。 */
-  font-size: 0.9em;
-  /* 与 `code` 完全一致：任何一处不同步，行号就会逐行偏离。 */
-  white-space: pre;
-  font-variant-numeric: tabular-nums;
-}
-
 .mle-diagram-source code {
+  display: block;
   min-width: 0;
-  /*
- * 源码不折行，超宽横向滚动，保证行号与源码行一一对应；滚动只作用在 `code` 上。
- */
-  overflow-x: auto;
   white-space: pre;
 }
-
-/* 源码与行号共同的前提：两者都 `white-space: pre`、同一字号、同一行高。
-   少一样，第 N 个数字就会落到第 N+1 行上（见上面 `code` 里的说明）。 */
 
 /* Math ----------------------------------------------------------------- */
 .mle-content .tiptap-mathematics-render {
@@ -495,7 +456,7 @@ body {
   overflow-x: auto;
 }
 
-/* 块公式源码面板与 mermaid 源码区共用同一套交互与样式。 */
+/* 块公式就地源码面板。 */
 .mle-content .tiptap-mathematics-render[data-type='block-math'].is-editing {
   /* 与表头同一套底色和边框（.mle-content th）：浅灰浮起感，不深不闷，也不与页面底色混在一起。 */
   border: 1px solid var(--vscode-widget-border, #444);
@@ -505,7 +466,7 @@ body {
   text-align: left;
 }
 
-/* 预览态下公式本身是居中的；展开源码时给内侧留出与 mermaid 一致的边距。 */
+/* 预览态下公式本身是居中的；展开源码时给内侧留出统一边距。 */
 .mle-content .tiptap-mathematics-render[data-type='block-math'] .block-math-inner {
   padding: 0.25em 0;
 }
@@ -537,15 +498,14 @@ body {
   outline: none;
 }
 
-/* 源码面板的可见性由模式类驱动，和 mermaid 用同一套 is-preview / is-editing。 */
+/* 公式源码面板的可见性由模式类驱动。 */
 .mle-content .tiptap-mathematics-render.is-editing .mle-math-source {
   display: block;
   padding: 0.4em 0.5em 0.5em;
 }
 
 /* 源码面板的公共工具条 ---------------------------------------------- */
-/* mermaid 与公式各有一个面板，条子长得一样：左边提示、右边动作。样式放在这里
-   一份，两处才不会一手长一手短。 */
+/* 源码面板工具条：左边提示、右边动作。 */
 .mle-source-bar {
   display: flex;
   justify-content: space-between;
@@ -834,7 +794,7 @@ body {
   font-size: 0.9em;
 }
 
-/* Mermaid：默认只显示图，双击才展开源码 --------------------------------- */
+/* Mermaid / PlantUML：预览态隐藏源码（仅查找命中时露出） ------------------ */
 /* contentDOM 必须一直留在 DOM 里（ProseMirror 靠它渲染内容），
    所以用 display:none 切换，不能移除节点。 */
 .mle-diagram-wrap.is-preview .mle-diagram-source {
@@ -842,14 +802,11 @@ body {
 }
 
 /*
- * 查找命中时把 mermaid 源码露出来：`:has()` 直接看源码区里有没有命中装饰，
+ * 查找命中时把源码露出来：`:has()` 直接看源码区里有没有命中装饰，
  * 不额外维护「哪些图要展开」的状态；查找结束后规则自然失效。
  */
 .mle-diagram-wrap.is-preview:has(.mle-diagram-source .mle-find-hit) .mle-diagram-source {
-  /* 必须是 `grid` 而不是 `block`：行号与源码是两栏，退回 `block` 会让行号
-     变成一整段堆在源码上方。与基础规则的 `display` 保持一致，查找开始/结束时
-     只是显隐变化，不影响内部布局。 */
-  display: grid;
+  display: block;
 }
 
 /* 同理：图里也画出命中标记，让用户一眼看到「在这张图里」。
@@ -985,17 +942,8 @@ body {
   border-radius: 0 5px 5px 0;
 }
 
-.mle-diagram-wrap.is-editing .mle-diagram-preview {
-  /* Editing mode shows the source below; clicking the preview still opens the
-     viewer, so the magnifier stays - `zoom-out` would promise a close action
-     that does not exist. */
-  cursor: zoom-in;
-  border-bottom: 1px dashed var(--vscode-widget-border, #444);
-}
 
-/* `.mle-mermaid-bar` 与 `.mle-math-bar` 只作为**变体钩子**存在（元素上同时带
-   `.mle-source-bar`），样式统一由上面那一份提供——两处面板各写一套是本轮要修的问题
-   本身，不要再把样式搬回来。 */
+/* `.mle-math-bar` 只是变体钩子（元素上同时带 `.mle-source-bar`），样式统一由上面提供。 */
 
 /* 查找 / 替换面板外观（位置由 searchPanel.place() 写内联样式）。 */
 .mle-find {
@@ -2235,3 +2183,382 @@ body {
 .mle-review-reply-input:focus { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: -1px; }
 .mle-review-edit-area { width: 100%; box-sizing: border-box; background: var(--vscode-input-background, #3c3c3c); color: var(--vscode-input-foreground, #e6e6e6); border: 1px solid var(--vscode-input-border, #555); border-radius: 3px; padding: 5px 7px; font: inherit; resize: vertical; }
 .mle-review-edit-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+
+/* Full-window split diagram editor -------------------------------------
+   Uses VS Code's own webview theme variables so the window matches the
+   surrounding editor (tabs, active line, selection, status bar, buttons). */
+.mle-diagram-editor {
+  --mle-code-bg: var(--vscode-editor-background, #1e1e1e);
+  --mle-code-gutter: var(--vscode-editorGutter-background, var(--vscode-editor-background, #1e1e1e));
+  --mle-code-fg: var(--vscode-editor-foreground, #d4d4d4);
+  --mle-code-line: var(--vscode-editorLineNumber-foreground, #858585);
+  --mle-code-keyword: #c678dd;
+  --mle-code-string: #98c379;
+  --mle-code-comment: #6a9955;
+  --mle-code-arrow: #e06c75;
+  --mle-code-number: #d19a66;
+  --mle-code-directive: #61afef;
+  --mle-editor-chrome: var(--vscode-editorGroupHeader-tabsBackground, var(--vscode-editorWidget-background, #252526));
+  --mle-editor-panel: var(--vscode-editor-background, #1e1e1e);
+  --mle-editor-preview: var(--vscode-editor-background, #1e1e1e);
+  --mle-editor-border: var(--vscode-editorGroup-border, var(--vscode-panel-border, #3c3c3c));
+  --mle-editor-border-soft: var(--vscode-widget-border, #454545);
+  --mle-editor-fg: var(--vscode-editor-foreground, #d4d4d4);
+  --mle-editor-muted: var(--vscode-descriptionForeground, #8b8b8b);
+  --mle-editor-hover: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.5));
+  --mle-editor-selected: var(--vscode-list-activeSelectionBackground, #04395e);
+  --mle-editor-accent: var(--vscode-focusBorder, #007fd4);
+  --mle-editor-danger: var(--vscode-errorForeground, #f48771);
+  --mle-editor-active-line: var(--vscode-editor-lineHighlightBackground, rgba(128, 128, 128, 0.14));
+  --mle-editor-selection: var(--vscode-editor-selectionBackground, rgba(38, 79, 120, 0.7));
+  --mle-suggest-bg: #2f333a;
+  --mle-suggest-fg: #f0f3f6;
+  --mle-suggest-detail: #b6bec9;
+  --mle-suggest-border: #5c6370;
+  --mle-suggest-hover: #383d46;
+  --mle-suggest-selected-bg: #3e5b7a;
+  --mle-suggest-selected-fg: #ffffff;
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background: var(--mle-editor-preview);
+  color: var(--mle-editor-fg);
+  font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+}
+body.vscode-light .mle-diagram-editor,
+body.vscode-high-contrast-light .mle-diagram-editor {
+  --mle-suggest-bg: #ffffff;
+  --mle-suggest-fg: #1f2328;
+  --mle-suggest-detail: #57606a;
+  --mle-suggest-border: #c9ced6;
+  --mle-suggest-hover: #eef2f6;
+  --mle-suggest-selected-bg: #cfe4ff;
+  --mle-suggest-selected-fg: #0b2e59;
+  --mle-code-keyword: #8250df;
+  --mle-code-string: #0a3069;
+  --mle-code-comment: #6e7781;
+  --mle-code-arrow: #cf222e;
+  --mle-code-number: #953800;
+  --mle-code-directive: #0550ae;
+  --mle-editor-active-line: rgba(128, 128, 128, 0.12);
+}
+body.vscode-high-contrast .mle-diagram-editor {
+  --mle-suggest-bg: #000000;
+  --mle-suggest-fg: #ffffff;
+  --mle-suggest-detail: #ffffff;
+  --mle-suggest-border: #ffffff;
+  --mle-suggest-hover: #1a1a1a;
+  --mle-suggest-selected-bg: #1a5fb4;
+  --mle-suggest-selected-fg: #ffffff;
+  --mle-code-keyword: #6fc3ff;
+  --mle-code-string: #7ee787;
+  --mle-code-comment: #d0d0d0;
+  --mle-code-arrow: #ff7b72;
+  --mle-code-number: #ffa657;
+  --mle-code-directive: #d2a8ff;
+}
+.mle-diagram-editor-head {
+  flex: none;
+  height: 35px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--mle-editor-chrome);
+  border-bottom: 1px solid var(--mle-editor-border);
+}
+.mle-diagram-editor-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mle-editor-fg);
+}
+.mle-diagram-editor-title::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mle-editor-accent);
+}
+.mle-diagram-editor-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--mle-editor-muted);
+}
+.mle-diagram-editor-actions { display: flex; align-items: center; gap: 2px; }
+.mle-diagram-btn {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--mle-editor-fg);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mle-diagram-btn:hover:not(:disabled) { background: var(--mle-editor-hover); }
+.mle-diagram-btn:disabled { opacity: 0.45; cursor: default; }
+.mle-diagram-btn:focus-visible { outline: 1px solid var(--mle-editor-accent); outline-offset: -1px; }
+.mle-diagram-btn.is-primary {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+  font-weight: 600;
+}
+.mle-diagram-btn.is-primary:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+.mle-diagram-btn.is-danger { color: var(--mle-editor-danger); }
+.mle-diagram-btn.mle-zoom-step {
+  width: 23px;
+  padding: 0;
+  font-size: 15px;
+  color: var(--mle-editor-muted);
+}
+.mle-diagram-editor-zoom {
+  min-width: 42px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--mle-editor-muted);
+  font-variant-numeric: tabular-nums;
+}
+.mle-diagram-editor-body {
+  --mle-diagram-source-width: 46%;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5px var(--mle-diagram-source-width);
+  background: var(--mle-editor-preview);
+}
+.mle-diagram-editor-body.is-resizing { cursor: col-resize; user-select: none; }
+.mle-diagram-editor-divider { background: var(--mle-editor-border); cursor: col-resize; }
+.mle-diagram-editor-divider:hover { background: var(--mle-editor-accent); }
+.mle-diagram-editor-preview {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: zoom-in;
+  background: var(--mle-editor-preview);
+}
+.mle-diagram-editor-preview.is-zoomed { cursor: grab; }
+.mle-diagram-editor-preview.is-dragging { cursor: grabbing; }
+.mle-diagram-editor-preview.is-error { box-shadow: inset 0 0 0 2px var(--vscode-inputValidation-errorBorder, #be1100); }
+.mle-diagram-editor-source {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--mle-code-bg);
+  border-left: 1px solid var(--mle-editor-border);
+}
+.mle-diagram-editor-tabbar {
+  flex: none;
+  height: 35px;
+  display: flex;
+  align-items: stretch;
+  padding-left: 6px;
+  background: var(--mle-editor-chrome);
+  border-bottom: 1px solid var(--mle-editor-border);
+}
+.mle-diagram-editor-tab {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  background: var(--vscode-tab-activeBackground, var(--mle-code-bg));
+  border-top: 2px solid var(--vscode-tab-activeBorderTop, var(--mle-editor-accent));
+  border-right: 1px solid var(--mle-editor-border);
+  color: var(--vscode-tab-activeForeground, var(--mle-editor-fg));
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mle-diagram-editor-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mle-editor-accent);
+}
+.mle-diagram-editor-tab-kind {
+  color: var(--vscode-tab-inactiveForeground, var(--mle-editor-muted));
+  font-size: 11px;
+  margin-left: 2px;
+}
+.mle-diagram-editor-code {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--mle-code-bg);
+}
+.mle-diagram-editor-active-line {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  width: 100%;
+  height: 19.2px;
+  margin-top: 12px;
+  background: var(--mle-editor-active-line);
+  pointer-events: none;
+  z-index: 0;
+}
+.mle-diagram-editor-lines {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  padding: 12px 10px 12px 14px;
+  min-width: 44px;
+  overflow: hidden;
+  text-align: right;
+  color: var(--mle-code-line);
+  font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, monospace);
+  font-size: 12px;
+  line-height: 19.2px;
+  user-select: none;
+  background: var(--mle-code-gutter);
+  border-right: 1px solid var(--mle-editor-border);
+  box-sizing: border-box;
+}
+.mle-diagram-editor-lines .mle-diagram-editor-line {
+  display: block;
+  height: 19.2px;
+  line-height: 19.2px;
+}
+.mle-diagram-editor-lines .mle-diagram-editor-line.is-active { color: var(--mle-code-fg); }
+.mle-diagram-editor-lines .mle-diagram-editor-line.is-error {
+  color: var(--mle-editor-danger) !important;
+  font-weight: 700;
+}
+.mle-diagram-editor-error-line {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  width: 100%;
+  height: 19.2px;
+  margin-top: 12px;
+  background: color-mix(in srgb, var(--mle-editor-danger) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--mle-editor-danger);
+  pointer-events: none;
+  z-index: 0;
+}
+.mle-diagram-editor-highlight,
+.mle-diagram-editor-textarea {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, monospace);
+  font-size: 12px;
+  line-height: 19.2px;
+  tab-size: 2;
+  white-space: pre;
+}
+.mle-diagram-editor-highlight {
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--mle-code-fg);
+  background: transparent !important;
+}
+.mle-diagram-editor-textarea {
+  z-index: 1;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  caret-color: var(--mle-code-fg) !important;
+  overflow: auto;
+}
+.mle-diagram-editor-textarea::selection {
+  background: var(--mle-editor-selection);
+}
+.mle-diagram-editor-highlight .tok-comment { color: var(--mle-code-comment) !important; font-style: italic; }
+.mle-diagram-editor-highlight .tok-keyword { color: var(--mle-code-keyword) !important; font-weight: 700; }
+.mle-diagram-editor-highlight .tok-string { color: var(--mle-code-string) !important; }
+.mle-diagram-editor-highlight .tok-arrow { color: var(--mle-code-arrow) !important; font-weight: 700; }
+.mle-diagram-editor-highlight .tok-number { color: var(--mle-code-number) !important; }
+.mle-diagram-editor-highlight .tok-directive { color: var(--mle-code-directive) !important; }
+.mle-diagram-editor-foot {
+  flex: none;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-top: 1px solid var(--mle-editor-border);
+  background: var(--vscode-statusBar-background, var(--mle-editor-chrome));
+  color: var(--vscode-statusBar-foreground, var(--mle-editor-muted));
+  font-family: var(--vscode-editor-font-family, 'Cascadia Code', Consolas, monospace);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mle-diagram-suggest {
+  position: fixed;
+  z-index: 100;
+  min-width: 200px;
+  max-width: 340px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 5px;
+  border-radius: 6px;
+  background: var(--mle-suggest-bg, #2f333a) !important;
+  color: var(--mle-suggest-fg, #f0f3f6) !important;
+  border: 1px solid var(--mle-suggest-border, #5c6370);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+}
+.mle-diagram-suggest-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--mle-suggest-fg, #f0f3f6);
+}
+.mle-diagram-suggest-item:hover {
+  background: var(--mle-suggest-hover, #383d46);
+}
+.mle-diagram-suggest-item.is-selected {
+  background: var(--mle-suggest-selected-bg, #3e5b7a);
+  color: var(--mle-suggest-selected-fg, #ffffff);
+}
+.mle-diagram-suggest-label {
+  color: inherit;
+  font-weight: 600;
+}
+.mle-diagram-suggest-detail {
+  color: var(--mle-suggest-detail, #b6bec9);
+  font-size: 11px;
+}
+.mle-diagram-suggest-item.is-selected .mle-diagram-suggest-detail {
+  color: inherit;
+  opacity: 0.85;
+}

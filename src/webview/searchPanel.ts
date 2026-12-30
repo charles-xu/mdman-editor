@@ -300,6 +300,21 @@ function onFieldKeyDown(event: KeyboardEvent, inReplaceField: boolean): void {
     else step(event.shiftKey ? -1 : 1);
     return;
   }
+  if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (!inReplaceField && isReplaceVisible() && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      replaceInput?.focus();
+      replaceInput?.select();
+      return;
+    }
+    if (inReplaceField && event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      focusFindField();
+      return;
+    }
+  }
   // Everything else belongs to the field. The editor's listeners are on
   // `view.dom` (which does not contain the panel), but the window-level ones
   // (Ctrl+S, the Ctrl+. spelling fix) would otherwise fire while the user is

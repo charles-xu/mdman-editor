@@ -122,25 +122,6 @@ await withBrowser({ html, width: 1000, height: 700, label: 'find-in-mermaid' }, 
   failures += report('高亮元素有可见高度', state.hitVisible === true, `hitVisible=${state.hitVisible}`);
   failures += report('图上也标出了「这里有命中」', state.previewOutlined === true, `outlined=${state.previewOutlined}`);
 
-  // 查找把源码区临时露出来时，行号列不能跟着塌成一段：源码区的基础布局是
-  // `display: flex`（行号与源码左右两栏），若这条「露出来」的规则写回 `block`，
-  // 行号就会堆到源码上方、且与源码行对不齐。
-  const revealLayout = await evaluate(`(() => {
-    const src = document.querySelector('.mle-mermaid-source');
-    const lines = document.querySelector('.mle-source-lines');
-    const code = src?.querySelector('code');
-    if (!src || !lines || !code) return { error: 'missing' };
-    const l = lines.getBoundingClientRect();
-    const c = code.getBoundingClientRect();
-    return { linesRight: Math.round(l.right), codeLeft: Math.round(c.left), linesTop: Math.round(l.top), codeTop: Math.round(c.top) };
-  })()`);
-  requireEnv(!revealLayout.error, `量不到查找露出时的布局：${revealLayout.error}`);
-  failures += report(
-    '查找露出源码时，行号仍在源码左侧（不是叠在上方）',
-    revealLayout.linesRight <= revealLayout.codeLeft && Math.abs(revealLayout.linesTop - revealLayout.codeTop) <= 2,
-    JSON.stringify(revealLayout)
-  );
-
   // 清空查询：源码收回，恢复「只看图」。
   await evaluate(`(() => {
     const input = document.querySelector('.mle-find-row .mle-find-input');

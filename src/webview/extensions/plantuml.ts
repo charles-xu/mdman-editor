@@ -1,7 +1,7 @@
 /**
  * PlantUML fences rendered in the editor with the bundled browser engine
- * (`@plantuml/core`): preview by default, double click edits the source in
- * place, single click opens the full-window viewer.
+ * (`@plantuml/core`): preview by default, double click opens the split source
+ * editor, single click opens the full-window viewer.
  *
  * The engine is a TeaVM build of PlantUML's own layout (Smetana), so no JVM,
  * Graphviz binary or network access is needed. It lives in a lazy chunk and is
@@ -9,9 +9,8 @@
  */
 import type { Editor } from '@tiptap/core';
 import { createDiagramNode, insertDiagramNode, type DiagramNodeOptions } from './diagramNode';
-import { editingSourceCount } from './sourceEdit';
 
-export const PLANTUML_LANGUAGES = ['plantuml', 'puml'];
+const PLANTUML_LANGUAGES = ['plantuml', 'puml'];
 
 export function isPlantumlLanguage(language: unknown): boolean {
   return PLANTUML_LANGUAGES.includes(String(language ?? '').trim().toLowerCase());
@@ -77,9 +76,6 @@ async function renderPlantumlSvg(source: string): Promise<string> {
   });
 }
 
-export function editingPlantumlCount(): number {
-  return editingSourceCount('plantuml');
-}
 
 /** 插入一个带示例内容的 PlantUML 图块（工具栏、快捷键与 `/` 菜单共用）。 */
 export function insertPlantuml(editor: Editor): boolean {
@@ -105,8 +101,6 @@ export const Plantuml = createDiagramNode<PlantumlOptions>({
     wrapClass: 'mle-diagram-wrap mle-plantuml-wrap',
     previewClass: 'mle-diagram-preview mle-plantuml-preview',
     sourceClass: 'mle-diagram-source mle-plantuml-source',
-    barClass: 'mle-plantuml-bar',
-    hint: 'PlantUML 源码 · Esc 完成',
     loadingLabel: 'PlantUML 渲染中…',
     debounce: options.debounce,
     renderSvg: renderPlantumlSvg,

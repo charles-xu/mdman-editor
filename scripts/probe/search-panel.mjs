@@ -1,11 +1,10 @@
 /**
- * 探针：查找 / 替换面板在真实 webview 里的行为，以及源码面板的按键。
+ * 探针：查找 / 替换面板在真实 webview 里的行为，以及公式源码框的按键。
  *
  *   node scripts/probe/search-panel.mjs
  *
  * 为什么需要真机：Ctrl+F / Ctrl+H 能不能**到达**渲染层是浏览器与 VS Code 的行为，
- * jsdom 与桩件都答不了；而「Tab 在源码面板里会跳到「完成」按钮」这条同样只有真
- * layout 才现形（实测过：`activeElement` 变成 `mle-source-done`，源码一个字没改）。
+ * jsdom 与桩件都答不了；公式源码框里的 Tab / Enter 同样需要真实布局验证。
  *
  * 判据：
  *   1. Ctrl+F 打开面板并聚焦查找框；
@@ -13,11 +12,8 @@
  *   3. Ctrl+H 展开替换行并聚焦替换框；
  *   4. 「下一个」/ Enter 推进命中；
  *   5. Esc 关掉面板、焦点回编辑器；
- *   6. mermaid 源码面板里 Tab 插入缩进而**不**离开面板；
- *   7. 公式 textarea 里 Tab 同样插入缩进；
- *   7b. 回车新起一行后 Tab 缩进那一行（空行上的 Tab 曾经什么都不做）；
- *   8. 渲染失败时**不**把光标搬到源码末尾（「打一个字就跳到结尾」那个 bug）；
- *   9. `\t` 缩进被 mermaid 接受（与空格等价）—— 一次浏览器跑完所有用例，
+ *   6. 公式 textarea 里 Tab 插入缩进；
+ *   7. `\t` 缩进被 mermaid 接受（与空格等价）—— 一次浏览器跑完所有用例，
  *      见下面 `TAB_CASES` 的注释：每例一个浏览器会给出互相矛盾的结果。
  */
 import path from 'node:path';
@@ -70,8 +66,6 @@ window.acquireVsCodeApi = function () {
 
 /** 面板 / 源码区的当前状态，一次取值够所有断言用。 */
 const STATE = `(() => {
-  const s = window.getSelection();
-  const code = document.querySelector('.mle-mermaid-source code');
   const mathInput = document.querySelector('.mle-math-input');
   const active = document.activeElement;
   const findPanel = document.querySelector('.mle-find');
@@ -84,10 +78,6 @@ const STATE = `(() => {
     count: findPanel ? (findPanel.querySelector('.mle-find-count')?.textContent ?? '') : null,
     replaceVisible: !!(replaceRow && replaceRow.classList.contains('is-visible')),
     replaceFocused: !!(replaceRow && active === replaceRow.querySelector('.mle-find-input')),
-    mermaidText: code ? code.textContent : null,
-    mermaidCaret: s.anchorNode && code && code.contains(s.anchorNode) ? s.anchorOffset : null,
-    mermaidEditing: !!document.querySelector('.mle-mermaid-wrap.is-editing'),
-    mermaidError: document.querySelector('.mle-mermaid-preview.is-error') ? true : false,
     mathText: mathInput ? mathInput.value : null,
     mathFocused: !!(mathInput && active === mathInput),
     focus: active ? (active.className || active.tagName) : null,
@@ -276,7 +266,7 @@ await withBrowser({ html, width: 1100, height: 900, label: 'search-panel' }, asy
   // ---------- 6. Esc 关掉，焦点回编辑器 ----------
   // 先把焦点交回查找框：上一步为了按 Ctrl+Z 把焦点放进了正文，而「Esc 关面板」
   // 是**面板持有键盘时**的行为（与这个仓库里其他浮层一致）。焦点已经在编辑器里
-  // 时 Esc 有它自己的意思（收起源码面板），这里不替用户做决定。
+  // 时 Esc 有它自己的意思（收起公式源码面板），这里不替用户做决定。
   await evaluate(`document.querySelector('.mle-find-row .mle-find-input').focus()`);
   await new Promise(r => setTimeout(r, 120));
   await plain('Escape', 'Escape', 27);
@@ -285,106 +275,6 @@ await withBrowser({ html, width: 1100, height: 900, label: 'search-panel' }, asy
   failures += report('Esc 关掉面板', afterEsc.findOpen === false);
   failures += report('关掉后焦点回编辑器', String(afterEsc.focus).includes('mle-content'), `focus=${afterEsc.focus}`);
   failures += report('关掉后高亮也清掉（不留装饰在文档上）', afterEsc.hitCount === 0, `hitCount=${afterEsc.hitCount}`);
-
-  // ---------- 7. mermaid 源码面板：Tab 插入缩进、不离开面板 ----------
-  const graphBox = JSON.parse(await evaluate(`(() => {
-    const el = document.querySelector('.mle-mermaid-preview');
-    el.scrollIntoView({ block: 'center' });
-    const r = el.getBoundingClientRect();
-    return JSON.stringify({ x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
-  })()`));
-  requireEnv(Number.isFinite(graphBox.x), '拿不到图的坐标');
-  await click(graphBox.x, graphBox.y, 1);
-  await click(graphBox.x, graphBox.y, 2);
-  await new Promise(r => setTimeout(r, 500));
-
-  const caretAt = offset => evaluate(`(() => {
-    const code = document.querySelector('.mle-mermaid-source code');
-    const r = document.createRange();
-    r.setStart(code.firstChild, ${offset});
-    r.collapse(true);
-    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
-  })()`);
-
-  // 光标放在第 2 行中间（`A` 之前），Tab 之后整行该多一个缩进宽度、焦点仍在这里。
-  // 缩进是**空格**（用户要求：mermaid 源码用空格缩进，免得手打多个空格）；宽度取自
-  // 这张图**别的**行 —— 这段源码只有第二行有缩进，而光标就在那一行，于是没有证据、
-  // 用默认 2，Tab 之后是 4 格。
-  const secondLineStart = 'flowchart LR\n'.length;
-  await caretAt(secondLineStart + 2);
-  await new Promise(r => setTimeout(r, 150));
-  await plain('Tab', 'Tab', 9, undefined);
-  await new Promise(r => setTimeout(r, 300));
-  const tabbed = JSON.parse(await evaluate(STATE));
-  const indent = tabbed.mermaidText === null ? null : /(?:^|\n)( +)/.exec(tabbed.mermaidText)?.[1] ?? null;
-  failures += report('Tab 在 mermaid 源码里插入两个空格（不是制表符）',
-    indent === '    ' && !tabbed.mermaidText.includes('\t'),
-    `缩进=${JSON.stringify(indent)} text=${JSON.stringify(tabbed.mermaidText)}`);
-  failures += report('Tab 之后焦点仍在编辑器里（没被「完成」按钮抢走）',
-    String(tabbed.focus).includes('mle-content'),
-    `focus=${tabbed.focus}`);
-
-  // Shift+Tab 必须把刚加的两个空格去掉 —— 一次往返回到原处，否则「缩进单位」在
-  // 两处各说各话（这正是这个探针要防的分叉）。
-  await plain('Tab', 'Tab', 9, undefined, SHIFT);
-  await new Promise(r => setTimeout(r, 300));
-  const outdented = JSON.parse(await evaluate(STATE));
-  failures += report('Shift+Tab 把缩进还回去（Tab 往返无损）',
-    outdented.mermaidText === 'flowchart LR\n  A[开始] --> B[结束]',
-    `text=${JSON.stringify(outdented.mermaidText)}`);
-
-  // ---------- 7b. 回车继承上一行的缩进；空行上的 Tab 仍然有效 ----------
-  // 两件用户报过的事挤在同一个键上：① 回车新起的那一行曾经不带缩进，写图得每行
-  // 都补 Tab；② 那一行是空行，而 indentLines 曾经跳过空行，于是 Tab 被吃掉却
-  // 什么都不发生。判据：回车后的新行已经有两格，再按 Tab 是四格。
-  const beforeNewline = JSON.parse(await evaluate(STATE));
-  await caretAt(beforeNewline.mermaidText.length);
-  await new Promise(r => setTimeout(r, 150));
-  await plain('Enter', 'Enter', 13, '\r');
-  await new Promise(r => setTimeout(r, 400));
-  const afterNewline = JSON.parse(await evaluate(STATE));
-  failures += report('回车新起一行继承上一行的缩进',
-    afterNewline.mermaidText === `${beforeNewline.mermaidText}\n  `,
-    `回车后=${JSON.stringify(afterNewline.mermaidText)}`);
-  await plain('Tab', 'Tab', 9, undefined);
-  await new Promise(r => setTimeout(r, 300));
-  const indentedNewLine = JSON.parse(await evaluate(STATE));
-  failures += report('新行上再按 Tab 在继承的缩进之上再加一层',
-    indentedNewLine.mermaidText === `${afterNewline.mermaidText}  `,
-    `Tab 后=${JSON.stringify(indentedNewLine.mermaidText)}`);
-
-  // ---------- 8. 源码区里的 Enter：插入换行，**不**把文本块切开 ----------
-  // 这是「编辑框里的编辑功能有问题」的另一半。判据看两件事：源码里多了一个换行，
-  // 而且文档里仍然只有**一个** mermaid 节点（块被切开的话会变成两个，第二个掉到
-  // 围栏外面）。
-  const beforeEnter = JSON.parse(await evaluate(STATE));
-  const nodeCountBefore = await evaluate(`document.querySelectorAll('.mle-mermaid-wrap').length`);
-  await caretAt(secondLineStart + 2);
-  await new Promise(r => setTimeout(r, 120));
-  await plain('Enter', 'Enter', 13, '\r');
-  await new Promise(r => setTimeout(r, 500));
-  const entered = JSON.parse(await evaluate(STATE));
-  const nodeCountAfter = await evaluate(`document.querySelectorAll('.mle-mermaid-wrap').length`);
-  failures += report('Enter 在源码里插入换行',
-    entered.mermaidText !== beforeEnter.mermaidText &&
-      (entered.mermaidText ?? '').split('\n').length === (beforeEnter.mermaidText ?? '').split('\n').length + 1,
-    `前=${JSON.stringify(beforeEnter.mermaidText)} 后=${JSON.stringify(entered.mermaidText)}`);
-  failures += report('Enter 没有把 mermaid 节点切成两块',
-    nodeCountAfter === nodeCountBefore,
-    `${nodeCountBefore} → ${nodeCountAfter}`);
-
-  // ---------- 9. 渲染失败不搬光标（「打一个字就跳到结尾」） ----------
-  // 把光标放到源码中间，敲一个让图非法的字符：光标必须留在原处。
-  await caretAt(secondLineStart + 2);
-  await new Promise(r => setTimeout(r, 120));
-  await plain('>', 'Period', 190, '>');
-  await new Promise(r => setTimeout(r, 900));
-  const broken = JSON.parse(await evaluate(STATE));
-  const end = broken.mermaidText ? broken.mermaidText.length : -1;
-  failures += report('图渲染失败时图确实报错了（自检）', broken.mermaidError === true, JSON.stringify(broken.mermaidText));
-  failures += report('渲染失败时光标留在原处，没有被搬到源码末尾',
-    broken.mermaidCaret !== end,
-    `caret=${broken.mermaidCaret} 末尾=${end}`);
 
   // ---------- 10. 公式 textarea：Tab 插入缩进 ----------
   const mathBox = JSON.parse(await evaluate(`(() => {

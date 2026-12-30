@@ -9,10 +9,6 @@ import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 
 import { Mermaid, configureMermaid } from './extensions/mermaid';
 import { Plantuml } from './extensions/plantuml';
-// 测试要断言「几张图正开着源码编辑」——那个计数在 mermaid 模块里，而测试只 import
-// 这个入口（`dist/test/realEditor.js`）。从这里转出去，测试就不必再单独打一个 bundle。
-export { editingMermaidCount } from './extensions/mermaid';
-export { editingPlantumlCount } from './extensions/plantuml';
 import { LiveImage, ParagraphKeepingImages } from './extensions/image';
 import { PreservedHtml } from './extensions/preservedHtml';
 import { PageBreak } from './extensions/pageBreak';
@@ -36,11 +32,10 @@ import { HeadingNumbering } from './extensions/headingNumbering';
 import { AutoPair } from './extensions/autoPair';
 import { HeadingFold } from './extensions/headingFold';
 import { ReadOnlyGuard } from './extensions/readOnlyGuard';
-import { handleSourceKey } from './sourcePanelKeys';
 import { serializeWithBlockEscapes } from './markdownEscape';
 
 // 测试要断言「几张公式正开着源码面板」——那个计数在 math 模块里，而测试只 import
-// 这个入口（`dist/test/realEditor.js`）。与 `editingMermaidCount` 同样从这里转出去。
+// 这个入口（`dist/test/realEditor.js`）。
 export { editingMathCount } from './extensions/math';
 export { insertBlockMath, EXAMPLE_BLOCK_MATH } from './extensions/math';
 export { refreshHeadingNumbers } from './extensions/headingNumbering';
@@ -286,7 +281,7 @@ export function dropTableSliceContext(html: string): string {
  * 重新写成块语法（Word 导入保留的 `\# license_policy.yaml` 一保存就变标题）。
  * 在序列化出口补回反斜杠；改的是副本，不进文档历史。
  */
-export function installBlockEscapes(editor: Editor): void {
+function installBlockEscapes(editor: Editor): void {
   const base = editor.getMarkdown.bind(editor);
   editor.getMarkdown = () => {
     // getMarkdown() 内部忽略参数、总是序列化 editor.getJSON()；要改副本得直接走
@@ -365,7 +360,7 @@ export function createEditor(
         autocorrect: 'off',
         'aria-label': 'Markdown live editor',
       },
-      handleKeyDown: (view, event) => {
+      handleKeyDown: (_view, event) => {
         // Ctrl+Shift+V：只打标记、放行原生 paste 事件（见 plainPastePending）。
         const key = event.key.toLowerCase();
         if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && key === 'v') {
@@ -374,13 +369,6 @@ export function createEditor(
         }
         // 别的键先清掉上一次没等到 paste 的标记，避免下一次普通粘贴被误判。
         plainPastePending = false;
-        // 源码面板（mermaid / 公式）自己的按键先处理：那是**本扩展画的 UI**，
-        // 与快捷键方案无关。Tab / Enter 在这里必须被认领 ——
-        // contenteditable 的两个默认行为都会把源码编辑弄坏：
-        //   - Tab 把焦点移到下一个可聚焦元素（也就是「完成」按钮）；
-        //   - Enter 让 ProseMirror 切开当前文本块（图被切成两块，第二块掉到围栏外）。
-        // 两者都有实测，见 sourcePanelKeys.ts 的头部注释。
-        if (handleSourceKey(view, event as KeyboardEvent)) return true;
         const ctx: ShortcutContext = {
           editor,
           host: callbacks.host ?? noopHost,

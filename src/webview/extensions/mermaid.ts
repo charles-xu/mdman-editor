@@ -14,7 +14,6 @@ import type { Editor } from '@tiptap/core';
 import { isMermaidLanguage } from './mermaidNormalize';
 import { createDiagramNode, insertDiagramNode, type DiagramNodeOptions } from './diagramNode';
 import type { DiagramLogEntry } from './diagramNodeView';
-import { editingSourceCount } from './sourceEdit';
 
 export interface MermaidRenderOptions {
   theme: string;
@@ -27,6 +26,7 @@ export interface MermaidRenderOptions {
 }
 
 let configured: string = '';
+let renderOptions: MermaidRenderOptions | null = null;
 let initPromise: Promise<void> | null = null;
 let mermaidPromise: Promise<MermaidModule> | null = null;
 
@@ -100,20 +100,40 @@ const initOptions = (options: MermaidRenderOptions) => ({
 } as never);
 
 /**
- * Apply theme/look to the module. Synchronous by design: the chunk may not be
- * loaded yet, so initialisation happens in the background and the first render
- * awaits the same promise (`loadMermaid` is memoised).
+ * Record theme/look without fetching the ~5 MB Mermaid bundle: documents
+ * without a Mermaid block should not pay for it on open. The first render
+ * initialises the engine lazily.
  */
 export function configureMermaid(options: MermaidRenderOptions): void {
   const signature = `${options.theme}|${options.look}`;
   if (signature === configured) return;
   configured = signature;
-  initPromise = loadMermaid()
-    .then(module => module.default.initialize(initOptions(options)))
-    .catch(() => {
-      configured = '';
-      initPromise = null;
-    });
+  renderOptions = options;
+  if (mermaidPromise) {
+    initPromise = mermaidPromise
+      .then(module => module.default.initialize(initOptions(options)))
+      .catch(() => {
+        configured = '';
+        initPromise = null;
+      });
+  } else {
+    initPromise = null;
+  }
+}
+
+function ensureMermaidInitialized(): Promise<void> {
+  if (!renderOptions) return Promise.resolve();
+  if (!initPromise) {
+    const options = renderOptions;
+    initPromise = loadMermaid()
+      .then(module => module.default.initialize(initOptions(options)))
+      .catch(error => {
+        configured = '';
+        initPromise = null;
+        throw error;
+      });
+  }
+  return initPromise;
 }
 
 /**
@@ -128,14 +148,6 @@ export function resetRenderLog(): void {
   renderLog.length = 0;
 }
 
-/**
- * 「正在编辑源码」的登记表在 `sourceEdit.ts`，公式节点共用同一份；这里只按
- * kind 过滤出 mermaid 的数量，测试据此断言开合状态。
- */
-export function editingMermaidCount(): number {
-  return editingSourceCount('mermaid');
-}
-
 export interface MermaidOptions extends MermaidRenderOptions, DiagramNodeOptions {}
 
 /** 插入一个带示例内容的 Mermaid 图块（工具栏、快捷键与 `/` 菜单共用）。 */
@@ -148,7 +160,7 @@ export function insertMindmap(editor: Editor): boolean {
 }
 
 async function renderMermaidSvg(source: string, id: string): Promise<string> {
-  if (initPromise) await initPromise;
+  await ensureMermaidInitialized();
   const module = await loadMermaid();
   const { svg } = await module.default.render(id, source);
   return svg;
@@ -173,8 +185,6 @@ export const Mermaid = createDiagramNode<MermaidOptions>({
     wrapClass: 'mle-diagram-wrap mle-mermaid-wrap',
     previewClass: 'mle-diagram-preview mle-mermaid-preview',
     sourceClass: 'mle-diagram-source mle-mermaid-source',
-    barClass: 'mle-mermaid-bar',
-    hint: 'Mermaid 源码 · Esc 完成',
     loadingLabel: 'Mermaid 渲染中…',
     debounce: options.debounce,
     renderSvg: renderMermaidSvg,

@@ -261,16 +261,18 @@ test('替换行开着时再按 Ctrl+F 不会把它收起来', () => {
   panel.close();
 });
 
-test('Tab 在面板里不是陷阱：焦点能走到替换框（面板不是模态）', () => {
+test('Tab 从查找框跳到替换框，Shift+Tab 跳回查找框', () => {
   const { panel } = panelFor();
   panel.openFind();
   panel.openReplace();
   const first = findInput();
   const replaceField = replaceInput();
-  assert.notEqual(first, replaceField);
-  // 面板刻意不做 Tab 循环：能查到词、又能直接在正文里改，才是查找框的常态用法。
-  // 这里只钉住「两个输入框都存在且都能聚焦」。
-  replaceField.focus();
-  assert.equal(document.activeElement, replaceField);
+  first.focus();
+  const forward = key(first, 'Tab');
+  assert.equal(forward.defaultPrevented, true, 'Tab 应由面板处理');
+  assert.equal(document.activeElement, replaceField, 'Tab 应把焦点移到替换框');
+  const back = key(replaceField, 'Tab', { shift: true });
+  assert.equal(back.defaultPrevented, true, 'Shift+Tab 应由面板处理');
+  assert.equal(document.activeElement, first, 'Shift+Tab 应回到查找框');
   panel.close();
 });

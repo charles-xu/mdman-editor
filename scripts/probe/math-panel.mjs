@@ -1,5 +1,5 @@
 /**
- * 探针：公式源码面板（双击块公式 → 就地展开）与 mermaid 是同一套交互。
+ * 探针：公式源码面板（双击块公式 → 就地展开）与图表分屏编辑器的交互。
  *
  * 为什么需要真机：jsdom 没有布局，`textarea` 的高度、面板的显隐、双击与 Esc 的
  * 真实冒泡路径都测不到。而这条手势的错误全部表现成「点了没反应」——
@@ -10,7 +10,7 @@
  *   2. 输入框里改 LaTeX → 预览跟着变（不打字也看得见结果）；
  *   3. Esc → 面板收起，改的 LaTeX 写回节点；
  *   4. 面板里的「删除公式」→ 整块消失，前后正文还在；
- *   5. mermaid 的源码面板有同样的删除按钮（两处交互一致）。
+ *   5. mermaid 双击进入全窗口分屏编辑层并带删除按钮。
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -158,7 +158,7 @@ await withBrowser({ html, width: 1000, height: 700, label: 'math-panel' }, async
     JSON.stringify(afterDelete.text.slice(0, 60))
   );
 
-  // mermaid 的源码面板要有同一套动作，两处手势才不会各说各话。
+  // mermaid 双击进入同一套全窗口分屏编辑层，而不是旧的就地源码面板。
   await waitFor(`!!document.querySelector('.mle-mermaid-wrap .mle-mermaid-preview svg')`, { what: 'mermaid 渲染出 SVG' });
   const mermaidBox = JSON.parse(await evaluate(`(() => {
     const el = document.querySelector('.mle-mermaid-preview');
@@ -168,18 +168,18 @@ await withBrowser({ html, width: 1000, height: 700, label: 'math-panel' }, async
   })()`));
   await dblclick(mermaidBox.x, mermaidBox.y);
   await new Promise(r => setTimeout(r, 350));
-  const mermaidPanel = JSON.parse(await evaluate(`(() => {
-    const wrap = document.querySelector('.mle-mermaid-wrap');
+  const mermaidEditor = JSON.parse(await evaluate(`(() => {
+    const editor = document.querySelector('.mle-diagram-editor');
     return JSON.stringify({
-      editing: wrap.classList.contains('is-editing'),
-      hasRemove: !!wrap.querySelector('.mle-source-remove'),
-      removeLabel: wrap.querySelector('.mle-source-remove')?.textContent ?? null,
+      open: !!editor,
+      title: editor?.querySelector('.mle-diagram-editor-title')?.textContent ?? null,
+      hasRemove: !!editor && [...editor.querySelectorAll('button')].some(b => b.textContent === '删除'),
     });
   })()`));
   failures += report(
-    'mermaid 源码面板也有删除按钮（与公式一致）',
-    mermaidPanel.editing === true && mermaidPanel.hasRemove === true,
-    JSON.stringify(mermaidPanel)
+    'mermaid 双击打开分屏编辑层并有删除按钮',
+    mermaidEditor.open === true && mermaidEditor.hasRemove === true,
+    JSON.stringify(mermaidEditor)
   );
 
   close();

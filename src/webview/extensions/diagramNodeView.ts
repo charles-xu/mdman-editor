@@ -2,20 +2,15 @@
  * Shared NodeView for fenced diagram blocks (Mermaid / PlantUML).
  *
  * Both node types share the interaction: preview by default, a single click
- * opens the full-window viewer, a double click opens the in-place source panel,
- * Esc closes it, and the source panel keeps line numbers in sync with the node.
- * Keeping that in one place stops the two implementations from drifting apart.
+ * opens the full-window viewer, and a double click opens the full-window split
+ * editor. The hidden source element stays as ProseMirror's contentDOM and is
+ * revealed only when a search hit needs to be shown.
  */
 import type { NodeViewRendererProps } from '@tiptap/core';
 import { el } from '../dom';
 import { showDiagramViewer, type ViewerOptions } from './diagramViewer';
+import { showDiagramEditor } from './diagramEditor';
 import { sanitizeSvg } from './svgSanitize';
-import {
-  buildSourceBar,
-  createSourcePanel,
-  type SourceEditKind,
-} from './sourceEdit';
-
 export interface DiagramLogEntry {
   view: number;
   sawText: string;
@@ -28,14 +23,12 @@ export interface DiagramLogEntry {
 
 export interface DiagramNodeViewConfig {
   nodeName: string;
-  kind: Extract<SourceEditKind, 'mermaid' | 'plantuml'>;
+  kind: 'mermaid' | 'plantuml';
   /** Human-readable name used in error messages (Mermaid / PlantUML). */
   label: string;
   wrapClass: string;
   previewClass: string;
   sourceClass: string;
-  barClass: string;
-  hint: string;
   loadingLabel: string;
   debounce: number;
   /** Return raw SVG markup; throw Error with a user-facing reason on failure. */
@@ -67,62 +60,13 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
   preview.title = '单击放大 · 双击编辑源码';
 
   const source = el('pre', config.sourceClass);
-  const lines = el('div', 'mle-source-lines');
-  lines.setAttribute('aria-hidden', 'true');
   const code = el('code');
+  source.append(code);
+  dom.append(preview, source);
 
   let timer: number | undefined;
   let requestId = 0;
   let currentNode = props.node;
-
-  const onDeleteFromSource = (): void => {
-    const pos = props.getPos();
-    if (typeof pos !== 'number') return;
-    const node = props.editor.view.state.doc.nodeAt(pos);
-    if (!node || node.type.name !== config.nodeName) return;
-    config.onBeforeDelete?.();
-    props.editor.view.dispatch(props.editor.view.state.tr.delete(pos, pos + node.nodeSize));
-  };
-
-  const { bar, done } = buildSourceBar({
-    className: config.barClass,
-    hint: config.hint,
-    onDone: () => setMode(false),
-    onDelete: onDeleteFromSource,
-    deleteLabel: '删除图表',
-  });
-  source.append(bar, lines, code);
-  dom.append(preview, source);
-
-  const refreshLineNumbers = (): void => {
-    const count = Math.max(1, currentNode.textContent.split('\n').length);
-    let out = '1';
-    for (let n = 2; n <= count; n += 1) out += `\n${n}`;
-    if (lines.textContent !== out) lines.textContent = out;
-  };
-  refreshLineNumbers();
-
-  const panel = createSourcePanel({
-    root: dom,
-    kind: config.kind,
-    view: props.editor.view,
-    getPos: () => props.getPos(),
-    nodeSize: () => currentNode.nodeSize,
-    onEnter: (wasEditing, reason) => {
-      refreshLineNumbers();
-      if (reason === 'promote') return;
-      if (wasEditing) return;
-      const pos = props.getPos();
-      if (typeof pos === 'number') {
-        props.editor.commands.setTextSelection(pos + currentNode.nodeSize - 1);
-      }
-      props.editor.commands.focus();
-    },
-  });
-  const setMode = (editing: boolean): void => {
-    if (editing) panel.open();
-    else panel.close();
-  };
 
   const render = async (): Promise<void> => {
     const text = currentNode.textContent;
@@ -189,7 +133,6 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
       preview.classList.add('is-error');
       preview.textContent = `${config.label}: ${message}`;
       config.onRenderError?.(text, message);
-      setMode(true);
       record({
         view: viewId, sawText: text, outcome: 'error', length: 0,
         attached: document.contains(preview), stillThere: false, message,
@@ -210,14 +153,48 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
   const DOUBLE_CLICK_WINDOW_MS = 300;
   let openTimer: number | undefined;
 
+  const openImmersiveEditor = (): void => {
+    const pos = props.getPos();
+    if (typeof pos !== 'number') return;
+    const node = props.editor.view.state.doc.nodeAt(pos);
+    if (!node || node.type.name !== config.nodeName) return;
+    showDiagramEditor({
+      kindLabel: config.label,
+      language: config.kind,
+      source: node.textContent,
+      renderSvg: config.renderSvg,
+      onCommit: source => {
+        const currentPos = props.getPos();
+        if (typeof currentPos !== 'number') return;
+        const view = props.editor.view;
+        const current = view.state.doc.nodeAt(currentPos);
+        if (!current || current.type.name !== config.nodeName) return;
+        const from = currentPos + 1;
+        const to = currentPos + current.nodeSize - 1;
+        const tr = view.state.tr;
+        if (source) tr.replaceWith(from, to, view.state.schema.text(source));
+        else tr.delete(from, to);
+        view.dispatch(tr);
+      },
+      onDelete: () => {
+        const currentPos = props.getPos();
+        if (typeof currentPos !== 'number') return;
+        const view = props.editor.view;
+        const current = view.state.doc.nodeAt(currentPos);
+        if (!current || current.type.name !== config.nodeName) return;
+        config.onBeforeDelete?.();
+        view.dispatch(view.state.tr.delete(currentPos, currentPos + current.nodeSize));
+      },
+    });
+  };
+
   const onDblClick = (event: MouseEvent): void => {
     event.preventDefault();
     if (openTimer !== undefined) {
       window.clearTimeout(openTimer);
       openTimer = undefined;
     }
-    setMode(true);
-    schedule();
+    openImmersiveEditor();
   };
 
   const onPreviewMouseDown = (event: MouseEvent): void => {
@@ -240,8 +217,7 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
       showDiagramViewer(svg, {
         ...config.viewer,
         onEdit: () => {
-          setMode(true);
-          schedule();
+          openImmersiveEditor();
         },
         onDelete: () => {
           const current = props.getPos();
@@ -255,23 +231,9 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
     }, DOUBLE_CLICK_WINDOW_MS);
   };
 
-  const onDone = (): void => {
-    setMode(false);
-    schedule();
-  };
-
   preview.addEventListener('mousedown', onPreviewMouseDown);
   preview.addEventListener('dblclick', onDblClick);
   source.addEventListener('dblclick', onDblClick);
-
-  const promoteOnInteraction = (): void => {
-    panel.promote();
-  };
-  source.addEventListener('keydown', promoteOnInteraction, true);
-  source.addEventListener('mousedown', promoteOnInteraction, true);
-  source.addEventListener('focusin', promoteOnInteraction, true);
-  done.addEventListener('mousedown', event => event.preventDefault());
-  done.addEventListener('click', onDone);
   render();
 
   return {
@@ -281,13 +243,11 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
     stopEvent: (event: Event) => {
       const target = event.target as globalThis.Node | null;
       if (!target) return false;
-      if (bar.contains(target)) return true;
       return event.type === 'keydown' && code.contains(target);
     },
     update: (updated: typeof props.node) => {
       if (updated.type.name !== config.nodeName) return false;
       currentNode = updated;
-      refreshLineNumbers();
       schedule();
       return true;
     },
@@ -295,14 +255,9 @@ export function createDiagramNodeView(props: NodeViewRendererProps, config: Diag
       window.clearTimeout(timer);
       window.clearTimeout(openTimer);
       requestId += 1;
-      panel.destroy();
       preview.removeEventListener('mousedown', onPreviewMouseDown);
       preview.removeEventListener('dblclick', onDblClick);
       source.removeEventListener('dblclick', onDblClick);
-      source.removeEventListener('keydown', promoteOnInteraction, true);
-      source.removeEventListener('mousedown', promoteOnInteraction, true);
-      source.removeEventListener('focusin', promoteOnInteraction, true);
-      done.removeEventListener('click', onDone);
     },
   };
 }

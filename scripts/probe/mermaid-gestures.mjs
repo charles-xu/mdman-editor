@@ -37,14 +37,14 @@ await withBrowser({ content, label: 'gestures' }, async ({ send, evaluate, waitF
   await new Promise(r => setTimeout(r, 700));
 
   const afterDouble = JSON.parse(await evaluate(`JSON.stringify({
-    editing: !!document.querySelector('.mle-mermaid-wrap.is-editing'),
+    editor: !!document.querySelector('.mle-diagram-editor'),
     viewer: !!document.querySelector('.mle-diagram-viewer'),
   })`));
-  failures += report('双击进入源码编辑', afterDouble.editing === true);
+  failures += report('双击打开分屏编辑层', afterDouble.editor === true);
   failures += report('双击不打开放大层', afterDouble.viewer === false);
 
-  // 退出编辑态，回到干净状态
-  await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  // 用「取消」退出编辑层（Esc 只关补全，不再关闭编辑层）
+  await evaluate(`[...document.querySelectorAll('.mle-diagram-editor button')].find(b => b.textContent === '取消')?.click()`);
   await evaluate(`document.querySelector('.mle-diagram-viewer')?.remove()`);
   await new Promise(r => setTimeout(r, 400));
 

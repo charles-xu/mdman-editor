@@ -14,7 +14,7 @@ import {
 } from './presentationState';
 import { setResourceBase } from './extensions/image';
 import { scrollBlockToCenter } from './scrollBlockToCenter';
-import { undoChangeFromTransaction, blockPosAt } from './undoHighlight';
+import { undoChangeFromTransaction, undoVisualTargets, blockPosAt } from './undoHighlight';
 import { applyExternalContent } from './externalContent';
 import { applyExternalUpdate } from './externalUpdate';
 import { foldAllHeadings, unfoldAllHeadings, refreshHeadingFold } from './extensions/headingFold';
@@ -27,7 +27,7 @@ import { setUndoFlash, setJumpFlash } from './extensions/searchHighlight';
 import { orderReviewThreads, setReviewThreads } from './review';
 import { closeReviewPopover, isReviewPopoverOpen } from './reviewPopover';
 import { addReviewAtSelection, attachReviewPopover, revealReviewThread } from './reviewUi';
-import { flashTarget } from './revealFeedback';
+import { flashChange, flashTarget } from './revealFeedback';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import { PROTOCOL_VERSION, type EditorOptions, type ExportDialogAction, type HostRequestMessage, type HostToWebview, type LossReportDto, type ReviewThreadDto } from '../shared/protocol';
 import type { HostBridge } from './shortcuts';
@@ -572,6 +572,8 @@ function showUndoChange(transaction: Parameters<typeof undoChangeFromTransaction
   // decoration 事务可能替换节点 DOM：先派发，再取 DOM 做块高亮与居中。
   const blockPos = blockPosAt(editor.state.doc, change.from);
   const block = editor.view.nodeDOM(blockPos) as HTMLElement | null;
+  const visualTargets = undoVisualTargets(editor.view, change.from, change.to);
+  if (visualTargets.length > 0) flashChange(visualTargets, 2200);
   scrollBlockToCenter(editorHost, block, 'auto');
   if (undoFlashTimer !== undefined) window.clearTimeout(undoFlashTimer);
   undoFlashTimer = window.setTimeout(() => {

@@ -139,3 +139,34 @@ export function blockPosAt(
   const $pos = doc.resolve(pos);
   return $pos.depth >= 1 ? $pos.before(1) : pos;
 }
+
+const VISUAL_NODE_NAMES = new Set([
+  'image', 'mermaid', 'plantuml', 'blockMath', 'table', 'pageBreak', 'horizontalRule', 'preservedHtml',
+]);
+
+interface VisualTargetSource {
+  state: {
+    doc: {
+      nodesBetween: (
+        from: number,
+        to: number,
+        visit: (node: { isText: boolean; isLeaf: boolean; type: { name: string } }, pos: number) => void
+      ) => void;
+    };
+  };
+  nodeDOM: (pos: number) => Node | null;
+}
+
+/** DOM targets for undo overlays: images and diagram blocks need an overlay, not inline decoration. */
+export function undoVisualTargets(view: VisualTargetSource, from: number, to: number): HTMLElement[] {
+  const targets: HTMLElement[] = [];
+  view.state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.isText) return;
+    if (!node.isLeaf && !VISUAL_NODE_NAMES.has(node.type.name)) return;
+    const dom = view.nodeDOM(pos);
+    if (typeof HTMLElement !== 'undefined' && dom instanceof HTMLElement && dom.tagName !== 'BR') {
+      targets.push(dom);
+    }
+  });
+  return targets;
+}

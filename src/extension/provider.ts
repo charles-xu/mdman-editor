@@ -339,18 +339,19 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     panel.webview.onDidReceiveMessage(async (message: WebviewToHost) => {
       if (message.type === 'ready') {
         view.ready = true;
-        view.lastSynced = document.getText();
-        view.lastBasis = document.getText();
-        this.rememberGoodText(view, document.getText());
+        const initialText = document.getText();
+        view.lastSynced = initialText;
+        view.lastBasis = initialText;
+        this.rememberGoodText(view, initialText);
         this.post(view, {
           type: 'init',
           protocolVersion: PROTOCOL_VERSION,
-          content: document.getText(),
+          content: initialText,
           documentVersion: document.version,
           viewGeneration: view.generation,
           options: this.options(),
           resourceBase: this.resourceBase(panel.webview, document),
-          loss: this.lossReport(document),
+          loss: this.lossReport(document, initialText),
         });
         // A source pane can outlive this webview (tab switch destroys and
         // rebuilds the renderer). Re-arm the viewport reporting for the new
@@ -923,8 +924,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   }
 
   /** Inline HTML the rich view cannot keep. Computed host-side so the webview stays dependency-light. */
-  private lossReport(document: vscode.TextDocument) {
-    const report = detectInlineHtmlLoss(document.getText());
+  private lossReport(document: vscode.TextDocument, text = document.getText()) {
+    const report = detectInlineHtmlLoss(text);
     return { ...report, summary: summarizeLoss(report) };
   }
 

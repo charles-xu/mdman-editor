@@ -151,7 +151,7 @@ function replaceWithCaretAfter(tr: Transaction, from: number, to: number, node: 
 
 /** Test seam: how many formulas are showing their source panel right now. */
 export function editingMathCount(): number {
-  return editingSourceCount('math');
+  return editingSourceCount();
 }
 
 /** 工具栏「公式」按钮插入的示例公式。 */
@@ -179,7 +179,7 @@ export function insertBlockMath(editor: Editor, latex: string, openEdit = false)
       if (offset < selection.from && selection.from < offset + node.nodeSize) pos = offset;
     });
   }
-  if (pos !== null) openSourceEditAt(editor.view, 'math', pos);
+  if (pos !== null) openSourceEditAt(editor.view, pos);
   return true;
 }
 
@@ -359,7 +359,6 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
           };
           const panel = createSourcePanel({
             root: wrapper,
-            kind: 'math',
             view: editor.view,
             getPos: () => getPos() as number | undefined,
             nodeSize: () => current.nodeSize,
@@ -387,7 +386,6 @@ function createMathNode(variant: Variant, options: MathOptions): Node<any, any> 
           };
           enterEdit = () => setMode(true);
           opener = {
-            kind: 'math',
             view: editor.view,
             getPos: () => getPos() as number | undefined,
             nodeSize: () => current.nodeSize,
