@@ -35,9 +35,20 @@ let plantumlPromise: Promise<PlantumlCoreModule> | null = null;
 
 async function loadPlantuml(): Promise<PlantumlCoreModule> {
   plantumlPromise ??= (async () => {
+    const root = document.getElementById('live-editor');
+    const fallback = (file: string): string => {
+      try {
+        return new URL(`../resources/docx-pipeline/vendor/${file}`, import.meta.url).href;
+      } catch {
+        return '';
+      }
+    };
+    const themesUrl = root?.dataset.plantumlThemes || fallback('plantuml-themes.js');
+    const engineUrl = root?.dataset.plantumlLib || fallback('plantuml.js');
+    if (!themesUrl || !engineUrl) throw new Error('PlantUML 运行库路径缺失');
     // Registers globalThis.PLANTUML_THEMES so `!theme ...` works offline.
-    await import('@plantuml/core/themes.js');
-    return import('@plantuml/core/plantuml.js') as Promise<PlantumlCoreModule>;
+    await import(/* @vite-ignore */ themesUrl);
+    return import(/* @vite-ignore */ engineUrl) as Promise<PlantumlCoreModule>;
   })();
   return plantumlPromise;
 }

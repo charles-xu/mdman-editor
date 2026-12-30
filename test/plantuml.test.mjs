@@ -111,14 +111,9 @@ test('侧栏图表索引把 PlantUML 计为图，摘要跳过 @startuml/@enduml 
   ]);
 });
 
-test('构建产物里的 PlantUML 引擎 chunk 必须是合法 JS（不能压坏 TeaVM 标签语句）', async () => {
-  const metaPath = fileURLToPath(new URL('../dist/meta.json', import.meta.url));
-  if (!existsSync(metaPath)) return; // 还没构建 webview 时跳过
-  const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
-  const chunk = Object.keys(meta.outputs).find(
-    file => (meta.outputs[file].inputs || {})['node_modules/@plantuml/core/plantuml.js']
-  );
-  assert.ok(chunk, '构建产物里找不到 PlantUML 引擎 chunk');
-  const mod = await import(pathToFileURL(path.resolve(path.dirname(metaPath), '..', chunk)).href);
-  assert.equal(typeof mod.renderToString, 'function', '引擎 chunk 应导出 renderToString');
+test('共享的 PlantUML 引擎 vendor 必须是合法 ESM（不能压坏 TeaVM 标签语句）', async () => {
+  const vendor = fileURLToPath(new URL('../resources/docx-pipeline/vendor/plantuml.js', import.meta.url));
+  assert.ok(existsSync(vendor), '缺少构建产物 vendor/plantuml.js，先运行 npm run build');
+  const mod = await import(pathToFileURL(vendor).href);
+  assert.equal(typeof mod.renderToString, 'function', '引擎 vendor 应导出 renderToString');
 });

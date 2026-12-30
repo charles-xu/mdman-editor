@@ -34,10 +34,43 @@ let mermaidPromise: Promise<MermaidModule> | null = null;
  * mermaid 本体（含 elkjs / cytoscape / parser，约 5 MB）不在启动路径上：动态 import
  * 拆成独立 chunk，只有文档里真的出现 mermaid 块时才拉取。
  */
-type MermaidModule = { default: typeof import('mermaid').default };
+interface MermaidApi {
+  initialize(options: unknown): void;
+  render(id: string, source: string): Promise<{ svg: string }>;
+}
+type MermaidModule = { default: MermaidApi };
+
+function vendorUrl(key: string, file: string): string {
+  const fromDataset = document.getElementById('live-editor')?.dataset[key] ?? '';
+  if (fromDataset) return fromDataset;
+  try {
+    return new URL(`../resources/docx-pipeline/vendor/${file}`, import.meta.url).href;
+  } catch {
+    return '';
+  }
+}
+
+function loadScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Mermaid 运行库加载失败'));
+    document.head.appendChild(script);
+  });
+}
 
 async function loadMermaid(): Promise<MermaidModule> {
-  mermaidPromise ??= import('mermaid') as Promise<MermaidModule>;
+  mermaidPromise ??= (async () => {
+    if (!(globalThis as { mermaid?: MermaidApi }).mermaid) {
+      const src = vendorUrl('mermaidLib', 'mermaid.min.js');
+      if (!src) throw new Error('Mermaid 运行库路径缺失');
+      await loadScript(src);
+    }
+    const api = (globalThis as { mermaid?: MermaidApi }).mermaid;
+    if (!api) throw new Error('Mermaid 运行库未初始化');
+    return { default: api };
+  })();
   return mermaidPromise;
 }
 

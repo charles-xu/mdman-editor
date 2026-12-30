@@ -308,6 +308,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       localResourceRoots: [
         vscode.Uri.joinPath(this.context.extensionUri, 'dist'),
         vscode.Uri.joinPath(this.context.extensionUri, 'media'),
+        vscode.Uri.joinPath(this.context.extensionUri, 'resources'),
         // Image display needs the document's own directory and the workspace root.
         vscode.Uri.joinPath(document.uri, '..'),
         ...(vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri),

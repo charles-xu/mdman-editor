@@ -28,6 +28,12 @@ export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.
   };
   const scriptUri = withBust(webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.js')));
   const styleUri = withBust(webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.css')));
+  const vendorUri = (name: string): string => withBust(webview.asWebviewUri(
+    vscode.Uri.joinPath(extensionUri, 'resources', 'docx-pipeline', 'vendor', name)
+  ));
+  const mermaidLibUri = vendorUri('mermaid.min.js');
+  const plantumlLibUri = vendorUri('plantuml.js');
+  const plantumlThemesUri = vendorUri('plantuml-themes.js');
   const n = nonce();
   // `object-src 'none'` is redundant under `default-src 'none'`, but stating it
   // keeps a future relaxation of default-src from silently allowing plugins.
@@ -54,7 +60,7 @@ export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.
     <title>MDMan Editor</title>
   </head>
   <body>
-    <div id="live-editor"></div>
+    <div id="live-editor" data-mermaid-lib="${mermaidLibUri}" data-plantuml-lib="${plantumlLibUri}" data-plantuml-themes="${plantumlThemesUri}"></div>
     <script type="module" nonce="${n}" src="${scriptUri}"></script>
   </body>
 </html>`;
