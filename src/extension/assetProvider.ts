@@ -2,6 +2,7 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { extractAssetRefs, type AssetRef, type AssetStatus } from './assetIndex';
+import { cacheGet, cacheSet } from './sidebarCache';
 
 const STATUS_LABEL: Record<AssetStatus, string> = {
   local: '本地',
@@ -35,16 +36,24 @@ export class AssetProvider implements vscode.TreeDataProvider<AssetItem> {
   readonly onDidChangeTreeData = this.changeEmitter.event;
   private document: vscode.TextDocument | undefined;
   private cache: { text: string; items: AssetItem[] } | undefined;
+  private readonly caches = new Map<string, { text: string; items: AssetItem[] }>();
 
   refresh(document?: vscode.TextDocument): void {
     const next = document ?? this.document;
-    if (next) this.document = next;
-    this.cache = undefined;
+    if (!next) return;
+    const key = next.uri.toString();
+    const text = next.getText();
+    const sameDocument = this.document?.uri.toString() === key;
+    if (sameDocument && this.cache?.text === text) return;
+    this.document = next;
+    const cached = cacheGet(this.caches, key);
+    this.cache = cached && cached.text === text ? cached : undefined;
     this.changeEmitter.fire(undefined);
   }
 
   clear(): void {
     if (!this.document) return;
+    this.caches.delete(this.document.uri.toString());
     this.document = undefined;
     this.cache = undefined;
     this.changeEmitter.fire(undefined);
@@ -65,6 +74,7 @@ export class AssetProvider implements vscode.TreeDataProvider<AssetItem> {
     const dir = path.dirname(this.document.uri.fsPath);
     const items = extractAssetRefs(text, dir).map(ref => new AssetItem(ref));
     this.cache = { text, items };
+    cacheSet(this.caches, this.document.uri.toString(), this.cache);
     return items;
   }
 }

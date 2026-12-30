@@ -8,6 +8,7 @@ import {
   type HeadingNode,
 } from './sync/headings';
 import { computeNumbers, headingNumberLabel, cleanHeadingDisplay } from '../shared/headingNumbers';
+import { cacheGet, cacheSet } from './sidebarCache';
 
 export type { Heading, HeadingNode };
 export { buildHeadingTree, extractHeadings, headingNodeAtLine, unescapeHeadingText } from './sync/headings';
@@ -91,10 +92,18 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
   private document: vscode.TextDocument | undefined;
   private treeCache: { text: string; numbered: boolean; roots: HeadingNode[] } | undefined;
   /** One item per heading line, shared by `getChildren` and `reveal`. */
-  private readonly items = new Map<number, HeadingItem>();
-  private readonly parents = new Map<number, HeadingItem | undefined>();
+  private items = new Map<number, HeadingItem>();
+  private parents = new Map<number, HeadingItem | undefined>();
   /** Display label per heading line, numbering applied when the setting is on. */
   private labels = new Map<number, string>();
+  private readonly cache = new Map<string, {
+    text: string;
+    numbered: boolean;
+    roots: HeadingNode[];
+    items: Map<number, HeadingItem>;
+    parents: Map<number, HeadingItem | undefined>;
+    labels: Map<number, string>;
+  }>();
 
   /**
    * @param isNumberingEnabled 按文档回答「这个文档要不要显示标题编号」：
@@ -105,21 +114,32 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     private readonly isNumberingEnabled: (document: vscode.TextDocument) => boolean = () => false
   ) {}
 
-  /** Point the panel at `document`. */
+  /** Point the panel at `document`; recent documents are restored from a bounded cache. */
   refresh(document?: vscode.TextDocument): void {
     const next = document ?? this.document;
-    const sameDocument = next === this.document;
-    const numbered = next ? this.isNumberingEnabled(next) : false;
-    if (
-      sameDocument &&
-      next &&
-      this.treeCache?.text === next.getText() &&
-      this.treeCache.numbered === numbered
-    ) {
+    if (!next) return;
+    const key = next.uri.toString();
+    const numbered = this.isNumberingEnabled(next);
+    const text = next.getText();
+    const sameDocument = this.document?.uri.toString() === key;
+    if (sameDocument && this.treeCache?.text === text && this.treeCache.numbered === numbered) {
       return;
     }
-    if (next) this.document = next;
-    this.treeCache = undefined;
+    this.document = next;
+    const cached = cacheGet(this.cache, key);
+    if (cached && cached.text === text && cached.numbered === numbered) {
+      this.treeCache = { text, numbered, roots: cached.roots };
+      this.items = cached.items;
+      this.parents = cached.parents;
+      this.labels = cached.labels;
+    } else {
+      this.treeCache = undefined;
+      if (!sameDocument) {
+        this.items = new Map();
+        this.parents = new Map();
+        this.labels = new Map();
+      }
+    }
     this.changeEmitter.fire(undefined);
   }
 
@@ -130,6 +150,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
    * 的「没变就别动」会把它当成空操作；这里必须强制重建标签。
    */
   refreshNumbering(): void {
+    if (this.document) this.cache.delete(this.document.uri.toString());
     this.treeCache = undefined;
     this.labels.clear();
     this.changeEmitter.fire(undefined);
@@ -143,6 +164,7 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
   /** 清空面板，不再指向任何文档。 */
   clear(): void {
     if (!this.document) return;
+    this.cache.delete(this.document.uri.toString());
     this.document = undefined;
     this.treeCache = undefined;
     this.items.clear();
@@ -186,6 +208,11 @@ export class OutlineProvider implements vscode.TreeDataProvider<HeadingItem> {
     const roots = buildHeadingTree(headings);
     this.treeCache = { text, numbered, roots };
     this.index(roots);
+    if (document) {
+      cacheSet(this.cache, document.uri.toString(), {
+        text, numbered, roots, items: this.items, parents: this.parents, labels: this.labels,
+      });
+    }
     return roots;
   }
 

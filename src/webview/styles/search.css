@@ -1,0 +1,131 @@
+/* 查找 / 替换面板外观（位置由 searchPanel.place() 写内联样式）。 */
+.mle-find {
+  position: fixed;
+  z-index: 91;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-find-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* 替换那一行默认收起；`▸/▾` 与 Ctrl+H 都只是把它展开。 */
+.mle-find-replace {
+  display: none;
+}
+
+.mle-find-replace.is-visible {
+  display: flex;
+}
+
+.mle-find-input {
+  flex: 0 0 168px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 3px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.mle-find-count {
+  flex: 0 0 auto;
+  min-width: 3.6em;
+  text-align: center;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-variant-numeric: tabular-nums;
+}
+
+.mle-find-btn,
+.mle-find-toggle {
+  flex: 0 0 auto;
+  min-width: 22px;
+  padding: 2px 5px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.mle-find-toggle {
+  visibility: hidden;
+  cursor: default;
+}
+
+.mle-find-btn:hover:not(:disabled),
+.mle-find-toggle:hover,
+.mle-tb-btn:hover,
+.mle-col-editor button:hover,
+.mle-shortcut-close:hover
+{
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.mle-find-btn:disabled,
+.mle-ctx-item.is-disabled,
+.mle-tb-btn.is-disabled
+{
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 开关型按钮（Aa / W / .*）按下时点亮，与工具栏按钮同一套语义。 */
+.mle-find-flag.is-active {
+  background: var(--vscode-inputOption-activeBackground, rgba(0, 127, 212, 0.4));
+  color: var(--vscode-inputOption-activeForeground, #ffffff);
+  outline: 1px solid var(--vscode-inputOption-activeBorder, #007fd4);
+}
+
+.mle-find-action {
+  padding: 2px 8px;
+}
+
+/* 命中高亮是装饰，不进 Markdown / 撤销栈；颜色用 editor-findMatch* 变量。 */
+.mle-content .mle-find-hit {
+  background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+  border-radius: 2px;
+}
+
+.mle-content .mle-find-hit.is-current {
+  background: var(--vscode-editor-findMatchBackground, rgba(234, 92, 0, 0.66));
+  box-shadow: inset 0 -2px 0 var(--vscode-editor-findMatchForeground, rgba(234, 92, 0, 0.9));
+}
+
+/*
+ * 撤销操作后闪一下刚被改回的那段（VS Code editor-diff 色），在清理定时器到期前淡出。
+ */
+.mle-content .mle-undo-flash {
+  background: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.28));
+  border-radius: 2px;
+  animation: mle-undo-flash-fade 2000ms ease-out forwards;
+}
+
+@keyframes mle-undo-flash-fade {
+  0%,
+  55% {
+    background: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.28));
+  }
+  100% {
+    background: transparent;
+  }
+}
+

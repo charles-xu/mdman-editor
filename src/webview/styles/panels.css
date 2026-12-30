@@ -1,0 +1,395 @@
+/* 只读预览（Ctrl+Alt+R）-------------------------------------------------- */
+.mle-host.is-readonly .ProseMirror {
+  caret-color: transparent;
+}
+
+.mle-host.is-readonly .mle-toc-delete {
+  display: none;
+}
+
+/* 定位目标：固定定位覆盖层（不改 ProseMirror 管理的节点属性，避免 DOM observer 重建节点）。
+   蓝色外框 + 左侧色条 + 淡蓝底，对所有块类型统一。 */
+.mle-jump-overlay {
+  position: fixed;
+  z-index: 15;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 2px solid var(--vscode-focusBorder, #007fd4);
+  background-color: rgba(0, 127, 212, 0.12);
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 12%, transparent);
+  box-shadow: inset 4px 0 0 var(--vscode-focusBorder, #007fd4);
+  border-radius: 3px;
+}
+
+/* 跳转目标的精确子范围（问题行 / 占位文本 / 缺失链接等）：只加深蓝色背景。 */
+.mle-content .mle-jump-flash {
+  background: rgba(0, 127, 212, 0.24);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 24%, transparent);
+  border-radius: 2px;
+}
+
+/* 改动反馈（撤销操作、外部文件更新）：绿色左条 + 淡绿底，不加外框。 */
+.mle-change-overlay {
+  position: fixed;
+  z-index: 14;
+  pointer-events: none;
+  box-sizing: border-box;
+  background-color: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.28));
+  box-shadow: inset 4px 0 0 var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+  border-radius: 3px;
+}
+
+/* 章节折叠 -------------------------------------------------------------- */
+.mle-content > .mle-folded {
+  display: none !important;
+}
+
+.mle-content .mle-fold-toggle {
+  display: inline-block;
+  width: 1em;
+  margin-right: 0.15em;
+  cursor: pointer;
+  user-select: none;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-weight: normal;
+}
+
+.mle-content .mle-fold-toggle:hover {
+  color: var(--vscode-foreground, #cccccc);
+}
+
+/* 表格阅读增强：表头吸顶 / 首列固定 / 宽表横向滚动 --------------------- */
+.mle-content table {
+  overflow: visible;
+}
+
+.mle-content .tableWrapper {
+  overflow: visible;
+}
+
+.mle-content .tableWrapper.is-table-overflowing {
+  overflow-x: auto;
+}
+
+.mle-content th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* 不透明底色：吸顶时盖住后面滚过的单元格内容，不再透出文字 */
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  background-image: linear-gradient(
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16)),
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16))
+  );
+  box-shadow: inset 0 -1px 0 var(--vscode-widget-border, #454545);
+}
+
+.mle-content th:first-child,
+.mle-content td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--vscode-editor-background, #1e1e1e);
+  box-shadow: inset -1px 0 0 var(--vscode-widget-border, #454545);
+}
+
+.mle-content th:first-child {
+  z-index: 3;
+  background-image: linear-gradient(
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16)),
+    var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16))
+  );
+}
+
+.mle-content .tableWrapper.is-table-overflowing th {
+  position: static;
+}
+
+.mle-content .tableWrapper.is-table-overflowing th:first-child {
+  position: sticky;
+}
+
+/* 文档体检面板 ---------------------------------------------------------- */
+.mle-lint {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 92;
+  width: min(420px, calc(100vw - 36px));
+  max-height: min(56vh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-lint[hidden] {
+  display: none;
+}
+
+.mle-lint-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-widget-border, #454545);
+}
+
+.mle-lint-summary {
+  flex: 1;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.9em;
+}
+
+.mle-lint-close,
+.mle-meta-close
+{
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  cursor: pointer;
+  font-size: 1.1em;
+  line-height: 1;
+}
+
+.mle-lint-list {
+  overflow: auto;
+  padding: 4px;
+}
+
+.mle-lint-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mle-lint-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.mle-lint-dot {
+  flex: 0 0 auto;
+  width: 1.2em;
+  text-align: center;
+  font-weight: 700;
+}
+.mle-lint-item.is-warning .mle-lint-dot { color: var(--vscode-editorWarning-foreground, #cca700); }
+.mle-lint-item.is-info .mle-lint-dot { color: var(--vscode-editorInfo-foreground, #3794ff); }
+
+.mle-lint-message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mle-lint-fix {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.mle-lint-fix:hover {
+  background: var(--vscode-button-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+
+.mle-lint-empty {
+  padding: 12px 8px;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+/* 文档属性（Frontmatter）面板 ------------------------------------------- */
+.mle-meta {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 92;
+  width: min(380px, calc(100vw - 36px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-meta[hidden] {
+  display: none;
+}
+
+.mle-meta-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mle-meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mle-meta-row {
+  display: grid;
+  grid-template-columns: 4em 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.mle-meta-input {
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-input-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.mle-meta-hint {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.85em;
+}
+
+.mle-meta-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.mle-meta-cancel,
+.mle-meta-save {
+  padding: 3px 12px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.mle-meta-save {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+  border-color: transparent;
+}
+
+.mle-review-hit {
+  background: rgba(168, 85, 247, 0.18);
+  border-bottom: 1px dashed rgba(168, 85, 247, 0.8);
+  border-radius: 2px;
+}
+.mle-review-hit.is-resolved {
+  background: rgba(128, 128, 128, 0.12);
+  border-bottom-color: rgba(128, 128, 128, 0.55);
+}
+
+
+.mle-review-popover {
+  position: fixed;
+  z-index: 10050;
+  width: min(360px, calc(100vw - 16px));
+  max-height: 320px;
+  overflow: auto;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.mle-review-popover-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.mle-review-popover-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mle-review-popover-close { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; }
+.mle-review-comment { padding: 6px 0; border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.2)); }
+.mle-review-comment-meta { opacity: 0.7; margin-bottom: 2px; }
+.mle-review-comment-body { white-space: pre-wrap; }
+.mle-review-popover-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.mle-review-action { border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2)); color: inherit; border-radius: 3px; padding: 3px 8px; cursor: pointer; }
+.mle-review-action.is-danger { color: var(--vscode-errorForeground, #f48771); }
+
+#live-editor { position: relative; box-sizing: border-box; }
+#live-editor.has-review-panel { padding-right: var(--mle-review-panel-width); }
+:root { --mle-review-panel-width: clamp(240px, 32vw, 360px); }
+
+/* Review pane: Word-like right sidebar with inline actions. */
+.mle-review-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--mle-review-panel-width);
+  z-index: 10040;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--vscode-widget-border, #454545);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background, #1e1e1e));
+  color: var(--vscode-foreground, #e6e6e6);
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+}
+.mle-review-panel[hidden] { display: none; }
+.mle-review-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--vscode-widget-border, #3c3c3c);
+  background: var(--vscode-sideBarSectionHeader-background, transparent);
+}
+.mle-review-panel-title { font-size: 13px; font-weight: 700; color: var(--vscode-foreground, #e6e6e6); }
+.mle-review-panel-close { border: 0; background: transparent; color: var(--vscode-foreground, #e6e6e6); cursor: pointer; font-size: 18px; line-height: 1; padding: 0 4px; }
+.mle-review-panel-list { flex: 1; overflow: auto; padding: 8px; }
+.mle-review-panel-empty { padding: 12px 8px; opacity: 0.7; line-height: 1.6; }
+.mle-review-panel-item {
+  padding: 10px;
+  margin-bottom: 10px;
+  border: 1px solid var(--vscode-widget-border, #3c3c3c);
+  border-radius: 5px;
+  background: var(--vscode-editor-background, #1e1e1e);
+  color: var(--vscode-foreground, #e6e6e6);
+  cursor: pointer;
+}
+.mle-review-panel-item:hover { border-color: var(--vscode-focusBorder, #007fd4); }
+.mle-review-panel-item.is-resolved { border-style: dashed; }
+.mle-review-panel-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--vscode-descriptionForeground, #b8b8b8); }
+.mle-review-status { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 9px; background: rgba(55, 148, 255, 0.22); color: var(--vscode-charts-blue, #3794ff); }
+.mle-review-status.is-resolved { background: rgba(63, 185, 80, 0.22); color: var(--vscode-charts-green, #3fb950); }
+.mle-review-author { color: var(--vscode-foreground, #e6e6e6); }
+.mle-review-panel-actions { margin-left: auto; display: inline-flex; gap: 4px; }
+.mle-review-panel-quote { font-weight: 650; margin-bottom: 6px; color: var(--vscode-foreground, #f0f0f0); overflow-wrap: anywhere; }
+.mle-review-panel-comment { margin-top: 6px; padding: 6px 8px; border-radius: 4px; background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.16)); color: var(--vscode-foreground, #e6e6e6); line-height: 1.55; }
+.mle-review-comment-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; font-size: 11.5px; color: var(--vscode-descriptionForeground, #b8b8b8); }
+.mle-review-comment-date { opacity: 0.85; }
+.mle-review-panel-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mle-review-mini { border: 1px solid var(--vscode-button-border, transparent); background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.28)); color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, #e6e6e6)); border-radius: 3px; padding: 2px 7px; font-size: 11.5px; cursor: pointer; }
+.mle-review-mini:hover { background: var(--vscode-button-secondaryHoverBackground, rgba(128, 128, 128, 0.4)); }
+.mle-review-mini.is-danger { color: var(--vscode-errorForeground, #f48771); }
+.mle-review-reply { display: flex; gap: 6px; margin-top: 8px; }
+.mle-review-reply-input { flex: 1; min-width: 0; background: var(--vscode-input-background, #3c3c3c); color: var(--vscode-input-foreground, #e6e6e6); border: 1px solid var(--vscode-input-border, #555); border-radius: 3px; padding: 4px 7px; font: inherit; }
+.mle-review-reply-input:focus { outline: 1px solid var(--vscode-focusBorder, #007fd4); outline-offset: -1px; }
+.mle-review-edit-area { width: 100%; box-sizing: border-box; background: var(--vscode-input-background, #3c3c3c); color: var(--vscode-input-foreground, #e6e6e6); border: 1px solid var(--vscode-input-border, #555); border-radius: 3px; padding: 5px 7px; font: inherit; resize: vertical; }
+.mle-review-edit-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+

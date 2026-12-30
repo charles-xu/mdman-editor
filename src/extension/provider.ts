@@ -4,13 +4,16 @@ import * as path from 'node:path';
 import { EditCoordinator, QueuedTask } from './sync/coordinator';
 import { BlankLineMode, shouldSuppressWriteback, stripExtraBlankLines } from './sync/astEquivalent';
 import { stitchPreservingUneditedBlocks } from './sync/blockStitch';
-import { detectInlineHtmlLoss, summarizeLoss } from './sync/lossGuard';
 import { computeMinimalTextReplacement } from './sync/minimalEdit';
 import { renderWebviewHtml } from './html';
-import { openWithOs } from './openExternal';
-import { findHeadingByFragment } from './anchors';
 import { SourcePaneSync } from './sourcePane';
-import { defaultImageName, saveImage } from './assets';
+import { handleHostRequest as runHostRequest } from './hostRequests';
+import { handleImagePaste as runImagePaste, openLink as runOpenLink } from './documentActions';
+import { diskText as readDiskText, hasRecentClose, isRevertPending as isRevertPendingHelper, lossReport as buildLossReport, sameText, shouldRestoreAfterRevert as shouldRestoreRevert } from './providerHelpers';
+import { handleDocumentChange, handleDocumentSaved } from './documentChange';
+import { diagnosticsFromViews, openLintInViews, resourceBase, revealHeadingInViews, revealLineInViews } from './providerCommands';
+import { askRendererFlush, runKeysSelfTest as runKeys, runMermaidSelfTest as runMermaid, runTypingSelfTest as runTyping, settleView } from './viewRequest';
+import { flushDocument, openSourceFor as openSourceForDocument, refreshViewportWatch as refreshWatch, updateViewportWatch as updateWatch } from './providerNavigation';
 import { loadReviewState, reviewFile } from './reviewStore';
 import { handleReviewAction, isReviewActionMessage } from './reviewHost';
 import type {
@@ -18,7 +21,6 @@ import type {
   EditMessage,
   EditorOptions,
   ExportDialogMessage,
-  HostRequestMessage,
   HostToWebview,
   SelfTestCase,
   StatsMessage,
@@ -33,7 +35,7 @@ export interface MermaidSelfTestReport {
   nodeView?: { inserted: boolean; previews: number; svgs: number; errors: number; text: string; log?: string; docText?: string };
 }
 
-interface ViewState {
+export interface ViewState {
   panel: vscode.WebviewPanel;
   /** The TextDocument this view renders. */
   document: vscode.TextDocument;
@@ -61,9 +63,6 @@ const docKey = (uri: vscode.Uri): string => uri.toString();
 /** lastAppliedSource sentinel: write came from restoring a closed pane's buffer. */
 const RESTORE_ECHO_SOURCE = 'restore-revert-buffer';
 
-/** 窗格关闭后这段时间内的回滚到磁盘视为关闭提示的「不保存」。 */
-const PANE_CLOSE_REVERT_WINDOW_MS = 2000;
-
 /** Explicit non-goal: remote (SSH/WSL/Codespaces) and virtual workspaces. */
 export const SUPPORTED_SCHEMES = new Set(['file', 'untitled']);
 
@@ -73,14 +72,6 @@ function refusalHtml(message: string): string {
     char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char
   );
   return `<!doctype html><html><body style="font-family:var(--vscode-font-family);padding:2rem;line-height:1.7">${safe}</body></html>`;
-}
-
-/** Line-ending-insensitive equality; the renderer always proposes LF text. */
-function sameText(a: string | undefined, b: string): boolean {
-  if (a === undefined) return false;
-  if (a === b) return true;
-  if (!a.includes('\r') && !b.includes('\r')) return false;
-  return a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
 }
 
 /** Refuse to render a document and offer opening it in the text editor. */
@@ -258,7 +249,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
               this.post(view, {
                 type: 'options',
                 options: this.options(),
-                resourceBase: this.resourceBase(view.panel.webview, document),
+                resourceBase: resourceBase(view.panel.webview, document),
               });
             }
           }
@@ -350,8 +341,8 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
           documentVersion: document.version,
           viewGeneration: view.generation,
           options: this.options(),
-          resourceBase: this.resourceBase(panel.webview, document),
-          loss: this.lossReport(document, initialText),
+          resourceBase: resourceBase(panel.webview, document),
+          loss: buildLossReport(initialText),
         });
         // A source pane can outlive this webview (tab switch destroys and
         // rebuilds the renderer). Re-arm the viewport reporting for the new
@@ -368,7 +359,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       if (message.type === 'save.flushed') {
-        this.settle(view, message.requestId, undefined);
+        settleView(view, message.requestId, undefined);
         return;
       }
       if (isEditMessage(message)) {
@@ -376,7 +367,13 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       if (message.type === 'image.paste') {
-        await this.handleImagePaste(document, view, message.requestId, message.name, message.dataBase64);
+        await runImagePaste({
+          document,
+          view,
+          post: (target, payload) => this.post(target, payload),
+          options: () => this.options(),
+          webview: view.panel.webview,
+        }, message.requestId, message.name, message.dataBase64);
         return;
       }
       if (isReviewActionMessage(message)) {
@@ -431,7 +428,17 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       }
       /** Route renderer-initiated host actions (link/image dialogs, exports, source toggle). */
       if (message.type === 'host.request') {
-        await this.handleHostRequest(document, view, message);
+        await runHostRequest({
+          document,
+          view,
+          post: (target, payload) => this.post(target, payload),
+          options: () => this.options(),
+          sourcePanes: {
+            toggle: (doc, line, target) => this.sourcePanes.toggle(doc, line, target),
+            lineOf: target => this.sourcePanes.lineOf(target),
+          },
+          webview: view.panel.webview,
+        }, message);
         return;
       }
       if (message.type === 'lint.checkPaths') {
@@ -453,15 +460,15 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
         return;
       }
       if (message.type === 'selftest.keys.result') {
-        this.settle(view, message.requestId, message.results);
+        settleView(view, message.requestId, message.results);
         return;
       }
       if (message.type === 'selftest.mermaid.result') {
-        this.settle(view, message.requestId, { results: message.results, nodeView: message.nodeView });
+        settleView(view, message.requestId, { results: message.results, nodeView: message.nodeView });
         return;
       }
       if (message.type === 'selftest.typing.result') {
-        this.settle(view, message.requestId, message.results);
+        settleView(view, message.requestId, message.results);
       }
     });
     /** Hidden webviews miss messages; re-sync content when the panel becomes visible. */
@@ -473,7 +480,11 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       // what produced it and must not be rebuilt (that resets the caret).
       if (this.lastApplied.get(key) === text) return;
       // 关闭提示的回滚正在还原：磁盘旧文本不能先推给渲染层，否则渲染层被刷回旧内容。
-      if (this.isRevertPending(document, key)) return;
+      if (isRevertPendingHelper(document, key, {
+        restoring: this.restoring,
+        lastGoodText: this.lastGoodText,
+        paneClosedAt: this.paneClosedAt,
+      })) return;
       this.pushSync(view, text, document.version, 'external');
     });
 
@@ -643,104 +654,17 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
   // ------------------------------------------------------------ host events
 
   private onDocumentChanged(event: vscode.TextDocumentChangeEvent): void {
-    const key = docKey(event.document.uri);
-    const views = this.views.get(key) ?? new Set<ViewState>();
-    // 富文本视图关掉后源码页签可能还在：最近刚关过窗格时仍要处理它的回滚还原。
-    if (views.size === 0 && !this.hasRecentPaneClose(key)) return;
-    // Pure dirty-state transitions (save / autosave) carry no content change.
-    // A close-prompt revert can arrive either way; it is recognised by
-    // `handleContentChange` comparing against the last GOOD text, so nothing
-    // needs deciding here.
-    if (event.contentChanges.length === 0) {
-      if (!event.document.isDirty) void this.restoreRevertedBuffer(event.document);
-      return;
-    }
-
-    void this.handleContentChange(event, views);
-  }
-
-  /** Route one content change: distinguish a close-prompt revert from a real external edit. */
-  private async handleContentChange(
-    event: vscode.TextDocumentChangeEvent,
-    views: Set<ViewState>
-  ): Promise<void> {
-    /** 先判断是不是「关窗格选不保存」造成的回滚，再决定是否刷新基线。 */
-    const key = docKey(event.document.uri);
-    if (!event.document.isDirty && this.shouldRestoreAfterRevert(event.document, key)) {
-      // restoreRevertedBuffer 返回 true 表示已识别为关闭提示回滚（含另一条事件正在还原）：
-      // 此时绝不能刷新基线或把磁盘旧文本推给渲染层，否则编辑区会被刷回旧内容。
-      const handled = await this.restoreRevertedBuffer(event.document);
-      if (handled) return;
-    }
-
-    const text = event.document.getText();
-    // Every content change on a document we show is the newest known state,
-    // whoever made it (this pane, the raw pane, an agent).
-    const applied = this.lastApplied.get(key);
-    const echo = applied !== undefined && applied === text;
-    this.lastGoodText.set(key, text);
-    if (echo) {
-      // Echo of our own write-through. Sibling views still need the content,
-      // the originating one must not be rebuilt (that is what resets the caret).
-      const source = this.lastAppliedSource.get(key);
-      for (const view of views) {
-        if (view.ready && view.generation !== source && !sameText(view.lastProposed, text)) {
-          this.pushSync(view, text, event.document.version, 'external');
-        } else if (sameText(view.lastProposed, text)) {
-          view.echoSkips += 1;
-        }
-      }
-      return;
-    }
-
-    this.lastApplied.delete(key);
-    this.lastAppliedSource.delete(key);
-    for (const view of views) {
-      if (!view.ready) continue;
-      // Per-view echo check, independent of event timing.
-      if (view.lastProposed !== undefined && sameText(view.lastProposed, text)) {
-        view.echoSkips += 1;
-        continue;
-      }
-      this.pushSync(view, text, event.document.version, 'external');
-    }
-  }
-
-  /** How many tabs show this document right now. */
-  private paneCountFor(document: vscode.TextDocument): number {
-    const uri = document.uri.toString();
-    return vscode.window.tabGroups.all.reduce(
-      (count, group) =>
-        count +
-        group.tabs.filter(tab => (tab.input as { uri?: vscode.Uri } | undefined)?.uri?.toString() === uri).length,
-      0
-    );
-  }
-
-  private hasRecentPaneClose(key: string): boolean {
-    const at = this.paneClosedAt.get(key);
-    return at !== undefined && Date.now() - at <= PANE_CLOSE_REVERT_WINDOW_MS;
-  }
-
-  private hasRecentSilentPaneClose(key: string): boolean {
-    const at = this.silentPaneCloseAt.get(key);
-    return at !== undefined && Date.now() - at <= PANE_CLOSE_REVERT_WINDOW_MS;
-  }
-
-  /** 是否把这次「缓冲区回到磁盘」当成关闭提示的「不保存」并还原。 */
-  private shouldRestoreAfterRevert(document: vscode.TextDocument, key: string): boolean {
-    const panes = this.paneCountFor(document);
-    if (panes < 1) return false;
-    return panes >= 2 || this.hasRecentPaneClose(key);
-  }
-
-  /** 回滚还原是否正在进行（或已识别为关闭提示回滚、等待还原）。 */
-  private isRevertPending(document: vscode.TextDocument, key: string): boolean {
-    if (this.restoring.has(key)) return true;
-    if (document.isDirty) return false;
-    if (!this.shouldRestoreAfterRevert(document, key)) return false;
-    const known = this.lastGoodText.get(key);
-    return known !== undefined && !sameText(known, document.getText());
+    handleDocumentChange({
+      getViews: key => this.views.get(key),
+      hasRecentPaneClose: key => hasRecentClose(this.paneClosedAt, key),
+      shouldRestoreAfterRevert: (document, key) => shouldRestoreRevert(document, key, this.paneClosedAt),
+      restoreRevertedBuffer: document => this.restoreRevertedBuffer(document),
+      getApplied: key => this.lastApplied.get(key),
+      getAppliedSource: key => this.lastAppliedSource.get(key),
+      setLastGoodText: (key, text) => { this.lastGoodText.set(key, text); },
+      deleteApplied: key => { this.lastApplied.delete(key); this.lastAppliedSource.delete(key); },
+      pushSync: (view, text, version, source) => this.pushSync(view, text, version, source),
+    }, event);
   }
 
   /** Undo a "Don't Save" revert that took the buffer away from another pane. */
@@ -748,14 +672,14 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     if (document.isClosed) return false;
     if (document.uri.scheme !== 'file') return false;
     const key = docKey(document.uri);
-    if (!this.shouldRestoreAfterRevert(document, key)) return false;
+    if (!shouldRestoreRevert(document, key, this.paneClosedAt)) return false;
     const known = this.lastGoodText.get(key);
     if (known === undefined) return false;
     const current = document.getText();
     if (sameText(known, current)) return false;
     // 已有一次还原在进行：告诉调用方「这是回滚，别推旧文本」，由进行中的那次完成还原。
     if (this.restoring.has(key)) return true;
-    const onDisk = await this.diskText(document);
+    const onDisk = await readDiskText(document);
     if (onDisk === undefined || !sameText(onDisk, current)) return false;
     if (this.restoring.has(key)) return true;
     this.restoring.add(key);
@@ -770,7 +694,7 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
       this.lastApplied.set(key, known);
       this.lastAppliedSource.set(key, RESTORE_ECHO_SOURCE);
       await vscode.workspace.applyEdit(edit);
-      const silent = this.hasRecentSilentPaneClose(key);
+      const silent = hasRecentClose(this.silentPaneCloseAt, key);
       this.paneClosedAt.delete(key);
       this.silentPaneCloseAt.delete(key);
       this.logger?.appendLine(
@@ -792,244 +716,49 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     }
   }
 
-  /** The document's bytes on disk, or undefined when they cannot be read. */
-  private async diskText(document: vscode.TextDocument): Promise<string | undefined> {
-    try {
-      const bytes = await vscode.workspace.fs.readFile(document.uri);
-      return new TextDecoder().decode(bytes);
-    } catch {
-      return undefined;
-    }
-  }
-
   private async onDocumentSaved(document: vscode.TextDocument): Promise<void> {
-    const key = docKey(document.uri);
-    // A save is the new baseline: if the buffer is reverted later, coming back
-    // to this text is the correct restore.
-    this.lastGoodText.set(key, document.getText());
-    const coordinator = this.coordinators.get(key);
-    if (!coordinator) return;
-    await coordinator.flush();
-    for (const view of this.views.get(key) ?? []) {
-      if (view.ready) {
-        this.post(view, {
-          type: 'options',
-          options: this.options(),
-          resourceBase: this.resourceBase(view.panel.webview, document),
-        });
-      }
-    }
+    await handleDocumentSaved({
+      getViews: key => this.views.get(key),
+      getCoordinator: key => this.coordinators.get(key),
+      setLastGoodText: (key, text) => { this.lastGoodText.set(key, text); },
+      options: () => this.options(),
+      post: (view, message) => this.post(view, message),
+      resourceBase: view => resourceBase(view.panel.webview, view.document),
+    }, document);
   }
 
   // --------------------------------------------------------------- messages
 
-  private async handleImagePaste(
-    document: vscode.TextDocument,
-    view: ViewState,
-    requestId: string,
-    name: string,
-    dataBase64: string
-  ): Promise<void> {
-    try {
-      // The renderer is the only source of these bytes, but an unbounded
-      // base64 string would be decoded into memory before anything checks it.
-      // 32 MB of base64 (~24 MB of image) is far above any real screenshot.
-      const MAX_BASE64 = 32 * 1024 * 1024;
-      if (typeof dataBase64 !== 'string' || dataBase64.length > MAX_BASE64) {
-        throw new Error('图片过大或数据无效');
-      }
-      const bytes = Uint8Array.from(Buffer.from(dataBase64, 'base64'));
-      const saved = await saveImage(
-        document.uri,
-        bytes,
-        name || defaultImageName('image/png'),
-        this.options().imageFolder
-      );
-      this.post(view, {
-        type: 'image.saved',
-        requestId,
-        path: saved.path,
-        previewUri: view.panel.webview.asWebviewUri(saved.uri).toString(true),
-      });
-    } catch (error) {
-      this.post(view, {
-        type: 'image.saved',
-        requestId,
-        path: null,
-        previewUri: null,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
   private async openLink(document: vscode.TextDocument, href: string): Promise<void> {
-    // http(s)/mailto 交给系统浏览器，这是 openExternal 的正确用法。
-    // `file:` 不走它——VS Code 主进程里 shell.openExternal 是 detach 的
-    // （调用方拿不到失败，失败只以「An error occurred opening an external
-    // program」模态框出现），而且传进去的是百分号编码 URI，Windows 上打不开。
-    // 本地文件交给 `openWithOs`（rundll32 + 纯路径），形状依据见 openExternal.ts。
-    if (/^(https?|mailto):/i.test(href)) {
-      await vscode.env.openExternal(vscode.Uri.parse(href));
-      return;
-    }
-    // A document can contain any URL scheme, and handing an unknown one to
-    // `vscode.open` / the OS is how a link like `ms-msdt:` or a custom protocol
-    // handler becomes code execution. Only http(s), mailto and local files are
-    // links this editor understands; anything else is left to the user.
-    if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^file:/i.test(href)) {
-      void vscode.window.showWarningMessage(
-        `MDMan: 不打开该协议链接（${href.slice(0, 40)}${href.length > 40 ? '…' : ''}）`
-      );
-      return;
-    }
-    const hash = href.indexOf('#');
-    const fragment = hash >= 0 ? href.slice(hash + 1) : '';
-    const pathPart = (hash >= 0 ? href.slice(0, hash) : href).split('?')[0];
-    if (!pathPart && fragment) {
-      this.revealAnchor(document, fragment);
-      return;
-    }
-    const target = vscode.Uri.joinPath(document.uri, '..', pathPart);
-    if (/^file:/i.test(href)) {
-      await openWithOs(target.fsPath);
-      return;
-    }
-    if (fragment && /\.(?:md|mdtxt|markdown)$/i.test(target.fsPath)) {
-      try {
-        const targetDocument = await vscode.workspace.openTextDocument(target);
-        if (!this.hasLiveView(target)) {
-          await vscode.commands.executeCommand('vscode.openWith', target, MarkdownLiveEditorProvider.viewType);
-        }
-        await this.ensureLiveView(target);
-        this.revealAnchor(targetDocument, fragment);
-      } catch {
-        void vscode.window.showWarningMessage(`MDMan: cannot open ${href}`);
-      }
-      return;
-    }
-    try {
-      await vscode.commands.executeCommand('vscode.open', target);
-    } catch {
-      void vscode.window.showWarningMessage(`MDMan: cannot open ${href}`);
-    }
-  }
-
-  private revealAnchor(document: vscode.TextDocument, fragment: string): boolean {
-    const heading = findHeadingByFragment(document.getText(), fragment);
-    if (!heading) {
-      void vscode.window.showWarningMessage(`MDMan: 找不到锚点 #${fragment}`);
-      return false;
-    }
-    return this.revealHeading(document.uri, heading);
-  }
-
-  /** Inline HTML the rich view cannot keep. Computed host-side so the webview stays dependency-light. */
-  private lossReport(document: vscode.TextDocument, text = document.getText()) {
-    const report = detectInlineHtmlLoss(text);
-    return { ...report, summary: summarizeLoss(report) };
-  }
-
-  /** Things only the host can do, requested by an editor shortcut. */
-  private async handleHostRequest(
-    document: vscode.TextDocument,
-    view: ViewState,
-    message: HostRequestMessage
-  ): Promise<void> {
-    switch (message.request) {
-      case 'insertImage': {
-        const picked = await vscode.window.showOpenDialog({
-          canSelectFiles: true,
-          canSelectFolders: false,
-          canSelectMany: false,
-          openLabel: '插入图片',
-          filters: { 图片: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] },
-        });
-        if (!picked || picked.length === 0) return;
-        try {
-          const bytes = await vscode.workspace.fs.readFile(picked[0]);
-          const name = picked[0].path.split(/[\\/]/).pop() ?? 'image';
-          const saved = await saveImage(document.uri, bytes, name, this.options().imageFolder);
-          this.post(view, {
-            type: 'image.saved',
-            requestId: 'dialog',
-            path: saved.path,
-            previewUri: view.panel.webview.asWebviewUri(saved.uri).toString(true),
-          });
-        } catch (error) {
-          void vscode.window.showErrorMessage(
-            `MDMan: 无法插入图片 (${error instanceof Error ? error.message : String(error)})`
-          );
-        }
-        return;
-      }
-      case 'toggleSourceMode':
-        await this.sourcePanes.toggle(document, message.line ?? this.sourcePanes.lineOf(view), view);
-        return;
-      case 'toggleSidebar':
-        await vscode.commands.executeCommand('workbench.action.toggleSidebarVisibility');
-        return;
-      case 'docx.exportDialog':
-        await vscode.commands.executeCommand('mdman.docx.export', document.uri);
-        return;
-      case 'docx.exportAgain':
-        await vscode.commands.executeCommand('mdman.docx.exportAgain', document.uri);
-        return;
-      case 'export.html':
-        await vscode.commands.executeCommand('mdman.export.html', document.uri);
-        return;
-      case 'export.epub':
-        await vscode.commands.executeCommand('mdman.export.epub', document.uri);
-        return;
-      case 'export.pdf':
-        await vscode.commands.executeCommand('mdman.export.pdf', document.uri);
-        return;
-      case 'exportCsv': {
-        const csv = message.csv ?? '';
-        if (!csv) return;
-        const base = document.uri.path.split('/').pop()?.replace(/\.[^.]+$/, '') || 'table';
-        const target = await vscode.window.showSaveDialog({
-          defaultUri: vscode.Uri.joinPath(document.uri, '..', `${base}.csv`),
-          filters: { CSV: ['csv'] },
-          saveLabel: '导出 CSV',
-        });
-        if (!target) return;
-        try {
-          await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(csv + '\n'));
-        } catch (error) {
-          void vscode.window.showErrorMessage(
-            `MDMan: 无法导出 CSV (${error instanceof Error ? error.message : String(error)})`
-          );
-        }
-        return;
-      }
-      case 'diagnostics':
-        await vscode.commands.executeCommand('mdman.diagnostics');
-        return;
-      default:
-        return;
-    }
+    await runOpenLink({
+      document,
+      hasLiveView: uri => this.hasLiveView(uri),
+      ensureLiveView: uri => this.ensureLiveView(uri),
+      revealHeading: (uri, heading) => this.revealHeading(uri, heading),
+    }, href);
   }
 
   /** Tell the renderer whether anything is following its viewport. */
   private updateViewportWatch(document: vscode.TextDocument, view: ViewState): void {
-    if (!view.ready) return;
-    const watch = this.sourcePanes.isOpen(view) || (this.hooks.additionalFollower?.() ?? false);
-    if (view.watching === watch) return;
-    view.watching = watch;
-    // BASIS FIRST. Turning the watch on makes the renderer report immediately,
-    // and a report computed against the old basis would be a wrong line at the
-    // exact moment the user asked for alignment.
-    if (watch) this.pushBasis(view, document.getText());
-    this.post(view, { type: 'viewport.watch', watch });
+    updateWatch(
+      document,
+      view,
+      { isOpen: target => this.sourcePanes.isOpen(target) },
+      this.hooks,
+      (target, content) => this.pushBasis(target, content),
+      (target, message) => this.post(target, message)
+    );
   }
 
   /** Re-evaluate the watch flag for every live view. */
   refreshViewportWatch(): void {
-    for (const [key, set] of this.views) {
-      const document = vscode.workspace.textDocuments.find(doc => docKey(doc.uri) === key);
-      if (!document) continue;
-      for (const view of set) this.updateViewportWatch(document, view);
-    }
+    refreshWatch(
+      this.views,
+      { isOpen: target => this.sourcePanes.isOpen(target) },
+      this.hooks,
+      (target, content) => this.pushBasis(target, content),
+      (target, message) => this.post(target, message)
+    );
   }
 
   /** Command-palette entry: open the raw source beside the rich view. */
@@ -1037,169 +766,55 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     const document = vscode.workspace.textDocuments.find(
       candidate => candidate.uri.toString() === uri.toString()
     );
-    const views = this.views.get(docKey(uri));
-    const view = views ? [...views].find(candidate => candidate.ready) : undefined;
-    if (!document || !view) return false;
-    await this.sourcePanes.open(document, this.sourcePanes.lineOf(view), view);
-    return true;
+    return openSourceForDocument(document, this.views.get(docKey(uri)), this.sourcePanes);
   }
 
   /** Drain queued write-backs for a document before export reads the file. */
   async flush(uri: vscode.Uri): Promise<void> {
-    // Renderer-side work comes FIRST. `coordinator.flush()` waits for edits
-    // that were already SENT; a debounce timer still ticking inside the webview
-    // has not sent anything yet, so draining the queue alone would hand the
-    // caller a document that is about to change. This is the "one document, two
-    // panes" contract: before the host saves on behalf of either pane (close of
-    // one, export, VS Code's save), both halves must be quiet.
-    await this.askRendererFlush(uri);
-    const coordinator = this.coordinators.get(docKey(uri));
-    if (coordinator) await coordinator.flush();
+    const key = docKey(uri);
+    await flushDocument(
+      () => this.askRendererFlush(uri),
+      this.coordinators.get(key)
+    );
   }
 
   /** Ask every visible ready view to flush queued edits, bounded by a timeout. */
   private askRendererFlush(uri: vscode.Uri): Promise<void> {
-    // Only VISIBLE views: a hidden webview cannot receive messages, so waiting
-    // on one would just burn the timeout. Nothing is lost by skipping it - a
-    // view that became hidden flushed its own keystrokes on `blur` /
-    // `visibilitychange` (see main.ts), so it holds nothing unsent.
-    const views = [...(this.views.get(docKey(uri)) ?? [])].filter(
-      view => view.ready && view.panel.visible
+    return askRendererFlush(
+      this.views.get(docKey(uri)),
+      (view, message) => this.post(view, message),
+      createId
     );
-    if (views.length === 0) return Promise.resolve();
-    return Promise.all(
-      views.map(view =>
-        // Bounded: a wedged renderer must not deadlock a save. One second is
-        // several times the debounce, so a healthy webview always wins.
-        this.request(view, 'flush', requestId => ({ type: 'save.flush', requestId }), 1000, () => undefined)
-      )
-    ).then(() => undefined);
-  }
-
-  /** Resolve the pending request for `requestId`; late answers are ignored. */
-  private settle(view: ViewState, requestId: string, value: unknown): void {
-    const done = view.pending.get(requestId);
-    if (!done) return;
-    view.pending.delete(requestId);
-    done(value);
-  }
-
-  /** Post a request to one view; resolve with its answer or fallback on timeout. */
-  private request<T>(
-    view: ViewState,
-    prefix: string,
-    message: (requestId: string) => HostToWebview,
-    timeoutMs: number,
-    fallback: () => T
-  ): Promise<T> {
-    const requestId = createId(prefix);
-    return new Promise<T>(resolve => {
-      const timer = setTimeout(() => {
-        view.pending.delete(requestId);
-        resolve(fallback());
-      }, timeoutMs);
-      view.pending.set(requestId, value => {
-        clearTimeout(timer);
-        resolve(value as T);
-      });
-      this.post(view, message(requestId));
-    });
   }
 
   /** Fire real keydown events in the live webview and report the outcome. */
-  async runKeysSelfTest(
-    uri: vscode.Uri,
-    cases: SelfTestCase[]
-  ): Promise<KeyResult[]> {
-    return this.runSelfTest<KeyResult[]>(
-      uri,
-      'selftest-keys',
-      requestId => ({ type: 'selftest.keys', requestId, cases }),
-      25000,
-      () => []
-    );
+  async runKeysSelfTest(uri: vscode.Uri, cases: SelfTestCase[]): Promise<KeyResult[]> {
+    return runKeys(this.views.get(docKey(uri)), cases, (view, payload) => this.post(view, payload), createId) as Promise<KeyResult[]>;
   }
 
   /** Render diagrams in the real webview and report whether mermaid works there. */
   async runMermaidSelfTest(uri: vscode.Uri, sources: string[]): Promise<MermaidSelfTestReport> {
-    return this.runSelfTest<MermaidSelfTestReport>(
-      uri,
-      'selftest-mermaid',
-      requestId => ({ type: 'selftest.mermaid', requestId, sources }),
-      25000,
-      () => ({ results: [] })
-    );
+    const results = await runMermaid(this.views.get(docKey(uri)), sources, (view, payload) => this.post(view, payload), createId);
+    return { results };
   }
 
   /** Drive the renderer's typing self-test and wait for it. */
   async runTypingSelfTest(uri: vscode.Uri, sequences: string[]): Promise<unknown[]> {
-    return this.runSelfTest<unknown[]>(
-      uri,
-      'selftest',
-      requestId => ({ type: 'selftest.typing', requestId, sequences }),
-      20000,
-      () => []
-    );
+    return runTyping(this.views.get(docKey(uri)), sequences, (view, payload) => this.post(view, payload), createId);
   }
 
-  /** The one shape all three self-tests have: find a ready view and post the request. */
-  private runSelfTest<T>(
-    uri: vscode.Uri,
-    prefix: string,
-    message: (requestId: string) => HostToWebview,
-    timeoutMs: number,
-    fallback: () => T
-  ): Promise<T> {
-    const views = this.views.get(docKey(uri));
-    const view = views ? [...views][0] : undefined;
-    if (!view || !view.ready) throw new Error('no ready MDMan view for this document');
-    return this.request(view, prefix, message, timeoutMs, fallback);
-  }
-
-  /** Scroll an open rich view to a heading chosen in the outline tree. */
   /** Open the document health panel in an active rich view. */
   openLint(uri: vscode.Uri): boolean {
-    const views = this.views.get(docKey(uri));
-    if (!views || views.size === 0) return false;
-    let delivered = false;
-    for (const view of views) {
-      if (!view.ready) continue;
-      this.post(view, { type: 'lint.open' });
-      delivered = true;
-    }
-    return delivered;
+    return openLintInViews(this.views.get(docKey(uri)), (view, message) => this.post(view, message));
   }
 
-  /** Scroll an open rich view to a source line (figure/table index).
-   * `line` is the 0-based source line from the index; the renderer speaks
-   * 1-based FILE lines, so convert here and ask for the jump highlight. */
+  /** Scroll an open rich view to a source line (figure/table index). */
   revealLine(uri: vscode.Uri, line: number): boolean {
-    const views = this.views.get(docKey(uri));
-    if (!views || views.size === 0) return false;
-    let delivered = false;
-    for (const view of views) {
-      if (!view.ready) continue;
-      this.post(view, { type: 'reveal.line', line: line + 1, highlight: true });
-      delivered = true;
-    }
-    return delivered;
+    return revealLineInViews(this.views.get(docKey(uri)), (view, message) => this.post(view, message), line);
   }
 
   revealHeading(uri: vscode.Uri, heading: { text: string; level: number; line: number }): boolean {
-    const views = this.views.get(docKey(uri));
-    if (!views || views.size === 0) return false;
-    let delivered = false;
-    for (const view of views) {
-      if (!view.ready) continue;
-      this.post(view, {
-        type: 'reveal.heading',
-        text: heading.text,
-        level: heading.level,
-        line: heading.line,
-      });
-      delivered = true;
-    }
-    return delivered;
+    return revealHeadingInViews(this.views.get(docKey(uri)), (view, message) => this.post(view, message), heading);
   }
 
   /** 请求某文档的视图执行拼写快捷修复（Ctrl+. 走命令广播）。 */
@@ -1207,27 +822,9 @@ export class MarkdownLiveEditorProvider implements vscode.CustomTextEditorProvid
     return this.postToLiveView(uri, { type: 'quickFixSpelling' });
   }
 
-  /** Directory that relative image sources resolve against, as a webview URI. */
-  private resourceBase(webview: vscode.Webview, document: vscode.TextDocument): string {
-    const dir = vscode.Uri.joinPath(document.uri, '..');
-    return `${webview.asWebviewUri(dir).toString(true)}/`;
-  }
-
   /** Test/diagnostic seam: what the renderer actually did. */
   diagnosticsFor(uri: vscode.Uri): Diagnostics | undefined {
-    const views = this.views.get(docKey(uri));
-    if (!views || views.size === 0) return undefined;
-    const view = [...views][0];
-    return {
-      viewType: MarkdownLiveEditorProvider.viewType,
-      ready: view.ready,
-      documentVersion: view.documentVersion,
-      htmlBytes: view.panel.webview.html.length,
-      errors: view.errors.slice(),
-      suppressed: view.suppressed,
-      rewrittenBlocks: view.rewrittenBlocks,
-      echoSkips: view.echoSkips,
-    };
+    return diagnosticsFromViews(this.views.get(docKey(uri)), MarkdownLiveEditorProvider.viewType);
   }
 
   private post(view: ViewState, message: HostToWebview): void {

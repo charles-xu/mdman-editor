@@ -1,0 +1,363 @@
+/* Formatting toolbar: clickable formats with shortcut tooltips. */
+.mle-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--vscode-editorWidget-background, rgba(37, 37, 38, 0.92));
+  border-bottom: 1px solid var(--vscode-widget-border, #454545);
+  backdrop-filter: blur(4px);
+}
+
+.mle-toolbar.mle-tb-hidden {
+  display: none;
+}
+
+/*
+ * 工具栏按钮整排居中，避免大屏上贴左边缘、离正文窄栏太远。
+ */
+.mle-tb-row {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mle-tb-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-right: 1px solid var(--vscode-widget-border, #454545);
+}
+
+.mle-tb-group:last-of-type {
+  border-right: none;
+}
+
+.mle-tb-btn {
+  padding: 3px 8px;
+  min-height: 24px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-size: 13px;
+  font-family: var(--vscode-font-family);
+  cursor: pointer;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.mle-tb-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+}
+
+.mle-tb-svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.mle-tb-glyph {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.mle-tb-glyph.is-small {
+  font-size: 10.5px;
+}
+
+.mle-tb-glyph.is-bold {
+  font-weight: 700;
+}
+
+.mle-tb-glyph.is-italic {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.mle-tb-glyph.is-underline {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mle-tb-glyph.is-strike {
+  text-decoration: line-through;
+}
+
+.mle-tb-glyph.is-mono {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 9.5px;
+  letter-spacing: -0.04em;
+}
+
+.mle-tb-btn.is-active {
+  background: var(--vscode-button-secondary-background, rgba(128, 128, 128, 0.28));
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+}
+
+.mle-tb-btn.is-disabled:hover {
+  background: transparent;
+}
+
+/* Native tooltip (shown on hover) carries the shortcut hint. */
+/*
+ * 自绘悬停提示：显示在按钮下方，内容来自 `data-tooltip`（按钮名 + 快捷键）。
+ */
+.mle-tb-btn[data-tooltip] {
+  position: relative;
+}
+
+.mle-tb-btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  /* 提示绝不能吃掉点击——按钮的 hover 态必须保持到用户按下为止。 */
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 90ms ease-out;
+}
+
+.mle-tb-btn[data-tooltip]:hover::after,
+.mle-tb-btn[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+/*
+ * 夹取：居中会让首尾按钮的提示溢出工具栏（甚至撑出横向滚动条）。
+ * 每组第一个靠左对齐、最后一个靠右对齐。
+ */
+.mle-tb-group > .mle-tb-btn[data-tooltip]:first-child::after {
+  left: 0;
+  transform: none;
+}
+
+.mle-tb-group > .mle-tb-btn[data-tooltip]:last-child::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* 列编辑（Alt + 拖选）：独立高亮层，不吃鼠标事件。 */
+.mle-col-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+}
+
+.mle-col-rect {
+  position: fixed;
+  pointer-events: none;
+  /* 半透明 + 只描边：不透明的选区色盖在文字上会让字看不清。 */
+  background: rgba(64, 128, 255, 0.22);
+  background: color-mix(in srgb, var(--vscode-editor-selectionBackground, #264f78) 32%, transparent);
+  box-shadow: inset 0 0 0 1px rgba(64, 128, 255, 0.55);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 75%, transparent);
+  border-left: 2px solid var(--vscode-focusBorder, #007fd4);
+  border-radius: 2px;
+}
+
+/* 列编辑就地输入条：光标与输入文字都在这里，输入法/粘贴走原生输入框。 */
+.mle-col-editor {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+}
+
+.mle-col-input {
+  width: 190px;
+  min-height: 24px;
+  padding: 2px 6px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  caret-color: var(--vscode-editorCursor-foreground, var(--vscode-foreground, #ffffff));
+  border: 1px solid var(--vscode-input-border, #3c3c3c);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+.mle-col-editor button {
+  min-height: 24px;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: inherit;
+}
+
+/* 快捷键设置面板：与公式编辑窗同一套轻量浮层语言。 */
+.mle-shortcut-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.mle-shortcut-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 92vw);
+  max-height: min(680px, 86vh);
+  padding: 10px 12px 12px;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.mle-shortcut-head h2 {
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.mle-shortcut-close {
+  border: none;
+  background: transparent;
+  color: var(--vscode-foreground, #cccccc);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mle-shortcut-hint {
+  margin: 0 0 8px;
+  font-size: 0.86em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-shortcut-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 14px;
+}
+
+.mle-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.mle-shortcut-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mle-shortcut-input {
+  flex: 0 0 auto;
+  width: 128px;
+  padding: 3px 6px;
+  background: transparent;
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+  border-radius: 3px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.92em;
+  text-align: center;
+  outline: none;
+  cursor: pointer;
+}
+
+.mle-shortcut-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.22));
+}
+
+.mle-shortcut-error {
+  color: var(--vscode-errorForeground, #f48771);
+  font-size: 0.86em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mle-shortcut-spacer {
+  flex: 1 1 auto;
+}
+
+.mle-shortcut-foot button {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+}
+
+@media (max-width: 520px) {
+  .mle-shortcut-list {
+    grid-template-columns: 1fr;
+  }
+}
+

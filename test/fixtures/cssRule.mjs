@@ -28,8 +28,16 @@ export function ruleBody(css, selector) {
   }
 }
 
-/** 读 theme.css 并剥掉注释——所有按选择器断言的测试都该用这个。 */
+/**
+ * 读 theme.css 及其 @import 的样式模块，并剥掉注释——所有按选择器断言的测试都该用这个。
+ * 保持 @import 顺序：后加载的规则覆盖先加载的规则。
+ */
 export function themeCss() {
-  return readFileSync(new URL('../../src/webview/theme.css', import.meta.url), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const entry = new URL('../../src/webview/theme.css', import.meta.url);
+  const entrySource = readFileSync(entry, 'utf8');
+  const imported = [...entrySource.matchAll(/@import\s+['"]([^'"]+)['"]/g)]
+    .map(match => readFileSync(new URL(match[1], entry), 'utf8'))
+    .join('\n');
+  const source = imported || entrySource;
+  return source.replace(/\/\*[\s\S]*?\*\//g, '');
 }

@@ -1,0 +1,144 @@
+/* Mermaid / PlantUML：预览态隐藏源码（仅查找命中时露出） ------------------ */
+/* contentDOM 必须一直留在 DOM 里（ProseMirror 靠它渲染内容），
+   所以用 display:none 切换，不能移除节点。 */
+.mle-diagram-wrap.is-preview .mle-diagram-source {
+  display: none;
+}
+
+/*
+ * 查找命中时把源码露出来：`:has()` 直接看源码区里有没有命中装饰，
+ * 不额外维护「哪些图要展开」的状态；查找结束后规则自然失效。
+ */
+.mle-diagram-wrap.is-preview:has(.mle-diagram-source .mle-find-hit) .mle-diagram-source {
+  display: block;
+}
+
+/* 同理：图里也画出命中标记，让用户一眼看到「在这张图里」。
+   预览 SVG 是渲染结果，文本与源码未必一一对应，所以不在这里做行内高亮，
+   只给整块一个「这里有命中」的边框。 */
+.mle-diagram-wrap.is-preview:has(.mle-diagram-source .mle-find-hit) .mle-diagram-preview {
+  outline: 2px solid var(--vscode-editor-findMatchForeground, rgba(234, 92, 0, 0.9));
+  outline-offset: 2px;
+}
+
+.mle-diagram-wrap.is-preview .mle-diagram-preview {
+  cursor: zoom-in;
+}
+
+/* 放大查看层 ---------------------------------------------------------- */
+/* 挂到 body 上而不是编辑器里：放进 contentEditable 会被 ProseMirror 当作文档
+   内容去「修复」，NodeView 会被重建。 */
+.mle-diagram-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--vscode-editor-background, #1e1e1e);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.mle-diagram-viewer.is-zoomed {
+  cursor: grab;
+}
+
+.mle-diagram-viewer.is-dragging {
+  cursor: grabbing;
+}
+
+.mle-diagram-stage {
+  /* Scaling about the centre is what the viewer's zoom-at-pointer math
+     compensates for; `0 0` would make that compensation wrong. */
+  transform-origin: 50% 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The diagram already fits the viewport at scale 1; this padding is only the
+     visual margin around it. */
+  padding: 0;
+  transition: none;
+}
+
+.mle-diagram-stage svg {
+  max-width: none;
+  height: auto;
+}
+
+.mle-diagram-hint {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background, rgba(0, 0, 0, 0.7));
+  color: var(--vscode-descriptionForeground, #bbb);
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/*
+ * 查看层顶部居中的工具条：编辑 / 复制 / 删除 / 退出排成一排，紧挨视线落点；
+ * 删除用危险色，退出放最右。
+ */
+.mle-diagram-chrome {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background, rgba(0, 0, 0, 0.7));
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  font-family: var(--vscode-font-family);
+}
+
+.mle-diagram-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 5px;
+  color: var(--vscode-foreground, #ddd);
+}
+
+.mle-diagram-btn:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.15));
+}
+
+.mle-diagram-btn:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.mle-diagram-btn:focus-visible,
+.mle-dlg-input:focus
+{
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: -1px;
+}
+
+/* 删除：危险色（与源码面板里的「删除图表」同一套语义）。 */
+.mle-diagram-btn.mle-diagram-delete {
+  color: var(--vscode-errorForeground, #f48771);
+  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent);
+}
+
+/* 退出：与前面动作之间加一条竖分隔线，视觉上收尾，也不易误点到删除。 */
+.mle-diagram-btn.mle-diagram-close {
+  margin-left: 4px;
+  padding-left: 14px;
+  border-left: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.4));
+  border-radius: 0 5px 5px 0;
+}
+
+
+/* `.mle-math-bar` 只是变体钩子（元素上同时带 `.mle-source-bar`），样式统一由上面提供。 */
+

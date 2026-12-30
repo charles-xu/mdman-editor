@@ -1,0 +1,415 @@
+/* Mermaid -------------------------------------------------------------- */
+.mle-diagram-wrap {
+  margin: 1em 0;
+  border: 1px solid var(--vscode-widget-border, transparent);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+/* 整块选中：单击图/公式即为整块选区，按 Delete 连围栏一起删。
+   没有这层描边，用户看不出「现在是整块被选中，删会删整块」。 */
+.mle-content .mle-diagram-wrap.ProseMirror-selectednode,
+.mle-content .tiptap-mathematics-render.ProseMirror-selectednode {
+  outline: 2px solid var(--vscode-focusBorder, #007acc);
+  outline-offset: 2px;
+  border-radius: 4px;
+  background: var(--vscode-editor-selectionBackground, rgba(0, 120, 212, 0.12));
+}
+
+.mle-diagram-preview {
+  padding: 0.8em;
+  overflow-x: auto;
+  text-align: center;
+  background: var(--vscode-editor-background);
+}
+
+.mle-diagram-preview svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mle-diagram-preview.is-error {
+  color: var(--vscode-errorForeground, #f48771);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+/* 首次加载 mermaid chunk 时的占位：「Mermaid 渲染中…」的弱化样式。 */
+.mle-diagram-preview.is-loading {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.9em;
+  padding: 1.2em 0.8em;
+}
+
+.mle-diagram-source {
+  margin: 0;
+  padding: 0.45em 0.65em;
+  border-top: 1px dashed var(--vscode-widget-border, #444);
+  border-radius: 0;
+  overflow-x: auto;
+  font-size: 0.85em;
+}
+.mle-diagram-source code {
+  display: block;
+  min-width: 0;
+  white-space: pre;
+}
+
+/* Math ----------------------------------------------------------------- */
+.mle-content .tiptap-mathematics-render {
+  display: inline-block;
+}
+
+/* 无法渲染的 LaTeX：保留源码但用错误色，避免看起来像「公式消失了」。 */
+.mle-content .tiptap-mathematics-render.is-math-error {
+  color: var(--vscode-errorForeground, #f48771);
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.mle-content .tiptap-mathematics-render[data-type='block-math'] {
+  display: block;
+  text-align: center;
+  margin: 1em 0;
+  overflow-x: auto;
+}
+
+/* 块公式就地源码面板。 */
+.mle-content .tiptap-mathematics-render[data-type='block-math'].is-editing {
+  /* 与表头同一套底色和边框（.mle-content th）：浅灰浮起感，不深不闷，也不与页面底色混在一起。 */
+  border: 1px solid var(--vscode-widget-border, #444);
+  border-radius: 6px;
+  background: var(--vscode-editor-hoverHighlightBackground, rgba(128, 128, 128, 0.16));
+  overflow: hidden;
+  text-align: left;
+}
+
+/* 预览态下公式本身是居中的；展开源码时给内侧留出统一边距。 */
+.mle-content .tiptap-mathematics-render[data-type='block-math'] .block-math-inner {
+  padding: 0.25em 0;
+}
+
+.mle-math-source {
+  display: none;
+  border-top: 1px dashed var(--vscode-widget-border, #444);
+  background: transparent;
+  font-size: 0.85em;
+  text-align: left;
+}
+
+.mle-math-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  overflow: hidden;
+  padding: 0.45em 0.55em;
+  /* 输入区白底 + 深色字：与表头底色的编辑面板拉开层次，一眼看出哪里能输入。 */
+  border: 1px solid var(--vscode-widget-border, #444);
+  border-radius: 3px;
+  background: #ffffff;
+  color: #1f1f1f;
+  caret-color: #111111;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.9em;
+  line-height: 1.5;
+  outline: none;
+}
+
+/* 公式源码面板的可见性由模式类驱动。 */
+.mle-content .tiptap-mathematics-render.is-editing .mle-math-source {
+  display: block;
+  padding: 0.4em 0.5em 0.5em;
+}
+
+/* 源码面板的公共工具条 ---------------------------------------------- */
+/* 源码面板工具条：左边提示、右边动作。 */
+.mle-source-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0 0 0.35em;
+  margin-bottom: 0.35em;
+  border-bottom: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  font-family: var(--vscode-font-family);
+  font-size: 0.8em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-source-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mle-source-bar button {
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+  border: none;
+  border-radius: 3px;
+  padding: 2px 10px;
+  cursor: pointer;
+  font-size: 0.9em;
+}
+
+/* 删除用错误色，和「完成」区分开：两者相邻，不能长得一样。 */
+.mle-source-bar .mle-source-remove {
+  background: transparent;
+  color: var(--vscode-errorForeground, #f48771);
+  border: 1px solid var(--vscode-errorForeground, #f48771);
+}
+
+.mle-source-bar .mle-source-remove:hover,
+.mle-diagram-btn.mle-diagram-delete:hover:not(:disabled)
+{
+  background: var(--vscode-inputValidation-errorBackground, rgba(244, 135, 113, 0.15));
+}
+
+/* / 斜杠菜单 ------------------------------------------------------------- */
+.mle-slash {
+  position: fixed;
+  z-index: 40;
+  display: none;
+  min-width: 260px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-editor-font-size, 14px);
+}
+
+.mle-slash-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--vscode-foreground);
+}
+
+.mle-slash-row.is-active {
+  background: var(--vscode-list-activeSelectionBackground, #04395e);
+  color: var(--vscode-list-activeSelectionForeground, #ffffff);
+}
+
+.mle-slash-hint {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+}
+
+.mle-slash-row.is-active .mle-slash-hint {
+  color: inherit;
+  opacity: 0.8;
+}
+
+/* 横幅：警告态与按钮 ---------------------------------------------------- */
+.mle-banner.is-warning {
+  background: var(--vscode-inputValidation-warningBackground, #352a05);
+  color: var(--vscode-inputValidation-warningForeground, #cca700);
+  border-bottom-color: var(--vscode-inputValidation-warningBorder, #b89500);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.mle-banner button {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+  border: none;
+  border-radius: 3px;
+  padding: 2px 8px;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.mle-banner button.mle-banner-dismiss {
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+}
+
+/* 原样保留的 HTML 块 ---------------------------------------------------- */
+.mle-preserved-html {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.12));
+  border-left: 3px solid var(--vscode-widget-border, #444);
+  border-radius: 4px;
+  padding: 0.5em 0.75em;
+  margin: 0.8em 0;
+}
+
+/* 表格控制条 ------------------------------------------------------------- */
+/* 位置由 tableControls.ts 每次 sync 时内联写入（fixed + 视觉坐标）：贴表格上沿。
+   这里的 `position` 只是「内联样式还没写上」时的兜底。 */
+.mle-table-bar {
+  display: none;
+  position: fixed;
+  z-index: 30;
+  gap: 2px;
+  align-items: center;
+  padding: 3px 4px;
+  background: var(--vscode-editorWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, #454545);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  font-family: var(--vscode-font-family);
+  font-size: 0.8em;
+}
+
+.mle-table-bar button {
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: none;
+  border-radius: 3px;
+  padding: 2px 7px;
+  cursor: pointer;
+  font-size: inherit;
+}
+
+.mle-table-bar button:hover {
+  background: var(--vscode-list-hoverBackground, #2a2d2e);
+}
+
+.mle-table-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--vscode-editorWidget-border, #454545);
+}
+
+/* [toc] 预览 ------------------------------------------------------------- */
+.mle-toc {
+  margin: 0.6em 0 1.2em;
+  padding: 0.6em 0.9em;
+  border: 1px dashed var(--vscode-widget-border, #454545);
+  border-radius: 6px;
+  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.06));
+}
+
+.mle-toc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.4em;
+}
+
+.mle-toc-title {
+  font-size: 0.8em;
+  letter-spacing: 0.08em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-toc-delete {
+  padding: 1px 8px;
+  border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.3));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.8em;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.mle-toc-delete:hover {
+  color: var(--vscode-errorForeground, #f48771);
+  border-color: var(--vscode-errorForeground, #f48771);
+}
+
+.mle-toc-empty {
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  font-size: 0.9em;
+}
+
+.mle-toc ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mle-toc li {
+  margin: 0.15em 0;
+}
+
+/* 缩进按层级，与 VS Code 大纲一致 */
+.mle-toc li.mle-toc-l1 { margin-left: 0; }
+.mle-toc li.mle-toc-l2 { margin-left: 1.1em; }
+.mle-toc li.mle-toc-l3 { margin-left: 2.2em; }
+.mle-toc li.mle-toc-l4 { margin-left: 3.3em; }
+.mle-toc li.mle-toc-l5 { margin-left: 4.4em; }
+.mle-toc li.mle-toc-l6 { margin-left: 5.5em; }
+
+/* 专注模式（F8）与打字机模式（F9） -------------------------------------- */
+/* 靠给光标所在块打 data-mle-active 实现，而不是试图在 CSS 里表达"选中的块"。 */
+.mle-host.is-focus-mode .mle-content > * {
+  opacity: 0.26;
+  transition: opacity 120ms ease;
+}
+
+.mle-host.is-focus-mode .mle-content > [data-mle-active],
+.mle-host.is-focus-mode .mle-content > *:hover {
+  opacity: 1;
+}
+
+/* 打字机模式不做视觉变化，只把当前行维持在视口中线附近（见 typewriterScroll）。 */
+.mle-host.is-typewriter-mode {
+  scroll-behavior: smooth;
+  padding-bottom: 40vh;
+}
+
+/* 脚注 ------------------------------------------------------------------ */
+.mle-fn-ref {
+  display: inline-block;
+  min-width: 1.1em;
+  padding: 0 0.2em;
+  margin: 0 0.1em;
+  font-size: 0.75em;
+  line-height: 1;
+  vertical-align: super;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.14));
+  border-radius: 3px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.mle-fn-ref:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.24));
+}
+
+.mle-fn-def {
+  display: flex;
+  gap: 0.45em;
+  align-items: baseline;
+  margin: 0.35em 0;
+  padding-left: 0.2em;
+  font-size: 0.92em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  border-left: 2px solid var(--vscode-widget-border, #444);
+}
+
+.mle-fn-number {
+  flex: 0 0 auto;
+  font-size: 0.78em;
+  vertical-align: super;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  user-select: none;
+}
+
+.mle-fn-body {
+  flex: 1 1 auto;
+  outline: none;
+}
+
+.mle-fn-def code {
+  font-size: 0.9em;
+}
+

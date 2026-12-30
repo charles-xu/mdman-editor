@@ -7,6 +7,7 @@
  */
 import * as vscode from 'vscode';
 import { cleanHeadingDisplay } from '../shared/headingNumbers';
+import { cacheGet, cacheSet } from './sidebarCache';
 
 export interface FigureEntry {
   kind: 'figure' | 'table';
@@ -226,18 +227,24 @@ export class FigureProvider implements vscode.TreeDataProvider<FigureItem> {
 
   private document: vscode.TextDocument | undefined;
   private cache: { text: string; items: FigureItem[] } | undefined;
+  private readonly caches = new Map<string, { text: string; items: FigureItem[] }>();
 
   refresh(document?: vscode.TextDocument): void {
     const next = document ?? this.document;
-    const sameDocument = next === this.document;
-    if (sameDocument && next && this.cache?.text === next.getText()) return;
-    if (next) this.document = next;
-    this.cache = undefined;
+    if (!next) return;
+    const key = next.uri.toString();
+    const text = next.getText();
+    const sameDocument = this.document?.uri.toString() === key;
+    if (sameDocument && this.cache?.text === text) return;
+    this.document = next;
+    const cached = cacheGet(this.caches, key);
+    this.cache = cached && cached.text === text ? cached : undefined;
     this.changeEmitter.fire(undefined);
   }
 
   clear(): void {
     if (!this.document) return;
+    this.caches.delete(this.document.uri.toString());
     this.document = undefined;
     this.cache = undefined;
     this.changeEmitter.fire(undefined);
@@ -268,6 +275,7 @@ export class FigureProvider implements vscode.TreeDataProvider<FigureItem> {
       return new FigureItem(entry);
     });
     this.cache = { text, items };
+    cacheSet(this.caches, this.document.uri.toString(), this.cache);
     return items;
   }
 }

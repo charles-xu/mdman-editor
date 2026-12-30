@@ -1,0 +1,350 @@
+/* Right-click menu, drawn by the webview; colours from menu-* / list-* variables. */
+.mle-ctx {
+  position: fixed;
+  z-index: 90;
+  min-width: 232px;
+  max-width: 340px;
+  padding: 4px;
+  background: var(--vscode-menu-background, #252526);
+  color: var(--vscode-menu-foreground, #cccccc);
+  border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, #454545));
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+  user-select: none;
+}
+
+.mle-ctx-item {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mle-ctx-item.is-active {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, #04395e));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, #ffffff));
+}
+
+.mle-ctx-item.is-danger .mle-ctx-label,
+.mle-dlg-status.is-error,
+.mle-dlg-btn.is-danger,
+.mle-lint-item.is-error .mle-lint-dot
+{
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.mle-ctx-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mle-ctx-hint {
+  flex: none;
+  font-size: 0.85em;
+  opacity: 0.7;
+}
+
+.mle-ctx-arrow {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.9em;
+  opacity: 0.65;
+}
+
+.mle-ctx-sub {
+  display: none;
+  position: absolute;
+  left: calc(100% - 2px);
+  top: -5px;
+  min-width: 200px;
+  z-index: 91;
+}
+
+.mle-ctx-sub.is-open {
+  display: block;
+}
+
+.mle-ctx-sub.is-left {
+  left: auto;
+  right: calc(100% - 2px);
+}
+
+.mle-ctx-item.is-active .mle-ctx-hint {
+  opacity: 0.85;
+}
+
+.mle-ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--vscode-menu-separatorBackground, var(--vscode-widget-border, #454545));
+}
+
+/* Spelling squiggle: renderer-only inline decoration, never written to Markdown. */
+.mle-spell {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  /* 柔化：不再用醒目的错误红，改用 hint 色（绿色系，Code Spell Checker 同款气质），
+     且更细、更贴字，观感克制不到处都飘红线。 */
+  text-decoration-color: color-mix(in srgb, var(--vscode-editorHint-foreground, #00b06e) 72%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2.5px;
+  cursor: help;
+}
+
+/* ------------------------------------------------------------------ *
+ * Export dialog. One screen instead of three chained prompts.
+ * ------------------------------------------------------------------ */
+.mle-dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.45);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+.mle-dlg {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: 100%;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-editorWidget-foreground, #cccccc);
+  border: 1px solid var(--vscode-widget-border, #454545);
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.mle-dlg-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--vscode-widget-border, #454545);
+}
+
+.mle-dlg-title,
+.mle-dlg-field-label,
+.mle-lint-title,
+.mle-meta-title
+{
+  font-weight: 600;
+}
+
+.mle-dlg-file {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-dlg-x {
+  flex: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.mle-dlg-x:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.5));
+}
+
+.mle-dlg-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  overflow: auto;
+}
+
+.mle-dlg-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 5px;
+}
+
+.mle-dlg-field-hint {
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mle-dlg-field-note {
+  margin-top: 4px;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-dlg-inline,
+.mle-dlg-block-actions
+{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mle-dlg-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-input-foreground, #cccccc);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.mle-dlg-input.is-narrow {
+  flex: 0 0 56px;
+  width: 56px;
+}
+
+/* 新建模板步骤：源文件路径只是给人核对的，不需要输入。 */
+.mle-dlg-path {
+  padding: 5px 8px;
+  background: var(--vscode-input-background, #3c3c3c);
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 就地报错：名称不合法不该弹通知，也不该把人踢回表单重填。 */
+.mle-dlg-field-error {
+  margin-top: 5px;
+  color: var(--vscode-errorForeground, #f48771);
+  font-size: 0.85em;
+}
+
+
+
+
+
+
+.mle-dlg-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+
+
+
+.mle-dlg-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--vscode-widget-border, #454545);
+}
+
+.mle-dlg-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.9em;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mle-dlg-status.is-busy,
+.mle-meta-label
+{
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-dlg-btn {
+  flex: none;
+  padding: 5px 14px;
+  border: none;
+  border-radius: 4px;
+  background: var(--vscode-button-secondaryBackground, #3a3d41);
+  color: var(--vscode-button-secondaryForeground, #ffffff);
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.mle-dlg-btn.is-primary {
+  background: var(--vscode-button-background, #0e639c);
+  color: var(--vscode-button-foreground, #ffffff);
+  font-weight: 600;
+}
+
+.mle-dlg-btn[disabled],
+.mle-dlg-backdrop.is-busy select,
+.mle-dlg-backdrop.is-busy input {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 缺依赖时的提示面板：不给模板选择、不给导出按钮。 */
+.mle-dlg-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mle-dlg-block-title {
+  font-weight: 600;
+  font-size: 1.05em;
+  color: var(--vscode-inputValidation-warningForeground, #d9a900);
+}
+
+.mle-dlg-block-detail {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--vscode-descriptionForeground, #9d9d9a);
+}
+
+.mle-dlg-block-detail code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  color: var(--vscode-textPreformat-foreground, #d7ba7d);
+}
+
+.mle-dlg-block-code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 4px;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.18));
+  border: 1px solid var(--vscode-widget-border, #454545);
+  overflow-x: auto;
+}
+
+.mle-dlg-block-code code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.95em;
+  white-space: pre;
+}
+

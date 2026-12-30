@@ -22,6 +22,7 @@
 - 导出 Word / HTML / EPUB / PDF：需要本机安装 **pandoc 3.x**。
 - 渲染 Mermaid / PlantUML / PDF：需要本机 **Chrome 或 Edge**（扩展内置图表引擎，不联网、不依赖 Java/Graphviz）。
 - 不支持 Remote-SSH / vscode.dev 等远程或虚拟工作区；不支持不受信任工作区。
+- 自动化测试与 CI 目前只在 Windows 上运行；Linux / macOS 的文件打开与导出路径已实现，但尚未纳入 CI 验证。
 
 ---
 
@@ -61,7 +62,7 @@
 
 - 标题、列表、任务列表、引用、代码块（语法高亮）、表格（增删行列、对齐、表头固定、首列固定、横向滚动）。
 - 数学公式：行内 `$...$`、块级 `$$...$$` 实时渲染；双击编辑 LaTeX。
-- Mermaid / PlantUML：围栏块渲染成图；单击打开放大查看（缩放/平移/复制/删除），双击展开源码；`Esc` 或「完成」收起。
+- Mermaid / PlantUML：围栏块渲染成图；单击打开放大查看（缩放/平移/复制/删除），双击进入全窗口分屏源码编辑（左侧预览、右侧源码，支持高亮、补全、撤销重做和错误行提示）；编辑窗口通过「完成」或「取消」退出，`Esc` 只关闭补全候选，不退出编辑窗口。
   - 编辑区主题由 `mdman.mermaid.theme` / `mdman.mermaid.look` 控制。
   - 导出 DOCX/HTML/EPUB/PDF 使用导出管线基线（`redux-color` + `neo` + ELK）；需要跨环境保持主题时，可把主题写进图源码的 Mermaid 配置中。
 - HTML 块与注释原样保留；无法保真表示的行内 HTML 会在顶部显示黄色警告并可对比源码。
