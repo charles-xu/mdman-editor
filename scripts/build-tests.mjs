@@ -6,7 +6,10 @@
  * runner starts files in parallel, so the build has to live outside them.
  */
 import * as esbuild from 'esbuild';
+import { emitPdfjsVendor } from './vendor-pdfjs.mjs';
 import path from 'node:path';
+
+emitPdfjsVendor();
 
 const shared = {
   bundle: true,
@@ -37,6 +40,7 @@ const builds = [
   { ...shared, entryPoints: ['src/webview/anchoredPrompt.ts'], outfile: 'dist/test/anchoredPrompt.js' },
   { ...shared, entryPoints: ['src/webview/exportDialog.ts'], outfile: 'dist/test/exportDialog.js' },
   { ...shared, entryPoints: ['src/extension/docxCore.ts'], outfile: 'dist/test/docxCore.js' },
+  { ...shared, entryPoints: ['src/extension/pdfCore.ts'], outfile: 'dist/test/pdfCore.js' },
   { ...shared, entryPoints: ['src/extension/webExportCore.ts'], outfile: 'dist/test/webExportCore.js' },
   { ...shared, entryPoints: ['src/extension/templateLocations.ts'], outfile: 'dist/test/templateLocations.js' },
   { ...shared, entryPoints: ['src/extension/openExternal.ts'], outfile: 'dist/test/openExternal.js' },

@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // 二进制 / 大体积第三方产物不做文本扫描（vendor 的 mermaid.min.js 是上游文件，单独放行）
 const BINARY_EXT = /\.(png|jpe?g|gif|ico|webp|woff2?|ttf|otf|eot|docx|vsix|zip|gz|tgz|pdf|mp4|mov)$/i;
-const SKIP_FILES = new Set(['resources/docx-pipeline/vendor/mermaid.min.js']);
+const SKIP_FILES = new Set(['resources/document-pipeline/vendor/mermaid.min.js']);
 
 const ALLOWED_EMAIL_DOMAINS = /@(example\.(com|org|net)|users\.noreply\.github\.com)$/i;
 

@@ -562,7 +562,7 @@ const PANDOC_BLOCK = {
 const SKILL_BLOCK = {
   kind: 'skill',
   title: '内置 docx 管线缺失',
-  detail: 'DOCX 双向转换脚本随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展。',
+  detail: 'DOCX 双向转换脚本随扩展自带（resources/document-pipeline）。找不到说明安装损坏，请重装扩展。',
 };
 
 test('缺 pandoc 时不渲染表单，只给安装提示', () => {

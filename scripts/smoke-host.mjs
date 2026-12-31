@@ -238,7 +238,7 @@ Module._load = function (request, parent, isMain) {
 const extension = require(entry);
 const subscriptions = [];
 const api = extension.activate({
-  // 指向项目根：resources/docx-pipeline 就放在这里，smoke 才能验证"独立安装"
+  // 指向项目根：resources/document-pipeline 就放在这里，smoke 才能验证"独立安装"
   // 的默认路径（无外部技能目录也工作），避免测不到独立安装这条关键路径。
   extensionUri: Uri.file(path.join(here, '..')),
   // 真实 ExtensionContext 一直有 globalState；桩件缺字段会让“只有真机才能
@@ -282,6 +282,8 @@ assert.deepEqual(commands.sort(), [
   'mdman.lint',
   'mdman.openSource',
   'mdman.openWith',
+  'mdman.pdf.importFolder',
+  'mdman.pdf.importMarkdown',
   'mdman.quickFixSpelling',
   'mdman.revealFigure',
   'mdman.revealHeading',
@@ -293,7 +295,7 @@ assert.deepEqual(commands.sort(), [
   'mdman.wordCountDetails',
 ]);
 // DOCX 导出依赖技能脚本，四个命令必须注册，否则用户根本找不到入口。
-for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates', 'mdman.docx.importMarkdown', 'mdman.docx.importFolder']) {
+for (const need of ['mdman.docx.export', 'mdman.docx.exportAgain', 'mdman.docx.createTemplate', 'mdman.docx.manageTemplates', 'mdman.docx.importMarkdown', 'mdman.docx.importFolder', 'mdman.pdf.importMarkdown', 'mdman.pdf.importFolder']) {
   assert.ok(commands.includes(need), `缺命令 ${need}`);
 }
 assert.equal(trees.length, 3, 'outline, figure and asset tree views must be registered');
@@ -865,9 +867,9 @@ fs.writeFileSync(path.join(SMOKE_TEMPLATES, '样板', 'page', 'header1.xml'), '<
    * 模板也不提示。这里跑完整链路：选文件 -> 输入名字 -> 跑抽取 -> 重推 state。
    */
   {
-    // 用内置管线（resources/docx-pipeline）而不是外部技能目录：
+    // 用内置管线（resources/document-pipeline）而不是外部技能目录：
     // smoke 要验证的是"独立安装"也能导出，依赖外部 skill 会让这条路径静默失效。
-    const skill = path.join(here, '..', 'resources', 'docx-pipeline');
+    const skill = path.join(here, '..', 'resources', 'document-pipeline');
     const hasPandoc = spawnSync('pandoc', ['--version'], { encoding: 'utf8' }).status === 0;
     if (!hasPandoc || !fs.existsSync(path.join(skill, 'scripts', 'md2docx.mjs'))) {
       console.log('SKIP 新建模板全链路（缺 pandoc 或内置管线脚本）');

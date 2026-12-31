@@ -25,7 +25,7 @@ const SCRIPTS = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
   'resources',
-  'docx-pipeline',
+  'document-pipeline',
   'scripts'
 );
 

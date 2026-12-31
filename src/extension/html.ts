@@ -29,7 +29,7 @@ export function renderWebviewHtml(webview: vscode.Webview, extensionUri: vscode.
   const scriptUri = withBust(webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.js')));
   const styleUri = withBust(webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview.css')));
   const vendorUri = (name: string): string => withBust(webview.asWebviewUri(
-    vscode.Uri.joinPath(extensionUri, 'resources', 'docx-pipeline', 'vendor', name)
+    vscode.Uri.joinPath(extensionUri, 'resources', 'document-pipeline', 'vendor', name)
   ));
   const mermaidLibUri = vendorUri('mermaid.min.js');
   const plantumlLibUri = vendorUri('plantuml.js');

@@ -16,8 +16,8 @@ import {
   batchAssetsDirForImport,
   classifyImportFailure,
 } from '../dist/test/docxCore.js';
-import { normalizePandocImages } from '../resources/docx-pipeline/scripts/docx2md.mjs';
-import { readZip, writeZip, diagnoseUnreadableDocx, docxProtectionInfo } from '../resources/docx-pipeline/scripts/lib/zip.mjs';
+import { normalizePandocImages } from '../resources/document-pipeline/scripts/docx2md.mjs';
+import { readZip, writeZip, diagnoseUnreadableDocx, docxProtectionInfo } from '../resources/document-pipeline/scripts/lib/zip.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -94,9 +94,9 @@ test('pandoc 图片语法规范化：figure 带图注 / 单张 img / 其他 HTML
 const hasPandoc = spawnSync('pandoc', ['--version'], { stdio: 'ignore' }).status === 0;
 
 test('导入图片：Word 缓存的绝对路径不能作为 alt 写入 Markdown', () => {
-  const html = '<figure><img src="assets/media/image1.png" alt="C:\\Temp\\INetCache\\Content.MSO\\30AAE6BD.tmp" /><figcaption>图 1 架构</figcaption></figure>';
+  const html = '<figure><img src="assets/media/image1.png" alt="C:\\Temp\\cache\\image.tmp" /><figcaption>图 1 架构</figcaption></figure>';
   assert.equal(normalizePandocImages(html), '![图 1 架构](assets/media/image1.png)\n\n图 1 架构');
-  assert.equal(normalizePandocImages('<img src="assets/media/a.png" alt="D:\\Cache\\WXWork\\Image\\shot.png" />'), '![](assets/media/a.png)');
+  assert.equal(normalizePandocImages('<img src="assets/media/a.png" alt="C:\\Cache\\temp\\shot.png" />'), '![](assets/media/a.png)');
 });
 
 test('端到端：docx2md 转出 Markdown、抽取图片并还原为 Markdown 图片', { skip: hasPandoc ? false : '未安装 pandoc，跳过真实导入测试' }, () => {
@@ -116,7 +116,7 @@ test('端到端：docx2md 转出 Markdown、抽取图片并还原为 Markdown �
     const out = path.join(dir, 'out.md');
     const assetsDir = path.join(dir, 'assets');
     const buildDir = path.join(dir, 'build');
-    const script = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'docx2md.mjs');
+    const script = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'docx2md.mjs');
     const run = spawnSync(process.execPath, [
       script, docx, out, `--assets=${assetsDir}`, `--build=${buildDir}`, '--no-style',
     ], {
@@ -158,7 +158,7 @@ test('合并单元格：rowspan 后续行不左移、纵向合并值在续行重
       '| Impact Statement | Fatal |',
       '',
     ].join('\n'));
-    const script = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'postprocess.mjs');
+    const script = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'postprocess.mjs');
     const run = spawnSync(process.execPath, [script, '--in', step, '--out', out], { cwd: dir, encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr || run.stdout);
     const md = fs.readFileSync(out, 'utf8');
@@ -182,7 +182,7 @@ test('修订删除线进表格：表格单元格里的 <del> 变成 ~~，不再�
       '</table>',
       '',
     ].join('\n'));
-    const script = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'postprocess.mjs');
+    const script = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'postprocess.mjs');
     const run = spawnSync(process.execPath, [script, '--in', step, '--out', out], { cwd: dir, encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr || run.stdout);
     const md = fs.readFileSync(out, 'utf8');
@@ -210,7 +210,7 @@ test('修订删除线的几种 flanking 失败写法规整成可渲染形式', (
       '6.  **Vulnerability management and patching**',
       '',
     ].join('\n'));
-    const script = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'postprocess.mjs');
+    const script = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'postprocess.mjs');
     const run = spawnSync(process.execPath, [script, '--in', step, '--out', out], { cwd: dir, encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr || run.stdout);
     const md = fs.readFileSync(out, 'utf8');
@@ -247,7 +247,7 @@ test('normalize.lua：手打编号标题不叠加、嵌套删除压平、批注�
       'Word 下划线 [整段文字]{.underline} 保留文字。',
       '',
     ].join('\n'));
-    const lua = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'normalize.lua');
+    const lua = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'normalize.lua');
     const r = spawnSync('pandoc', [input, '-f', 'markdown', '-t', 'gfm', '--wrap=none', '--lua-filter', lua], {
       encoding: 'utf8',
       env: { ...process.env, MD_NUMBERING: '1' },
@@ -356,7 +356,7 @@ test('加密/权限保护的 DOCX：识别成可行动的中文错误，而不�
 });
 
 test('编辑保护的 DOCX（documentProtection）：内容可读，只报告保护类型', () => {
-  const parts = readZip(fs.readFileSync(path.join(ROOT, 'resources', 'docx-pipeline', 'templates', 'reference.docx')));
+  const parts = readZip(fs.readFileSync(path.join(ROOT, 'resources', 'document-pipeline', 'templates', 'reference.docx')));
   let settings = (parts.get('word/settings.xml') || Buffer.from('')).toString('utf8');
   const tag = '<w:documentProtection w:edit="readOnly" w:enforcement="1"/>';
   settings = settings.includes('</w:settings>')

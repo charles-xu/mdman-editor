@@ -1,5 +1,5 @@
 /**
- * 围栏识别：`resources/docx-pipeline/scripts/lib/mermaid-fences.mjs`
+ * 围栏识别：`resources/document-pipeline/scripts/lib/mermaid-fences.mjs`
  *
  * 起因（2026-12-14 实测）：用户报「导出 docx 只有第一个 mermaid 变成图片，
  * 其余源码进了 Word」。根因是 `md2docx.mjs` 与 `render-mermaid.mjs` 各写一条
@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { scanMermaidFences, replaceFences } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/mermaid-fences.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/mermaid-fences.mjs', import.meta.url).href
 );
 
 const shapes = {
@@ -83,7 +83,7 @@ test('围栏内容剥掉开围栏缩进，更深的相对缩进保留', () => {
   assert.equal(fence.code, 'graph TD\n  A --> B', '只剥围栏那层缩进，块内相对缩进要留着');
 });
 const { scanPlantumlFences } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/mermaid-fences.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/mermaid-fences.mjs', import.meta.url).href
 );
 
 test('PlantUML 围栏：plantuml / puml 都识别，普通代码块不混入', () => {

@@ -50,7 +50,7 @@ console.log(`档案：${useProfile}${profilePath ? '' : '（合成：正文样�
 const out = path.join(tmp, 'out.docx');
 execFileSync(
   process.execPath,
-  [path.join(ROOT, 'resources/docx-pipeline/scripts/md2docx.mjs'), mdFile, '--style', useProfile, '-o', out],
+  [path.join(ROOT, 'resources/document-pipeline/scripts/md2docx.mjs'), mdFile, '--style', useProfile, '-o', out],
   { encoding: 'utf8', maxBuffer: 1 << 26 }
 );
 

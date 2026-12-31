@@ -112,7 +112,7 @@ test('侧栏图表索引把 PlantUML 计为图，摘要跳过 @startuml/@enduml 
 });
 
 test('共享的 PlantUML 引擎 vendor 必须是合法 ESM（不能压坏 TeaVM 标签语句）', async () => {
-  const vendor = fileURLToPath(new URL('../resources/docx-pipeline/vendor/plantuml.js', import.meta.url));
+  const vendor = fileURLToPath(new URL('../resources/document-pipeline/vendor/plantuml.js', import.meta.url));
   assert.ok(existsSync(vendor), '缺少构建产物 vendor/plantuml.js，先运行 npm run build');
   const mod = await import(pathToFileURL(vendor).href);
   assert.equal(typeof mod.renderToString, 'function', '引擎 vendor 应导出 renderToString');

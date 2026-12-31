@@ -1,5 +1,5 @@
 /**
- * 管线命令行的参数解析（`resources/docx-pipeline/scripts/lib/args.mjs`）。
+ * 管线命令行的参数解析（`resources/document-pipeline/scripts/lib/args.mjs`）。
  *
  * 起因是一个**照文档敲却静默跑错**的坑：`scripts/md2docx.mjs` 的用法注释写着
  * `[--reference ref.docx]`，但实现只认 `--reference=ref.docx`。空格形式下
@@ -19,9 +19,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
 const { parseArgs, flagOn, strOpt, assertNoBare, CLI } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/args.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/args.mjs', import.meta.url).href
 );
 
 const P = (argv, script = 'md2docx.mjs') => parseArgs(argv, script);

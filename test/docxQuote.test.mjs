@@ -28,11 +28,11 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
-const TEMPLATE = path.join(ROOT, 'resources', 'docx-pipeline', 'templates', 'reference.docx');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
+const TEMPLATE = path.join(ROOT, 'resources', 'document-pipeline', 'templates', 'reference.docx');
 
 const { DEFAULT_QUOTE, applyQuoteStyle } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href
 );
 
 /** 读 docx（就是个 zip）里的一个部件，不依赖 zip 库。 */
@@ -356,7 +356,7 @@ test('成品：脚注里的引用块也拿到了外观（不只是正文引用�
 test('extractProfile：认得脚注引用的样式名（Footnote Block Text）', async () => {
   // 从别人给的 docx 抽档案时，若认不出 FootnoteBlockText，用户模板里那套
   // 脚注引用外观就抽不到，导出时会退回我们的默认值 —— 用户的模板被无声覆盖。
-  const { extractProfile } = await import(new URL('../resources/docx-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href);
+  const { extractProfile } = await import(new URL('../resources/document-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href);
   assert.equal(typeof extractProfile, 'function');
   // 直接验判定用的正则口径（与 extractProfile 内部一致）
   const resembles = (name, id) =>
@@ -394,7 +394,7 @@ test('模板缓存键必须含 TEMPLATE_REV（否则改了 applyProfile 会静�
     'md2docx 的缓存哈希里必须拼上 TEMPLATE_REV，否则旧缓存会盖掉新的 applyProfile',
   );
   const { TEMPLATE_REV } = await import(
-    new URL('../resources/docx-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href
+    new URL('../resources/document-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href
   );
   assert.ok(Number(TEMPLATE_REV) >= 7, `本轮改过 applyProfile，REV 至少要是 7，实际 ${TEMPLATE_REV}`);
 });

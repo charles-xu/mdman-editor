@@ -1,4 +1,5 @@
 import * as esbuild from 'esbuild';
+import { emitPdfjsVendor } from './scripts/vendor-pdfjs.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -39,10 +40,10 @@ function pruneStaleDist(keep) {
 }
 
 /**
- * DOCX 导出管线（resources/docx-pipeline/scripts/render-mermaid.mjs）在无头 Chrome 里
+ * DOCX 导出管线（resources/document-pipeline/scripts/render-mermaid.mjs）在无头 Chrome 里
  * 用 <script src> 注入 mermaid，需要一份挂全局的 IIFE 产物；webview 侧则由 esbuild
  * 直接从 node_modules/mermaid 打包。两边都从同一个 npm 包派生：这里把包里的
- * mermaid.min.js 复制成构建产物 resources/docx-pipeline/vendor/（已 gitignore），
+ * mermaid.min.js 复制成构建产物 resources/document-pipeline/vendor/（已 gitignore），
  * 每次构建重新生成。版本只由 node_modules 里装的那个包决定，不存在两份副本分叉的可能。
  * 包内 vendor 随 resources/ 一起进 vsix，运行时由 render-mermaid 按包内路径优先查找。
  */
@@ -56,7 +57,7 @@ function emitMermaidVendor() {
   if (!code.includes('globalThis["mermaid"]')) {
     throw new Error('mermaid.min.js 不再暴露全局 mermaid，render-mermaid 的注入方式需要跟着改');
   }
-  const vendorDir = path.join('resources', 'docx-pipeline', 'vendor');
+  const vendorDir = path.join('resources', 'document-pipeline', 'vendor');
   fs.mkdirSync(vendorDir, { recursive: true });
   fs.writeFileSync(path.join(vendorDir, 'mermaid.min.js'), code);
   fs.writeFileSync(
@@ -73,7 +74,7 @@ function emitMermaidVendor() {
 emitMermaidVendor();
 
 /**
- * Copy the bundled PlantUML engine into resources/docx-pipeline/vendor/.
+ * Copy the bundled PlantUML engine into resources/document-pipeline/vendor/.
  *
  * The same source (`@plantuml/core` in node_modules) feeds both the webview
  * preview and the Word-export renderer; the copied files are build artifacts
@@ -88,7 +89,7 @@ function emitPlantumlVendor() {
     throw new Error('node_modules/@plantuml/core 缺少 plantuml.js / themes.js');
   }
   const version = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8')).version;
-  const vendorDir = path.join('resources', 'docx-pipeline', 'vendor');
+  const vendorDir = path.join('resources', 'document-pipeline', 'vendor');
   fs.mkdirSync(vendorDir, { recursive: true });
   fs.copyFileSync(engine, path.join(vendorDir, 'plantuml.js'));
   fs.copyFileSync(themes, path.join(vendorDir, 'plantuml-themes.js'));
@@ -96,6 +97,7 @@ function emitPlantumlVendor() {
   console.log(`plantuml vendor → ${version}（构建产物，供 DOCX 导出）`);
 }
 emitPlantumlVendor();
+emitPdfjsVendor();
 
 const base = {
   bundle: true,

@@ -25,7 +25,7 @@ import assert from 'node:assert/strict';
 
 const { osOpenCommand, osOpenCommands } = await import('../dist/test/openExternal.js');
 
-const WIN = 'D:\\文档\\示例\\说明.docx';
+const WIN = 'C:\\example\\示例.docx';
 
 test('Windows：走 rundll32 FileProtocolHandler，路径是独立 argv', () => {
   const cmd = osOpenCommand(WIN, 'win32');
@@ -52,13 +52,13 @@ test('Windows：命令行里绝不含百分号编码的 URI，也不含转义引
   assert.doesNotMatch(line, /\\"/, '不能出现 \\" —— cmd 不认它，正是静默失败的原因');
   assert.doesNotMatch(line, /"/, '路径不加引号，交给 Node 处理');
   // 中文路径必须原样传递，不做任何编码。
-  assert.ok(line.includes('文档'), '中文路径必须原样传给系统');
+  assert.ok(line.includes('示例'), '中文路径必须原样传给系统');
 });
 
 test('Windows：逗号路径同样走同一条形状（explorer 会在 a,b 上失败）', () => {
   // explorer.exe 把逗号当参数分隔符，`a,b.txt` 会被拆成两项、什么都不打开
   // （实测 3/3 失败）。导出文件名里逗号很常见，所以这里显式守住。
-  const comma = 'D:\\out\\导出结果,终稿.docx';
+  const comma = 'C:\\example\\result,final.docx';
   const cmd = osOpenCommand(comma, 'win32');
   assert.equal(cmd.cmd, 'rundll32.exe');
   assert.equal(cmd.args[1], comma, '逗号必须整体作为一个参数');
@@ -71,7 +71,7 @@ test('macOS / Linux：open / xdg-open，同样是纯路径', () => {
 });
 
 test('带空格与特殊字符的路径不被拆碎', () => {
-  const p = 'D:\\a b\\c&d\\e (1).docx';
+  const p = 'C:\\example\\a b\\c&d\\e (1).docx';
   const cmd = osOpenCommand(p, 'win32');
   // 引号由 Node 加；我们传的必须是**未经加工的原字符串**，否则 Node 会二次转义。
   assert.equal(cmd.args[1], p, '带空格/&/括号的路径必须整体作为单个 argv 传递');
@@ -79,7 +79,7 @@ test('带空格与特殊字符的路径不被拆碎', () => {
 
 
 test('Linux：优先 xdg-open，失败再试 gio open；路径原样传入', () => {
-  const p = '/home/用户/2026-12-28 10:30/导出 结果.html';
+  const p = '/tmp/example/2026-12-28 10:30/export result.html';
   const commands = osOpenCommands(p, 'linux');
   assert.deepEqual(commands.slice(0, 2), [
     { cmd: 'xdg-open', args: [p] },
@@ -91,7 +91,7 @@ test('Linux：优先 xdg-open，失败再试 gio open；路径原样传入', () 
 });
 
 test('Windows：候选命令只走 rundll32，路径里的盘符冒号原样保留', () => {
-  const p = 'D:\\文档\\导出 结果.html';
+  const p = 'C:\\example\\export result.html';
   const commands = osOpenCommands(p, 'win32');
   assert.deepEqual(commands, [{ cmd: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', p] }]);
   assert.equal(commands[0].args[1], p);

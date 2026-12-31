@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
 const CHROME = [
   process.env.PLANTUML_BROWSER,
   process.env.MERMAID_BROWSER,
@@ -21,7 +21,7 @@ const hasPandoc = spawnSync('pandoc', ['--version'], { stdio: 'ignore', timeout:
 const skip = !hasPandoc ? '未安装 pandoc' : !CHROME ? '找不到 Chrome/Edge' : false;
 
 const { readZip } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
 );
 
 function docText(docxPath) {

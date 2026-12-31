@@ -10,11 +10,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
 const hasPandoc = spawnSync('pandoc', ['--version'], { stdio: 'ignore', timeout: 15000 }).status === 0;
 
 const { readZip } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
 );
 
 test('DOCX 导出：行内与块级公式渲染为 OMML，不留 TeX 源文', { skip: !hasPandoc ? '未安装 pandoc' : false }, () => {

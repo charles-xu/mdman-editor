@@ -15,14 +15,14 @@ import { fileURLToPath } from 'node:url';
 
 const { visibleText, computeStats } = await import('../dist/test/wordCount.js');
 const { replacePageBreaks, PAGE_BREAK_MARKER } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/page-breaks.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/page-breaks.mjs', import.meta.url).href
 );
 const { readZip } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
 );
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MD2DOCX = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'md2docx.mjs');
+const MD2DOCX = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'md2docx.mjs');
 
 const open = (markdown = '') => openTestEditor(markdown);
 

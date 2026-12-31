@@ -78,6 +78,10 @@ export const CLI = {
     value: ['assets', 'build', 'title', 'version', 'style-out', 'reviews'],
     flag: ['no-numbering', 'no-todo', 'no-style', 'no-verify', 'toc'],
   },
+  'pdf2md.mjs': {
+    value: ['title', 'assets'],
+    flag: [],
+  },
   'patch-document-xml.mjs': {
     value: [],
     flag: [],

@@ -21,10 +21,10 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
 
 const { validateProfile } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/docx-style.mjs', import.meta.url).href
 );
 
 /** 一份其余字段齐全、标题级别可替换的档案。 */

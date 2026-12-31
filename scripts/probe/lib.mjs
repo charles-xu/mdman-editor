@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { findBrowser } from '../../resources/docx-pipeline/scripts/lib/chromium.mjs';
+import { findBrowser } from '../../resources/document-pipeline/scripts/lib/chromium.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const DIST = path.join(ROOT, 'dist');
@@ -234,7 +234,7 @@ window.acquireVsCodeApi = function () {
 export async function readDocx(file) {
   requireEnv(fs.existsSync(file), `docx 不存在：${file}`);
   const { readZip } = await import(
-    pathToFileURL(path.join(ROOT, 'resources/docx-pipeline/scripts/lib/zip.mjs')).href
+    pathToFileURL(path.join(ROOT, 'resources/document-pipeline/scripts/lib/zip.mjs')).href
   );
   const parts = readZip(fs.readFileSync(file));
   requireEnv(parts.get('word/document.xml'), 'docx 里没有 word/document.xml');

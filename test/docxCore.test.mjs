@@ -21,10 +21,10 @@ test('只用扩展包里的管线：包内脚本缺失时返回 null，不去别
 
 test('在扩展包里找到内置管线脚本目录', () => {
   const hit = findPipelineScripts(
-    { existsSync: p => p === '/ext/install/resources/docx-pipeline/scripts/md2docx.mjs' },
+    { existsSync: p => p === '/ext/install/resources/document-pipeline/scripts/md2docx.mjs' },
     '/ext/install'
   );
-  assert.equal(hit?.scriptsDir, '/ext/install/resources/docx-pipeline/scripts');
+  assert.equal(hit?.scriptsDir, '/ext/install/resources/document-pipeline/scripts');
 });
 
 test('模板名拒绝路径穿越', () => {
@@ -173,7 +173,7 @@ test('报告解析：非零退出、无 JSON、有警告都算失败', () => {
  * 而 pandoc 命令行里可能出现花括号。早先用 indexOf('{') 定位就撞在这里。
  */
 const REAL_STDOUT = [
-  '$ pandoc C:\\Work\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc=r.docx -o 发布.docx',
+  '$ pandoc C:\\example\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc=r.docx -o 发布.docx',
   '{',
   ' "out": "D:\\\\发布.docx",',
   ' "bytes": 18353,',
@@ -214,7 +214,7 @@ const TWO_JSON_STDOUT = [
   ' "patchedStyles": 47,',
   ' "selfCheck": "OK"',
   '}',
-  '$ pandoc C:\\Work\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc={模板}reference.docx -o 发布.docx',
+  '$ pandoc C:\\example\\x\\body.mdtxt -f gfm-tex_math_dollars -t docx --reference-doc={模板}reference.docx -o 发布.docx',
   '{',
   ' "out": "D:\\\\发布.docx",',
   ' "bytes": 511271,',

@@ -10,7 +10,7 @@ import { installDom } from './fixtures/jsdom.mjs';
 
 const dom = installDom();
 
-const { serializeDocument } = await import('../dist/test/roundtripHarness.js');
+const { serializeDocument, createHarnessEditor } = await import('../dist/test/roundtripHarness.js');
 const {
   shouldSuppressWriteback,
   isRenderEquivalent,
@@ -119,4 +119,28 @@ test('缝合：未编辑的表格一个字节都不动', () => {
   const stitched = stitchPreservingUneditedBlocks(source, serialized);
   assert.equal(stitched.text, source, '整篇未编辑时缝合结果必须等于原文');
   assert.ok(stitched.text.includes('|------|------|'));
+});
+
+test('嵌套有序列表在说明段落后从 1 重新开始', () => {
+  const source = '3. 主项：\n    1. 子项一；\n    2. 子项二；\n\n    **说明**：\n\n    说明内容：\n\n    1. 说明项一；\n        1. 细项；\n    2. 说明项二。\n\n4. 下一主项。\n';
+  const serialized = serializeDocument(source);
+  assert.match(serialized, /1\. 说明项一/);
+  assert.match(serialized, /2\. 说明项二/);
+  assert.doesNotMatch(serialized, /3\. 说明项一/);
+  assert.match(serialized, /4\. 下一主项/);
+});
+
+test('有序列表项内粗体解析为 strong 而不是残留星号', () => {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const editor = createHarnessEditor(el);
+  editor.commands.setContent('1. **静态分析**：示例说明。\n2. **动态测试**：示例说明。\n', {
+    contentType: 'markdown',
+    emitUpdate: false,
+  });
+  const html = editor.getHTML();
+  assert.match(html, /<strong>静态分析<\/strong>/);
+  assert.ok(!html.includes('**静态分析**'));
+  editor.destroy();
+  el.remove();
 });

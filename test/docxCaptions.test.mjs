@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { styleCaptionParagraphs } = await import('../resources/docx-pipeline/scripts/lib/docx-captions.mjs');
+const { styleCaptionParagraphs } = await import('../resources/document-pipeline/scripts/lib/docx-captions.mjs');
 
 test('图表标题导出：紧邻图/表的标题套用 Word Caption 样式，普通正文不误判', () => {
   const doc = [

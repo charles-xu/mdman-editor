@@ -37,7 +37,7 @@ async function loadPlantuml(): Promise<PlantumlCoreModule> {
     const root = document.getElementById('live-editor');
     const fallback = (file: string): string => {
       try {
-        return new URL(`../resources/docx-pipeline/vendor/${file}`, import.meta.url).href;
+        return new URL(`../resources/document-pipeline/vendor/${file}`, import.meta.url).href;
       } catch {
         return '';
       }

@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const { injectDocxComments, extractDocxComments } = await import('../resources/docx-pipeline/scripts/lib/docx-comments.mjs');
-const { readZip, writeZip } = await import('../resources/docx-pipeline/scripts/lib/zip.mjs');
+const { injectDocxComments, extractDocxComments } = await import('../resources/document-pipeline/scripts/lib/docx-comments.mjs');
+const { readZip, writeZip } = await import('../resources/document-pipeline/scripts/lib/zip.mjs');
 
 test('DOCX 批注：导入抽取为 sidecar 线程，导出写回 Word comments', () => {
   const pandoc = spawnSync('pandoc', ['--version'], { stdio: 'ignore' });

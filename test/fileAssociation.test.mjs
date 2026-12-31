@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 const { parseOpenCommand } = await import('../dist/test/fileAssociation.js');
 
 const WINWORD = 'C:\\Program Files\\Microsoft Office\\Root\\Office16\\WINWORD.EXE';
-const DOCX = 'C:\\Docs\\导出结果.docx';
+const DOCX = 'C:\\example\\result.docx';
 
 test('本机关联的真实形状：丢掉 /o "%u"，保留 /n 与文件', () => {
   const cmd = `"${WINWORD}" /n "%1" /o "%u"`;
@@ -80,7 +80,7 @@ test('会被拒绝的形状里不能夹带未经检查的副作用', () => {
 
 test('Chromium --single-argument：去掉开关，带空格的路径交给普通 argv 解引号', () => {
   const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-  const target = 'D:\\文档\\临时\\O3U Discussion.html';
+  const target = 'C:\\example\\output.html';
   for (const command of [
     `"${CHROME}" --single-argument %1`,
     `"${CHROME}" --single-argument "%1"`,

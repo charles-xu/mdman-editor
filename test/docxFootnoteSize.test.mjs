@@ -15,11 +15,11 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readZip } from '../resources/docx-pipeline/scripts/lib/zip.mjs';
+import { readZip } from '../resources/document-pipeline/scripts/lib/zip.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
-const TEMPLATE = path.join(ROOT, 'resources', 'docx-pipeline', 'templates', 'reference.docx');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
+const TEMPLATE = path.join(ROOT, 'resources', 'document-pipeline', 'templates', 'reference.docx');
 
 const hasPandoc = (() => {
   try { execFileSync('pandoc', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; }
@@ -36,7 +36,7 @@ const sizeOf = (styles, id) => (styleBlock(styles, id)?.match(/<w:sz w:val="(\d+
 
 
 test('footnoteSizeOf：脚注字号由正文字号推导（小一档，不写死）', async () => {
-  const { footnoteSizeOf } = await import('../resources/docx-pipeline/scripts/lib/docx-style.mjs');
+  const { footnoteSizeOf } = await import('../resources/document-pipeline/scripts/lib/docx-style.mjs');
   assert.equal(footnoteSizeOf(24), 21, '小四 12pt → 五号 10.5pt');
   assert.equal(footnoteSizeOf(21), 18, '五号 10.5pt → 小五 9pt');
   assert.equal(footnoteSizeOf(28), 25, '四号 14pt → 12.5pt');

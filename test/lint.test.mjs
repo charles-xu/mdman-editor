@@ -96,7 +96,7 @@ test('修订删除的标题（整段 ~~...~~）不触发重复锚点，DOCX 导�
   try {
     const md = path.join(dir, 'doc.md');
     fs.writeFileSync(md, '# 标题\n\n## ~~DP_SPEC_数据使用_3~~\n\n## DP_SPEC_数据使用_3\n', 'utf8');
-    const r = spawnSync(process.execPath, [path.resolve('resources/docx-pipeline/scripts/lint.mjs'), md], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.resolve('resources/document-pipeline/scripts/lint.mjs'), md], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /结构自检通过/);
   } finally {

@@ -24,7 +24,7 @@ export function findPipelineScripts(
   if (!extensionUriFsPath) return null;
   // 固定用正斜杠拼：docxCore.test 按正斜杠字面量断言路径，且 Node 在
   // Windows 上对正斜杠路径的 existsSync/spawn 完全兼容——保持一致最稳。
-  const scriptsDir = `${extensionUriFsPath}/resources/docx-pipeline/scripts`;
+  const scriptsDir = `${extensionUriFsPath}/resources/document-pipeline/scripts`;
   return fs.existsSync(`${scriptsDir}/md2docx.mjs`) ? { scriptsDir } : null;
 }
 
@@ -496,10 +496,15 @@ export interface ListDocxOptions {
   excludeDir?: string | null;
 }
 
-/** 列出目录下的 .docx 文件（相对源目录的 POSIX 路径，按名称排序）。 */
-export function listDocxFiles(sourceDir: string, options: ListDocxOptions): string[] {
+/** 列出目录下指定扩展名的文件（相对源目录的 POSIX 路径，按名称排序）。 */
+export function listFilesWithExtension(
+  sourceDir: string,
+  extension: string,
+  options: ListDocxOptions
+): string[] {
   const root = path.resolve(sourceDir);
   const exclude = options.excludeDir ? path.resolve(options.excludeDir) : null;
+  const suffix = extension.startsWith('.') ? extension : `.${extension}`;
   // Windows 路径大小写不敏感：用户从对话框选出来的目的地路径大小写可能与遍历读到的
   // 目录项不一致，纯字符串比较会漏剪枝。
   const samePath = (a: string, b: string): boolean =>
@@ -520,13 +525,18 @@ export function listDocxFiles(sourceDir: string, options: ListDocxOptions): stri
         walk(abs, relDir ? `${relDir}/${entry.name}` : entry.name);
       } else if (entry.isFile()) {
         if (/^~\$/i.test(entry.name)) continue;
-        if (!/\.docx$/i.test(entry.name)) continue;
+        if (!entry.name.toLowerCase().endsWith(suffix.toLowerCase())) continue;
         found.push(relDir ? `${relDir}/${entry.name}` : entry.name);
       }
     }
   };
   walk(root, '');
   return found.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
+}
+
+/** 列出目录下的 .docx 文件（相对源目录的 POSIX 路径，按名称排序）。 */
+export function listDocxFiles(sourceDir: string, options: ListDocxOptions): string[] {
+  return listFilesWithExtension(sourceDir, '.docx', options);
 }
 
 /** 批量导入时某份 .docx 的输出路径：保留相对目录结构，扩展名换 .md。 */

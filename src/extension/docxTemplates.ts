@@ -157,7 +157,7 @@ export async function createTemplateFromSource(
   }
 
   const scriptsDir = scriptsDirFor(settings);
-  if (!scriptsDir) return { template: null, error: '找不到 docx 管线脚本（resources/docx-pipeline），无法抽取模板。请重装扩展。' };
+  if (!scriptsDir) return { template: null, error: '找不到 docx 管线脚本（resources/document-pipeline），无法抽取模板。请重装扩展。' };
 
   await fs.promises.mkdir(folder, { recursive: true });
   const templateDir = path.join(folder, name);

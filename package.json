@@ -99,6 +99,14 @@
         "title": "MDMan: 从目录批量导入 Word 为 Markdown…"
       },
       {
+        "command": "mdman.pdf.importMarkdown",
+        "title": "MDMan: 从 PDF 导入 Markdown…"
+      },
+      {
+        "command": "mdman.pdf.importFolder",
+        "title": "MDMan: 从目录批量导入 PDF 为 Markdown…"
+      },
+      {
         "command": "mdman.docx.manageTemplates",
         "title": "MDMan: Word 模板库（设为默认 / 删除）"
       },
@@ -249,13 +257,20 @@
         },
         "mdman.pdf.pageSize": {
           "type": "string",
-          "enum": ["a4", "letter"],
+          "enum": [
+            "a4",
+            "letter"
+          ],
           "default": "a4",
           "description": "PDF 导出的页面尺寸。"
         },
         "mdman.pdf.margins": {
           "type": "string",
-          "enum": ["normal", "narrow", "none"],
+          "enum": [
+            "normal",
+            "narrow",
+            "none"
+          ],
           "default": "normal",
           "description": "PDF 导出的页边距：normal 约 0.7 英寸，narrow 约 0.4 英寸，none 为 0。"
         },
@@ -448,6 +463,16 @@
           "when": "explorerResourceIsFolder"
         },
         {
+          "command": "mdman.pdf.importMarkdown",
+          "group": "navigation@1",
+          "when": "resourceExtname == .pdf"
+        },
+        {
+          "command": "mdman.pdf.importFolder",
+          "group": "navigation@0",
+          "when": "explorerResourceIsFolder"
+        },
+        {
           "command": "mdman.docx.createTemplate",
           "group": "navigation@2",
           "when": "resourceExtname == .docx"
@@ -548,8 +573,8 @@
     "@tiptap/extension-image": "3.35.0",
     "@tiptap/extension-link": "3.35.0",
     "@tiptap/extension-list": "3.35.0",
-    "@tiptap/extension-paragraph": "3.35.0",
     "@tiptap/extension-mathematics": "3.35.0",
+    "@tiptap/extension-paragraph": "3.35.0",
     "@tiptap/extension-table": "3.35.0",
     "@tiptap/markdown": "3.35.0",
     "@tiptap/pm": "3.35.0",
@@ -557,7 +582,8 @@
     "katex": "0.18.11",
     "lowlight": "3.3.0",
     "markdown-it": "14.1.0",
-    "mermaid": "12.2.0"
+    "mermaid": "12.2.0",
+    "pdfjs-dist": "4.10.38"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.1.2",

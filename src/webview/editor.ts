@@ -5,6 +5,7 @@ import { StarterKit } from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskList, TaskItem } from '@tiptap/extension-list';
+import { ListItemWithNativeMarkdown, OrderedListWithNativeMarkdown } from './extensions/orderedList';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 
 import { Mermaid, configureMermaid } from './extensions/mermaid';
@@ -85,6 +86,9 @@ export function buildExtensions(
     StarterKit.configure({
       // CodeBlockLowlight replaces it; registering both corrupts serialization.
       codeBlock: false,
+      // OrderedListWithNativeMarkdown keeps nested lists' own numbering.
+      orderedList: false,
+      listItem: false,
       // ParagraphKeepingImages replaces it: upstream unwraps a single-image
       // paragraph into a bare image node, which is invalid inside a blockquote
       // or list item now that the image is an inline node (see image.ts).
@@ -97,6 +101,8 @@ export function buildExtensions(
         defaultProtocol: 'https',
       },
     }),
+    OrderedListWithNativeMarkdown,
+    ListItemWithNativeMarkdown,
     CodeBlockLowlight.configure({ lowlight: deferredLowlight, defaultLanguage: null }),
     TableKit.configure({ table: { resizable: false, handleWidth: 5, cellMinWidth: 40 } }),
     // StarterKit has no task lists. Without these, `- [ ] 待办` is silently

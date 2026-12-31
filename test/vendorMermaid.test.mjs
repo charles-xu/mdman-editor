@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const VENDOR = path.join(ROOT, 'resources', 'docx-pipeline', 'vendor');
+const VENDOR = path.join(ROOT, 'resources', 'document-pipeline', 'vendor');
 
 test('vendor/VERSION 记录的版本与已安装的 mermaid 一致', () => {
   const installed = JSON.parse(

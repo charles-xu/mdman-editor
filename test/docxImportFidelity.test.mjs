@@ -10,12 +10,12 @@ import {
   paragraphOutlineLevel,
   paragraphHasAutoNumbering,
   isTocStyle,
-} from '../resources/docx-pipeline/scripts/lib/docx-outline.mjs';
-import * as pkgZip from '../resources/docx-pipeline/scripts/lib/zip.mjs';
+} from '../resources/document-pipeline/scripts/lib/docx-outline.mjs';
+import * as pkgZip from '../resources/document-pipeline/scripts/lib/zip.mjs';
 const { readZip } = pkgZip;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const POST = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'postprocess.mjs');
+const POST = path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'postprocess.mjs');
 
 function runPost(input) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mdman-fid-'));
@@ -64,7 +64,7 @@ test('非列表段落左侧缩进被剥离，避免 pandoc 读成 BlockQuote', (
     const mk = spawnSync('pandoc', [md, '-o', src], { encoding: 'utf8' });
     assert.equal(mk.status, 0, mk.stderr);
     const out = path.join(dir, 'out.docx');
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const doc = readZip(fs.readFileSync(out)).get('word/document.xml').toString('utf8');
     assert.ok(!/w:left="[1-9]/.test(doc), '非列表段落不应残留正 left 缩进');
@@ -82,7 +82,7 @@ test('非列表段落左侧缩进被剥离，避免 pandoc 读成 BlockQuote', (
     const mk = spawnSync('pandoc', [md, '-o', src], { encoding: 'utf8' });
     assert.equal(mk.status, 0, mk.stderr);
     const out = path.join(dir, 'out.docx');
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const doc = readZip(fs.readFileSync(out)).get('word/document.xml').toString('utf8');
     assert.ok(!/w:left="[1-9]/.test(doc), '非列表段落不应残留正 left 缩进');
@@ -208,7 +208,7 @@ test('单元格内多行/嵌套表格按行摊平，不用压成一段', () => {
 });
 
 test('Word 自动编号复算：表/图/注/附录/—— 有字面前缀，纯数字的标题编号不作字面标签', async () => {
-  const { parseNumbering, parseStyleNumPr, computeNumberingLabels } = await import('../resources/docx-pipeline/scripts/lib/docx-numbering.mjs');
+  const { parseNumbering, parseStyleNumPr, computeNumberingLabels } = await import('../resources/document-pipeline/scripts/lib/docx-numbering.mjs');
   const numberingXml = `
     <w:abstractNum w:abstractNumId="1">
       <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="表%1　"/></w:lvl>
@@ -349,7 +349,7 @@ test('列表续段：编号项之间的正文段加 numId=0，下一编号项仍
     fs.writeFileSync(modified, wz([...parts].map(([name, data]) => ({ name, data }))));
 
     const outDocx = path.join(dir, 'patched.docx');
-    const patch = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'patch-document-xml.mjs'), modified, outDocx], { encoding: 'utf8' });
+    const patch = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'patch-document-xml.mjs'), modified, outDocx], { encoding: 'utf8' });
     assert.equal(patch.status, 0, patch.stderr || patch.stdout);
     const patchedXml = readZip(fs.readFileSync(outDocx)).get('word/document.xml').toString('utf8');
     // 两个插入的说明段都应带上 numId=0（pandoc 把它当列表项的续段）
@@ -390,7 +390,7 @@ test('表格单元格内的直接 numPr 列表：按缩进重写 ilvl 不崩溃'
       { name: 'word/document.xml', data: Buffer.from(docXml, 'utf8') },
       { name: 'word/numbering.xml', data: Buffer.from(numberingXml, 'utf8') },
     ]));
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'docx-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'resources', 'document-pipeline', 'scripts', 'patch-document-xml.mjs'), src, out], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     const patched = readZip(fs.readFileSync(out)).get('word/document.xml').toString('utf8');
     assert.match(patched, /<w:ilvl w:val="1"\/>/, '二级条目应按缩进改写为 ilvl=1');

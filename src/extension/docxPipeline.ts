@@ -48,7 +48,7 @@ export async function docxBlocker(settings: DocxSettings): Promise<ExportBlocker
       kind: 'skill',
       title: '内置导出管线缺失',
       detail:
-        '导出/导入脚本随扩展自带（resources/docx-pipeline）。找不到说明安装损坏，请重装扩展。',
+        '导出/导入脚本随扩展自带（resources/document-pipeline）。找不到说明安装损坏，请重装扩展。',
     };
   }
   if (!(await pandocAvailable())) {

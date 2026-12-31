@@ -13,6 +13,7 @@ import { registerAssetCommands } from './assetCommands';
 import { registerReviewCommands } from './reviewCommands';
 import type { SelfTestCase } from '../shared/protocol';
 import { registerDocxCommands } from './docxCommands';
+import { registerPdfCommands } from './pdfImport';
 import { registerWebExportCommands } from './webExport';
 import { headingNumberingModeFor, setHeadingNumberingOverride } from './headingNumberingState';
 import { WordCountStatus } from './wordCount';
@@ -325,6 +326,7 @@ function activateInner(
   // Save is owned by docxCommands (a single save point), so only the pure
   // flush is passed here.
   registerDocxCommands(context, uri => provider.flush(uri), provider);
+  registerPdfCommands(context);
   registerWebExportCommands(context, uri => provider.flush(uri));
   context.subscriptions.push(
     ...registerAssetCommands(uri => provider.flush(uri), (uri, line) => provider.revealLine(uri, line)),

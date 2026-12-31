@@ -193,7 +193,7 @@ export async function run() {
     `NodeView 没渲染出图（previews=${mermaidReport.nodeView.previews} svgs=${mermaidReport.nodeView.svgs}）：${mermaidReport.nodeView.text}`
   );
 
-  // --- 用户那张真实 flowchart：逐层剥离定位到底哪个特性炸了 ----------------
+  // --- 示例 flowchart：逐层剥离定位到底哪个特性炸了 ------------------------
   const bisectReport = await api.runMermaidSelfTest(tocUri, BISECT.map(item => item.source));
   console.log('[integration] flowchart 特性分剥:');
   console.table(BISECT.map((item, index) => {
@@ -201,9 +201,9 @@ export async function run() {
     return { 场景: item.label, 成功: !!row.ok, svg长度: row.svgLength ?? 0, 错误: (row.error ?? '').slice(0, 150) };
   }));
 
-  // 用户的图必须能渲染。
-  const userRow = bisectReport.results[0] ?? {};
-  assert.ok(userRow.ok && userRow.svgLength > 100, `用户原图渲染失败: ${userRow.error ?? `svg仅${userRow.svgLength}`}`);
+  // 示例图必须能渲染。
+  const sampleRow = bisectReport.results[0] ?? {};
+  assert.ok(sampleRow.ok && sampleRow.svgLength > 100, `示例图渲染失败: ${sampleRow.error ?? `svg仅${sampleRow.svgLength}`}`);
 
   // --- 键盘：在活的 webview 里发真 keydown -------------------------------
   // 上一版 Ctrl+Z 监听器挂在 window 捕获阶段，事件还没到 view.dom 就被掉掉了，
@@ -480,11 +480,11 @@ export async function run() {
   // --- 独立安装：内置 docx 管线必须在扩展包里，不能依赖外部 skill ----------
   // 这是"开箱即导出"的根基：脚本随扩展分发，无外部技能目录任何机器都能导出。
   for (const rel of [
-    'resources/docx-pipeline/scripts/md2docx.mjs',
-    'resources/docx-pipeline/scripts/render-mermaid.mjs',
-    'resources/docx-pipeline/scripts/lib/docx-style.mjs',
-    'resources/docx-pipeline/templates/reference.docx',
-    'resources/docx-pipeline/vendor/mermaid.min.js',
+    'resources/document-pipeline/scripts/md2docx.mjs',
+    'resources/document-pipeline/scripts/render-mermaid.mjs',
+    'resources/document-pipeline/scripts/lib/docx-style.mjs',
+    'resources/document-pipeline/templates/reference.docx',
+    'resources/document-pipeline/vendor/mermaid.min.js',
   ]) {
     const p = path.join(extension.extensionPath, rel);
     const ok = await vscode.workspace.fs.stat(vscode.Uri.file(p)).then(() => true, () => false);

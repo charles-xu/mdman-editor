@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
 
 const {
   buildWebExportArgs,
@@ -23,7 +23,7 @@ test('默认输出路径：同目录同名，后缀分别为 .html / .epub', () 
 });
 
 test('导出参数：选对应脚本，带上输出路径与 --json', () => {
-  const base = { scriptsDir: '/ext/resources/docx-pipeline/scripts', markdownPath: '/docs/a.md', outputPath: '/docs/a.out' };
+  const base = { scriptsDir: '/ext/resources/document-pipeline/scripts', markdownPath: '/docs/a.md', outputPath: '/docs/a.out' };
   const html = buildWebExportArgs('html', base);
   assert.equal(html[0], `${base.scriptsDir}/md2html.mjs`);
   assert.deepEqual(html.slice(1), ['/docs/a.md', '-o', '/docs/a.out', '--json']);
@@ -155,7 +155,7 @@ test('端到端：HTML 单文件自包含（TOC 锚点、MathML、图片内嵌�
 test('端到端：EPUB 3 含 mimetype / OPF / nav / 正文、图片与 MathML', { skip: !hasPandoc }, async () => {
   const { dir, md } = makeSample();
   const { readZip } = await import(
-    new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+    new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
   );
   try {
     const out = path.join(dir, 'doc.epub');
@@ -274,7 +274,7 @@ test('端到端：Mermaid 与 PlantUML 在 HTML / EPUB 里都渲染为图片', {
     assert.ok(epubReport.output.images >= 2, `EPUB 应包含 2 张图：${epubReport.output.images}`);
     assert.deepEqual(epubReport.warnings, []);
     const { readZip } = await import(
-      new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+      new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
     );
     const parts = readZip(readFileSync(epubOut));
     const media = [...parts.keys()].filter(k => /\.(png|jpe?g|svg)$/i.test(k));
@@ -352,7 +352,7 @@ test('端到端：文档没有一级标题时，pandoc EPUB 自动插入的书�
     assert.equal(report.output.headings, 2, '自动插入的书名 h1 不应计入正文标题数');
     assert.deepEqual(report.warnings, []);
     const { readZip } = await import(
-      new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+      new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
     );
     const parts = readZip(readFileSync(out));
     const xhtml = [...parts.keys()].filter(k => /\.x?html$/i.test(k) && !/(^|\/)(nav|toc|title_page)\.x?html$/i.test(k)).map(k => parts.get(k).toString('utf8')).join('\n');

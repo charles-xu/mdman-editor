@@ -84,7 +84,7 @@ test('标题里的反斜杠转义按 CommonMark 展开（显示用）', () => {
 test('反斜杠只吃标点：字母、汉字、空格前的反斜杠是字面的', () => {
   // CommonMark 规定反斜杠只转义 ASCII 标点。`\\(.)` 这种写法会把
   // `C:\Work` 吃成 `C:Work` —— 那是错的，文件路径里的反斜杠就该显示出来。
-  assert.equal(unescapeHeadingText('C:\\Work\\路径'), 'C:\\Work\\路径');
+  assert.equal(unescapeHeadingText('C:\\example\\路径'), 'C:\\example\\路径');
   assert.equal(unescapeHeadingText('反斜杠\\ 后面'), '反斜杠\\ 后面');
 });
 

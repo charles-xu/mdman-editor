@@ -11,11 +11,11 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPTS = path.join(ROOT, 'resources', 'docx-pipeline', 'scripts');
+const SCRIPTS = path.join(ROOT, 'resources', 'document-pipeline', 'scripts');
 const hasPandoc = spawnSync('pandoc', ['--version'], { stdio: 'ignore', timeout: 15000 }).status === 0;
 
 const { readZip } = await import(
-  new URL('../resources/docx-pipeline/scripts/lib/zip.mjs', import.meta.url).href
+  new URL('../resources/document-pipeline/scripts/lib/zip.mjs', import.meta.url).href
 );
 
 function crc32(buf) {

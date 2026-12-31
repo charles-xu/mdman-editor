@@ -44,7 +44,7 @@ function vendorUrl(key: string, file: string): string {
   const fromDataset = document.getElementById('live-editor')?.dataset[key] ?? '';
   if (fromDataset) return fromDataset;
   try {
-    return new URL(`../resources/docx-pipeline/vendor/${file}`, import.meta.url).href;
+    return new URL(`../resources/document-pipeline/vendor/${file}`, import.meta.url).href;
   } catch {
     return '';
   }
